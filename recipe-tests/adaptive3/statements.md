@@ -6,8 +6,8 @@ Agent decisions are scripted unless a case is explicitly marked live.
 | ID | Expectation | Priority | Level / dependencies | Files |
 | --- | --- | --- | --- | --- |
 | Delegate handoff | A verified change can return to its integrating caller. The same change assigned for landing needs a merge receipt. | Critical | Integration / c2j, Git | build.test.yaml, completion-check.yaml |
-| First implementation | Standard work waits for a human plan decision. A bounded change can start with a stated reason and known check. | Critical | Integration / c2j | dispatch-check.test.yaml, default-build.test.yaml |
-| Human answers | A person sees the answer and can ask again in the same review. Accepting closes the job. Parent-requested answers return directly. | Critical | Integration / c2j, native input | build.test.yaml, default-build.test.yaml |
+| First implementation | The delegate can present the standard plan or start bounded work directly. A cell requiring design still needs a human plan decision. | Critical | Integration / c2j | dispatch-check.test.yaml, default-build.test.yaml |
+| Human answers | The delegate can present an answer, read a follow-up in the same review, and finish after confirmation. A parent can receive the answer directly. | Critical | Integration / c2j, native input | build.test.yaml, default-build.test.yaml |
 | Review scope | The delegate clarifies ambiguous agreement, shows an updated review on request, and acts on a clear go-ahead without asking again. | High | Integration / sampled delegate decisions | recipes/adaptive3/delegate.yaml |
 | Planning interview | The planner receives exact options, skips and typed answers in one batch. The interview gives no permission to integrate. | Critical | Integration / c2j | delegate-build.test.yaml, dispatch-check.test.yaml |
 | Delegate retry limit | Three malformed delegate replies stop the job and record the reason without opening a human review. | High | Integration / c2j | delegate-build.test.yaml, dispatch.yaml |
