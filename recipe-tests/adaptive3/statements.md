@@ -6,6 +6,7 @@ Agent decisions are scripted unless a case is explicitly marked live.
 | ID | Expectation | Priority | Level / dependencies | Files |
 | --- | --- | --- | --- | --- |
 | Delegate handoff | A verified change can return to its integrating caller. The same change assigned for landing needs a merge receipt. | Critical | Integration / c2j, Git | build.test.yaml, completion-check.yaml |
+| Review scope | The delegate clarifies ambiguous agreement, shows an updated review on request, and acts on a clear go-ahead without asking again. | High | Integration / sampled delegate decisions | recipes/adaptive3/delegate.yaml |
 | Planning interview | The planner receives exact options, skips and typed answers in one batch. The interview gives no permission to integrate. | Critical | Integration / c2j | delegate-build.test.yaml, dispatch-check.test.yaml |
 | Delegate retry limit | Three malformed delegate replies stop the job and record the reason without opening a human review. | High | Integration / c2j | delegate-build.test.yaml, dispatch.yaml |
 | Public activity | Each accepted delegate choice labels the upcoming work. A queued change shows “awaiting merge” while waiting. A finished job clears the label. | High | Integration / c2j, JobDB | delegate.yaml, merge-queue-submit.yaml, adaptive3.yaml |
