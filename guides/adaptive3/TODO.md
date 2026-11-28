@@ -2,7 +2,8 @@
 
 ## Delegate orchestration
 
-- [x] Give the delegate the handoff between primitives and every outgoing build presentation. The public recipe has four outer transitions. [Design and primitive catalog](DELEGATE_ORCHESTRATION.md)
+- [x] Let a running job switch to a human-approved recipe revision with all saved agent sessions. [Implementation plan](PLAN_RECIPE_UPGRADE.md)
+- [x] Give the delegate the handoff between primitives and every outgoing build presentation. [Design and primitive catalog](DELEGATE_ORCHESTRATION.md)
 - [ ] Connect the Refine client for conditional interviews in one sitting. The native batch form handles independent choices today.
 - [ ] Compare the first live cohort with the review audit. Count repeated human decisions, missed decisions, delegate turns, model cost and elapsed time. [Improvement plan](../audits/2026-11-25/improvement-plan.md#check-the-effect)
 

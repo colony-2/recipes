@@ -106,62 +106,29 @@ state:
         settings: ${{ sequence.hook.outputs.settings }}
         documents: ${{ jq([inputs.documents,sequence.hook.outputs.?artifacts.orValue({}),sequence.?origin.orValue({}).?artifacts.orValue({})],'.[0] + .[1] + (.[2] | with_entries(select(.key | startswith("review/negotiations/"))))') }}
       transitions:
-      - to: delegate
-        when: 'true'
-    delegate:
-      include: ./recipes/adaptive3/delegate.yaml
+      - {to: work, when: 'true'}
+    work:
+      include: ./recipes/adaptive3/loop.yaml
       inputs:
-        request: ${{ inputs.request }}
-        resume_from: ${{ inputs.resume_from }}
-        record: ${{ state_output('dispatch','record',{'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings}) }}
-        last: ${{ state_output('dispatch','result',states.configure.outputs.result) }}
-        settings: ${{ state_output('dispatch','record',{}).?settings.orValue(states.configure.outputs.settings) }}
-        session: ${{ state_output('delegate','session',{}) }}
-        agent_settings: ${{ vars.agent_settings }}
-      transitions:
-      - to: complete
-        when: outputs.action.primitive in ['finish','withdraw'] && outputs.allowed
-      - to: dispatch
-        when: 'true'
-    dispatch:
-      include: ./recipes/adaptive3/dispatch.yaml
-      inputs:
-        action: ${{ states.delegate.outputs.action }}
-        issue: ${{ states.delegate.outputs.issue }}
-        resume_from: ${{ inputs.resume_from }}
-        recovery_patch: ${{ states.delegate.outputs.?patch.orValue(null) }}
-        request: ${{ inputs.request }}
-        record: ${{ state_output('dispatch','record',{'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings}) }}
-        visits: ${{ state_output('dispatch','visits',0)+1 }}
-        budget: >-
-          ${{ 16 * (inputs.max_iterations > 0 ? int(inputs.max_iterations) : 4) }}
-        settings: ${{ state_output('dispatch','record',{}).?settings.orValue(states.configure.outputs.settings) }}
-        target_directory: ${{ inputs.target_directory }}
-        require_verification: ${{ inputs.require_verification }}
-        merge_queue: ${{ inputs.merge_queue }}
-        max_iterations: ${{ inputs.max_iterations }}
-        agent_settings: ${{ vars.agent_settings }}
-      transitions:
-      - to: delegate
-        when: 'true'
-    complete:
-      status: null
-      inputs:
-        record: ${{ states.dispatch.outputs.record }}
-      sequence: []
-      outputs:
-        record: ${{ inputs.record }}
-        integration: ${{ inputs.record.?integration.orValue({}) }}
+        seed:
+          request: ${{ inputs.request }}
+          resume_from: ${{ inputs.resume_from }}
+          target_directory: ${{ inputs.target_directory }}
+          require_verification: ${{ inputs.require_verification }}
+          merge_queue: ${{ inputs.merge_queue }}
+          max_iterations: ${{ inputs.max_iterations }}
+          agent_settings: ${{ {'model':inputs.model,'reasoning_effort':inputs.reasoning_effort} }}
+          record: ${{ {'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings} }}
+          last: ${{ states.configure.outputs.result }}
+          session: {}
+          visits: 0
 outputs:
-  summary: ${{ states.delegate.outputs.action.instruction }}
-  work_kind: ${{ states.complete.outputs.record.?kind.orValue('oversight') }}
-  artifact_refs: ${{ jq([states.complete.outputs.record.documents,jq(states.complete.outputs.record,'if .handoff and .outcome_patch then {"candidate.diff":.outcome_patch} else {} end'), states.complete.outputs.integration.?publish.orValue({}).?artifact_refs.orValue({})], '.[0] + .[1] + (.[2] | with_entries(.key = "publication/" + .key | .value.name = .key))') }}
-  reviews: ${{ states.complete.outputs.record.?reviews.orValue([]) }}
-  withdrawal: >-
-    ${{ jq([states.delegate.outputs.action,states.complete.outputs.record], 'if .[0].primitive=="withdraw" then {status:"withdrawn",summary:.[0].instruction,source:.[1].human_instruction} else null end') }}
-  merge: ${{ states.complete.outputs.integration.?publication.orValue({}) }}
-  publication: ${{ states.complete.outputs.integration.?publish.orValue({}) }}
-  consumer_check: ${{ states.complete.outputs.record.?consumer.orValue(null) }}
-  queue_publication: ${{ states.complete.outputs.integration.?queue_publication.orValue({}) }}
-vars:
-  agent_settings: ${{ {'model':inputs.model,'reasoning_effort':inputs.reasoning_effort} }}
+  summary: ${{ states.work.outputs.result.summary }}
+  work_kind: ${{ states.work.outputs.result.work_kind }}
+  artifact_refs: ${{ states.work.outputs.result.artifact_refs }}
+  reviews: ${{ states.work.outputs.result.reviews }}
+  withdrawal: ${{ states.work.outputs.result.withdrawal }}
+  merge: ${{ states.work.outputs.result.merge }}
+  publication: ${{ states.work.outputs.result.publication }}
+  consumer_check: ${{ states.work.outputs.result.consumer_check }}
+  queue_publication: ${{ states.work.outputs.result.queue_publication }}

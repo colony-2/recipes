@@ -1,0 +1,31 @@
+schema_version: 2
+id: saved-continuation
+input_schema:
+  handoff: {type: object, required: true}
+inputs:
+  handoff: ${{ inputs.handoff }}
+vars:
+  saved: |-
+    .[1] as $prior | .[0] | .session=$prior.delegate |
+    .record.sessions={planning:$prior.planner,implementation:$prior.implementer,assessor:$prior.assessor,specialists:{new_role:$prior.specialist}}
+sequence:
+- id: prior
+  when: '!inputs.handoff.check_only && has(inputs.handoff.state.session)'
+  op: command_execution
+  const: true
+  inputs: {run: 'true'}
+- id: pack
+  include: ../../recipes/adaptive3/pack-handoff.yaml
+  inputs:
+    decision: ${{ inputs.handoff.decision }}
+    state: >-
+      ${{ has(sequence.prior) ? jq([inputs.handoff.state,sequence.prior.outputs],vars.saved) : inputs.handoff.state }}
+- id: resume
+  include: ../../recipes/adaptive3/continue.yaml
+  inputs:
+    handoff: ${{ jq([sequence.pack.outputs.handoff,inputs.handoff.check_only],'.[0] + {check_only:.[1]}') }}
+outputs:
+  status: ${{ sequence.resume.outputs.status }}
+  reason: ${{ sequence.resume.outputs.reason }}
+  result: ${{ sequence.resume.outputs.result }}
+  carried: ${{ sequence.pack.outputs.handoff.sessions }}

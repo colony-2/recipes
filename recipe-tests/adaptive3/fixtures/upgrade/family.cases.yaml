@@ -1,0 +1,175 @@
+recipe: upstream.yaml
+cases:
+- id: upstream-waits-for-original-parent
+  type: integration_case
+  runtime:
+    <<: &runtime
+      backend: sqlite
+      config:
+        _c2j_git_profile_read:
+          version: 1
+          entries: [{url: MIRROR_URL, rewrite_from: [https://github.com/colony-2/recipes.git]}]
+      cells:
+        root:
+          file_sources: {recipes/review-v2/op.yaml: recipes/review-v2/op.yaml, recipes/review-v2.py: recipes/review-v2.py}
+        storage: {files: {README.md: Provider}}
+      responses:
+      - node_path: old/loop/adaptive3-loop/upgrade/upgrade/upgrade-workflow/review/review/upgrade-review/ask
+        actor: {kind: human, id: requester}
+        response: {direction: latest, feedback: Keep going., settings: {}, attachments: []}
+    controls:
+      scenario:
+        jobs: &jobs
+          upstream: {root: true}
+          parent: {submission: {caller: upstream, task: {task_type: 'recipes.run:start', node_path: waiter/submit, attempt: 1, occurrence: 1}, index: 1}}
+        dispatch_holds: &hold
+        - id: delegate
+          job: parent
+          task:
+            task_type: extension_execution:extension_execution
+            node_path: old/loop/adaptive3-loop/upgrade/upgrade/upgrade-workflow/takeover/takeover/adaptive3-continuation/work/adaptive3-loop/delegate/delegate/adaptive3-delegate/choose/adaptive3-agent/resume_read_only/resume_read_only
+            attempt: 1
+            occurrence: 1
+        events: &held [{id: held, kind: dispatch, hold: delegate}]
+        actions:
+        - {id: stop, do: stop_worker, after_all: [held]}
+        - {id: reopen, do: reopen_runtime, after_all: [stop]}
+        - {id: release, do: release, target: delegate, after_all: [reopen]}
+        - {id: start, do: start_worker, after_all: [release]}
+        outcomes: {upstream: {status: completed}, parent: {status: completed}}
+  mocks:
+    ops:
+    - &submit {match: {op: recipes.run}, repeat: true, behavior: {mode: passthrough}}
+    - &wait {match: {op: recipe.await_result_soft}, repeat: true, behavior: {mode: passthrough}}
+    - &upgrade
+      match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {primitive: upgrade_recipe, activity: updating workflow, instruction: The updated workflow fixes delivery., documents: [], presentation: question}
+        effects: &session {objects: {session: {type: c2ops.codex.session/v1, metadata: {label: retained}}}}
+    - &shown {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: SENDER_COMMIT}}}
+    - {match: {op: command_execution}, behavior: {mode: passthrough}}
+    - &form {match: {selector: ./recipes/review-v2}, behavior: {mode: passthrough}}
+    - &deliver
+      match: *agent
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: deliver
+            activity: recovering delivery
+            instruction: Resume the agreed delivery.
+            coordination: {cell: storage, thread: approved, request: Provide the agreed delivery., share_review: false}
+            documents: []
+            presentation: question
+        effects: *session
+    - &finish
+      match: *agent
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {primitive: finish, activity: finishing up, instruction: The recovered delivery finished., documents: [], presentation: question}
+        effects: *session
+    - &report {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: ''}}}
+  assertions: &success
+  - type: cel_true
+    expr: >-
+      outputs.received.status=='completed' && outputs.parent==outputs.received.outputs.id &&
+      outputs.received.outputs.result.summary=='The recovered delivery finished.' && size(calls.filter(c,c.op=='recipes.run'))==2 &&
+      calls.exists(c,c.job_id==outputs.parent && c.node_path.contains('/takeover/') && c.node_path.endsWith('/resume_read_only') &&
+        c.inputs.inputs.prompt.contains('Provider launch was rejected before submission.') && c.inputs.inputs.prompt.contains('RECEIVER_COMMIT')) &&
+      size(calls.filter(c,c.node_path.endsWith('/recipes-main/head')))==2 && size(reviews)==1
+- id: old-delegate-adapts-rejected-input-once
+  type: integration_case
+  runtime: *runtime
+  mocks:
+    ops:
+    - *submit
+    - *wait
+    - *upgrade
+    - *shown
+    - {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: STRICT_COMMIT}}}
+    - *form
+    - match: *agent
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {fields: [{from: [request], to: [assignment], move: false}]}
+        effects: *session
+    - *deliver
+    - *finish
+    - *report
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.received.status=='completed' && outputs.parent==outputs.received.outputs.id &&
+      size(reviews)==1 && size(calls.filter(c,c.node_path.contains('/adapt/')))==1 &&
+      size(calls.filter(c,c.op=='recipes.run'))==2
+- id: late-output-failure-does-not-repeat-delivery
+  type: integration_case
+  runtime: *runtime
+  mocks:
+    ops:
+    - *submit
+    - *wait
+    - *upgrade
+    - *shown
+    - {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: BROKEN_COMMIT}}}
+    - *form
+    - *deliver
+    - *finish
+    - *report
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.received.status=='failed' && outputs.parent==outputs.received.job_id &&
+      outputs.received.failure_message.contains('contract') && size(calls.filter(c,c.op=='recipes.run'))==2 &&
+      !calls.exists(c,c.node_path.contains('/adapt/'))
+- id: cancellation-after-approval
+  type: integration_case
+  runtime:
+    <<: *runtime
+    controls:
+      scenario:
+        jobs: *jobs
+        dispatch_holds: *hold
+        events: *held
+        actions:
+        - {id: cancel, do: cancel_job, target: parent, after_all: [held]}
+        - {id: release, do: release, target: delegate, after_all: [cancel]}
+        outcomes: {upstream: {status: completed}, parent: {status: cancelled}}
+  mocks:
+    ops:
+    - *submit
+    - *wait
+    - *upgrade
+    - *shown
+    - {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: RECEIVER_COMMIT}}}
+    - *form
+  assertions:
+  - type: cel_true
+    expr: "outputs.received.status=='cancelled' && size(calls.filter(c,c.op=='recipes.run'))==1 && !calls.exists(c,c.node_path.contains('/adapt/'))"
+- id: keep-returns-comment-and-work-result-to-existing-delegate
+  type: integration_case
+  runtime:
+    <<: *runtime
+    responses:
+    - node_path: old/loop/adaptive3-loop/upgrade/upgrade/upgrade-workflow/review/review/upgrade-review/ask
+      actor: {kind: human, id: requester}
+      response: {direction: keep, feedback: Stay here today., settings: {}, attachments: []}
+  mocks: {ops: [*submit, *wait, *upgrade, *shown, *form, *finish]}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.received.status=='completed' && calls.exists(c,c.node_path.endsWith('/resume_read_only') &&
+      c.inputs.inputs.prompt.contains('Stay here today.') && c.inputs.inputs.prompt.contains('Provider launch was rejected before submission.')) &&
+      !calls.exists(c,c.node_path.contains('/takeover/'))

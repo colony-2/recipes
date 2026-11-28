@@ -1,0 +1,88 @@
+recipe: ../../recipes/adaptive3/upgrade-review.yaml
+cases:
+- id: use-shown-revision
+  type: integration_case
+  inputs: &reason {reason: This job needs the fix to start the agreed delivery.}
+  runtime:
+    cells: &cells
+      root:
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - &response
+      node_path: upgrade-review/ask
+      actor: {id: requester, kind: human}
+      response: {direction: shown, feedback: Carry on., settings: {}, attachments: []}
+  mocks:
+    ops:
+    - &head
+      match: {op: command_execution}
+      behavior: {mode: return, outputs: {stdout: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
+    - &form
+      match: {selector: ./recipes/review-v2}
+      behavior: {mode: passthrough}
+  assertions:
+  - {type: output_equals, path: decision.selected, value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+  - {type: output_equals, path: decision.submission.response.feedback, value: Carry on.}
+  - {type: cel_true, expr: "size(calls.filter(c,c.op=='command_execution'))==1 && size(reviews)==1"}
+- id: look-up-main-after-reply
+  type: integration_case
+  inputs: *reason
+  runtime:
+    cells: *cells
+    responses:
+    - <<: *response
+      response: {direction: latest, feedback: I merged the repair., settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *head
+    - match: {op: command_execution}
+      behavior: {mode: return, outputs: {stdout: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}}
+    - *form
+  assertions:
+  - {type: output_equals, path: decision.proposed, value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+  - {type: output_equals, path: decision.selected, value: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}
+- id: keep-current
+  type: integration_case
+  inputs: *reason
+  runtime:
+    cells: *cells
+    responses:
+    - <<: *response
+      response: {direction: keep, feedback: Continue here., settings: {}, attachments: []}
+  mocks: {ops: [*head, *form]}
+  assertions:
+  - {type: output_equals, path: decision.selected, value: ''}
+  - {type: output_equals, path: decision.submission.response.feedback, value: Continue here.}
+- id: automatic-response-cannot-authorize-switch
+  type: integration_case
+  inputs: *reason
+  runtime:
+    cells: *cells
+    responses:
+    - <<: *response
+      actor: {id: reviewer, kind: agent}
+      response: {direction: latest, feedback: '', settings: {}, attachments: []}
+  mocks: {ops: [*head, *form]}
+  assertions:
+  - {type: output_equals, path: decision.selected, value: ''}
+  - {type: cel_true, expr: "size(calls.filter(c,c.op=='command_execution'))==1"}
+- id: failed-refresh-keeps-the-human-reply
+  type: integration_case
+  inputs: *reason
+  runtime:
+    cells: *cells
+    responses:
+    - <<: *response
+      response: {direction: latest, feedback: Use my fix., settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *head
+    - match: {op: command_execution}
+      behavior: {mode: fail, error: {message: Cannot read main, code: lookup_failed}}
+    - *form
+  assertions:
+  - {type: output_equals, path: decision.selected, value: ''}
+  - type: cel_true
+    expr: outputs.decision.diagnostic.contains('Cannot read main') && outputs.decision.submission.response.feedback=='Use my fix.'

@@ -1,0 +1,50 @@
+schema_version: 2
+id: adaptive3-continuation
+input_schema:
+  handoff:
+    type: object
+    required: true
+    properties:
+      sessions:
+        type: array
+        default_value: []
+        items:
+          type: object
+          properties:
+            path: {type: array, required: true}
+            session: {type: checkpoint, required: true}
+inputs:
+  handoff: >-
+    ${{ jq(inputs.handoff,'reduce .sessions[] as $s (. ; .state |= setpath($s.path;$s.session))') }}
+vars:
+  # Only the explicit run mode may enter the loop. A check has no work effects.
+  validate: |-
+    if (.check_only | type)!="boolean" then "check_only must be a boolean"
+    elif (.decision.selected | if type=="string" then test("^[0-9a-f]{40}$") else false end | not) then "decision.selected must identify the approved commit"
+    elif (.state | type)!="object" then "state must contain the saved job"
+    elif (.state.visits | type)=="number" and (.state.visits < 0 or .state.visits != (.state.visits|floor)) then "state.visits must be a nonnegative integer"
+    elif (.state|has("budget")) and (.state.budget | if type=="number" then .<0 or .!=floor else true end) then "state.budget must be a nonnegative integer"
+    else .state as $s | [{request:"string", resume_from:"string", target_directory:"string",
+      require_verification:"boolean", merge_queue:"boolean", max_iterations:"number", agent_settings:"object",
+      record:"object", last:"object", session:"object", visits:"number"} | to_entries[] |
+      select(($s[.key] | type) != .value) | "state.\(.key) must be a \(.value)"] +
+      (if ($s.record.documents | type)=="object" and ($s.record.settings | type)=="object" then []
+       else ["state.record needs documents and settings objects"] end) | join("; ") end
+sequence:
+- id: inspect
+  inputs: {issue: "${{ jq(inputs.handoff,vars.validate) }}"}
+  sequence: []
+  outputs: {issue: "${{ inputs.issue }}"}
+- id: work
+  when: sequence.inspect.outputs.issue=='' && inputs.handoff.check_only==false
+  include: ./loop.yaml
+  inputs:
+    seed: ${{ inputs.handoff.state }}
+    notice:
+      message: Continue this job using the updated workflow and your saved sessions.
+      upgrade: ${{ inputs.handoff.decision }}
+outputs:
+  status: >-
+    ${{ sequence.inspect.outputs.issue!='' ? 'declined' : inputs.handoff.check_only ? 'ready' : 'completed' }}
+  reason: ${{ sequence.inspect.outputs.issue }}
+  result: ${{ sequence.?work.orValue({}).?outputs.orValue({}).?result.orValue({}) }}

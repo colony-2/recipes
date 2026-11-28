@@ -8,9 +8,13 @@ flowchart LR
     Delegate -->|choose an operation| Dispatch
     Dispatch -->|result or diagnostic| Delegate
     Delegate -->|finish or withdraw| Complete
+    Delegate -->|propose an update| Upgrade
+    Upgrade -->|keep current or report failed handoff| Delegate
+    Upgrade -->|approved revision and saved sessions| Continuation
+    Continuation -->|final result| Complete
 ```
 
-The public build has four outer transitions. The previous recipe had 58. Dispatch has thirteen entries for selecting a handler, returning a diagnostic or stopping at the limit. After each handler the delegate chooses what follows. Verification, consultation and the merge queue still run their own internal steps. Across the changed production YAML the implementation adds about 250 net lines, including the interview, receipt and recovery work. [Build](../../adaptive3.yaml) · [Dispatcher](../../recipes/adaptive3/dispatch.yaml) · [Dispatch checks](../../recipes/adaptive3/dispatch-check.yaml)
+A fresh job configures its cell before entering the delegate loop. An approved workflow upgrade enters the same loop with the saved sessions, work result, and remaining allowance. Verification, consultation and the merge queue own their internal steps. [Delegate loop](../../recipes/adaptive3/loop.yaml) · [Dispatcher](../../recipes/adaptive3/dispatch.yaml) · [Upgrade choices](../../recipes/adaptive3/README.md#switching-workflow-revisions)
 
 ## Sessions and handoffs
 

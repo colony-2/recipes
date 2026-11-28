@@ -1,0 +1,139 @@
+recipe: continue.yaml
+cases:
+- id: preflight-accepts-additions-and-preserves-sessions
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff: &handoff
+      check_only: true
+      decision: {selected: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+      state: &seed
+        request: Explain the lookup.
+        agent_settings: {}
+        last: {status: ready, summary: Found the answer.}
+        record:
+          documents: {}
+          settings: {}
+          work: {status: ready}
+          kind: explanation
+          source: direction
+          sessions: {planning: {tag: plan}, implementation: {tag: impl}, assessor: {tag: reviewer}, future_role: {tag: other}}
+        session: {tag: delegate}
+        visits: 7
+        max_iterations: 4
+        target_directory: .
+        require_verification: false
+        merge_queue: true
+        resume_from: ''
+        added_field: extra
+  assertions:
+  - {type: output_equals, path: status, value: ready}
+  - {type: cel_true, expr: 'size(calls)==0'}
+- id: incompatible-receiver-declines-before-work
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff:
+      <<: *handoff
+      check_only: false
+      state: {visits: 7}
+  assertions:
+  - {type: output_equals, path: status, value: declined}
+  - {type: cel_true, expr: "outputs.reason.contains('session') && size(calls)==0"}
+- id: compatible-receiver-resumes-delegate-and-finishes
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff:
+      <<: *handoff
+      check_only: false
+  mocks:
+    ops:
+    - &saved
+      match: {op: command_execution}
+      behavior:
+        mode: return
+        outputs: {stdout: ''}
+        effects:
+          objects:
+            delegate: {type: c2ops.codex.session/v1, metadata: {label: Delegate}}
+            planner: {type: c2ops.codex.session/v1, metadata: {label: Planner}}
+            implementer: {type: c2ops.codex.session/v1, metadata: {label: Implementer}}
+            assessor: {type: c2ops.codex.session/v1, metadata: {label: Assessor}}
+            specialist: {type: c2ops.codex.session/v1, metadata: {label: New role}}
+    - &finish
+      match: &codex {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {primitive: finish, instruction: Found the answer., activity: finishing up, documents: [], presentation: question}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Resumed delegate}}
+  assertions:
+  - {type: output_equals, path: status, value: completed}
+  - {type: output_equals, path: result.summary, value: Found the answer.}
+  - type: cel_true
+    expr: calls.filter(c,c.op=='extension_execution').size()==1 && calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.session==calls[0].outputs.delegate && c.inputs.inputs.prompt.contains('Found the answer.'))
+  - type: cel_true
+    expr: >-
+      size(outputs.carried)==5 && outputs.carried.exists(s,s.path==['record','sessions','implementation'] && s.session==calls[0].outputs.implementer) &&
+      outputs.carried.exists(s,s.path==['record','sessions','specialists','new_role'] && s.session==calls[0].outputs.specialist)
+- id: resumed-planner-and-assessor-use-their-own-checkpoints
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff: {<<: *handoff, check_only: false}
+  mocks:
+    ops:
+    - *saved
+    - match: *codex
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: direction, instruction: Check the explanation., activity: checking answer, documents: [], presentation: question}}}
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            status: ready
+            summary: Checked the answer.
+            title: Answer
+            primary: review/answer.md
+            work_kind: explanation
+            document_details: [{document_id: review/answer.md, title: Answer, description: The requested explanation., role: primary, order: 10}]
+        artifacts: {review/answer.md: 'The answer.'}
+    - match: *codex
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: assess, instruction: Check the answer., activity: assessing answer, documents: [], presentation: question}}}
+    - match: *codex
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {status: passed, summary: Answer checked.}}}
+    - *finish
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - {type: output_equals, path: status, value: completed}
+  - type: cel_true
+    expr: >-
+      [calls[0].outputs.planner,calls[0].outputs.assessor].all(session,
+        calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.session==session))
+- id: resumed-work-keeps-its-dispatch-limit
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff:
+      <<: *handoff
+      check_only: false
+      state: {<<: *seed, visits: 7, budget: 7}
+  mocks:
+    ops:
+    - *saved
+    - match: *codex
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: direction, instruction: Check the explanation., activity: checking answer, documents: [], presentation: question}}}
+    - match: {op: command_execution}
+      behavior: {mode: passthrough}
+  expect_error: Delegate dispatch stopped at its attempt limit.
+  assertions:
+  - {type: cel_true, expr: "!calls.exists(c,c.node_path.contains('/author/'))"}

@@ -1,0 +1,158 @@
+id: upgrade-workflow
+inputs:
+  seed: ${{ inputs.seed }}
+  reason: ${{ inputs.reason }}
+vars:
+  # The delegate selects paths. Copy the original values, including checkpoint references, in recipe code.
+  adapt_state: |-
+    . as [$seed,$fields] |
+    def read($p): reduce $p[] as $key (.; if has($key) then .[$key] else error("Missing source field: " + $key) end);
+    def checkpoints: [.. | objects | select(has("$c2j_object"))] | unique;
+    reduce $fields[] as $f ($seed;
+      ($seed | read($f.from)) as $value |
+      if ($f.from == $f.to or ($f.from[0:($f.to|length)] == $f.to) or ($f.to[0:($f.from|length)] == $f.from))
+      then error("Choose distinct, non-overlapping paths")
+      elif getpath($f.to) != null and getpath($f.to) != $value then error("Destination already contains saved work")
+      else (if $f.move then delpaths([$f.from]) else . end) | setpath($f.to;$value) end)
+    | if ($fields|length)>0 and checkpoints!=($seed|checkpoints) then error("Mapping changed a saved session") else . end
+state:
+  initial: review
+  states:
+    review:
+      include: ./upgrade-review.yaml
+      inputs: {reason: "${{ inputs.reason }}"}
+      transitions:
+      - to: check
+        when: nonempty(outputs.decision.selected)
+      - to: returned
+        when: 'true'
+        payload:
+          notice: >-
+            ${{ {'message':nonempty(outputs.decision.diagnostic) ? outputs.decision.diagnostic : 'Continuing with the current workflow.','review':outputs.decision} }}
+      catch:
+      - when: failure.kind!='cancellation'
+        to: returned
+        payload: {notice: "${{ {'message':failure.message} }}"}
+    check:
+      inputs:
+        target: >-
+          ${{ 'git+https://github.com/colony-2/recipes.git//recipes/adaptive3/continue.yaml@' + states.review.outputs.decision.selected }}
+        decision: ${{ jq([states.review.outputs.decision,inputs.seed.?revision.orValue(context.recipe_source.?ref.orValue(''))],'.[0] + {previous:.[1]}') }}
+        seed: >-
+          ${{ jq([inputs.seed,states.review.outputs.decision.selected,state_output('map','session',inputs.seed.session),
+          state_output('map','visits',inputs.seed.visits)],'.[0] + {revision:.[1],session:.[2],visits:.[3]}') }}
+        fields: ${{ state_output('map','fields',[]) }}
+      sequence:
+      - id: pack
+        include: ./pack-handoff.yaml
+        inputs:
+          state: ${{ jq([inputs.seed,inputs.fields],vars.adapt_state) }}
+          decision: ${{ inputs.decision }}
+      - id: probe
+        include: {bind: late, recipe: "${{ inputs.target }}"}
+        inputs:
+          handoff: ${{ jq(sequence.pack.outputs.handoff,'. + {check_only:true}') }}
+        expect_outputs:
+          type: object
+          required: [status]
+          properties: {status: {type: string, enum: [ready, declined, unavailable]}, reason: {type: string}, expected: {}}
+        catch:
+        - when: failure.kind!='cancellation'
+          continue:
+            outputs:
+              status: >-
+                ${{ failure.message.contains('inputs do not match') ? 'declined' : 'unavailable' }}
+              reason: ${{ failure.message }}
+      outputs:
+        handoff: ${{ sequence.pack.outputs.handoff }}
+        status: ${{ sequence.probe.outputs.status }}
+        reason: >-
+          ${{ sequence.probe.outputs.?reason.orValue('The receiver declined the saved state.') +
+          (has(sequence.probe.outputs.expected) ? '\nExpected: ' + json_stringify(sequence.probe.outputs.expected) : '') }}
+      transitions:
+      - {to: takeover, when: "outputs.status=='ready'"}
+      - {to: map, when: "outputs.status=='declined'", payload: {reason: "${{ outputs.reason }}"}}
+      - to: returned
+        when: 'true'
+        payload: {notice: "${{ {'message':outputs.reason,'review':states.review.outputs.decision} }}"}
+      catch:
+      - when: failure.kind!='cancellation'
+        to: returned
+        payload: {notice: "${{ {'message':failure.message,'review':states.review.outputs.decision} }}"}
+    map:
+      inputs:
+        revision: ${{ states.review.outputs.decision.selected }}
+        reason: ${{ transition.payload.reason }}
+        seed: ${{ inputs.seed }}
+        session: ${{ state_output('map','session',inputs.seed.session) }}
+        visits: ${{ state_output('map','visits',inputs.seed.visits) }}
+        fields: ${{ state_output('map','fields',[]) }}
+      sequence:
+      - id: adapt
+        when: inputs.visits < inputs.seed.budget
+        include: ./agent.yaml
+        inputs:
+          read_only: true
+          session: ${{ inputs.session }}
+          agent_settings: ${{ inputs.seed.agent_settings }}
+          prompt: |-
+            The approved continuation declined this handoff before taking over.
+            {{ inputs.reason }}
+            Receiver contract: https://github.com/colony-2/recipes/blob/{{ inputs.revision }}/recipes/adaptive3/continue.yaml
+            Return the complete mapping from the original saved state. Give source and destination paths as arrays of field names. Set move=true to rename, false to copy. Return empty fields if a value is missing or you cannot improve the mapping.
+            Previous mapping: ${{ json_stringify(inputs.fields) }}
+            Available fields: ${{ jq(inputs.seed,'[paths | select(length <= 3) | select(all(.[]; type=="string"))]') }}
+          schema:
+            type: object
+            additionalProperties: false
+            required: [fields]
+            properties:
+              fields:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [from, to, move]
+                  properties:
+                    from: &path {type: array, minItems: 1, items: {type: string}}
+                    to: *path
+                    move: {type: boolean}
+      outputs:
+        previous: ${{ inputs.fields }}
+        fields: ${{ sequence.?adapt.orValue({}).?outputs.orValue({}).?response.orValue({}).?fields.orValue([]) }}
+        session: ${{ sequence.?adapt.orValue({}).?outputs.orValue({}).?session.orValue(inputs.session) }}
+        visits: >-
+          ${{ inputs.visits + (has(sequence.adapt) ? 1 : 0) }}
+        reason: ${{ inputs.reason }}
+      transitions:
+      - {to: check, when: 'size(outputs.fields)>0 && outputs.fields!=outputs.previous'}
+      - to: returned
+        when: 'true'
+        payload: {notice: "${{ {'message':outputs.reason,'review':states.review.outputs.decision} }}"}
+      catch:
+      - when: failure.kind!='cancellation'
+        to: returned
+        payload: {notice: "${{ {'message':failure.message,'review':states.review.outputs.decision} }}"}
+    takeover:
+      include:
+        bind: late
+        recipe: >-
+          ${{ 'git+https://github.com/colony-2/recipes.git//recipes/adaptive3/continue.yaml@' + states.review.outputs.decision.selected }}
+      inputs:
+        handoff: ${{ jq(states.check.outputs.handoff,'. + {check_only:false}') }}
+      expect_outputs:
+        type: object
+        required: [status, result]
+        properties: {status: {type: string, enum: [completed]}, result: {type: object}}
+      # Terminal. Failures from this body must never return to the old delegate.
+    returned:
+      inputs: {notice: "${{ transition.payload.notice }}"}
+      sequence: []
+      outputs: {notice: "${{ inputs.notice }}"}
+outputs:
+  status: >-
+    ${{ state_exists('returned') ? 'returned' : 'completed' }}
+  notice: ${{ state_output('returned','notice',{}) }}
+  result: ${{ state_output('takeover','result',{}) }}
+  visits: ${{ state_output('map','visits',inputs.seed.visits) }}
+  session: ${{ state_output('map','session',inputs.seed.session) }}

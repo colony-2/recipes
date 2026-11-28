@@ -147,6 +147,12 @@ at the same source. Candidate rejections return diagnostics to implementation.
 The [merge queue test statements](../../recipe-tests/adaptive3/merge-queue-statements.md)
 describe the existing acceptance checks; [exact-commit reuse expectations](../../recipe-tests/adaptive3/exact-commit-fast-forward-statements.md) cover verification reuse.
 
+## Switching workflow revisions
+
+At a delegate decision, `upgrade_recipe` can offer to continue the current job with a published update to Adaptive3. Choose the displayed revision, the latest Recipes main when the reply is processed, or the current workflow. Each choice accepts a comment. Choosing latest lets a maintainer merge a fix while the question is open.
+
+The new delegate resumes its session with the prior work result and the upgrade receipt. The planning author, implementation author, reviewers, and other saved sessions keep their own checkpoints. Existing waiters receive the final result from the original job ID. The review controls the workflow revision only. [Continuation entry point](continue.yaml) · [Implementation plan](../../guides/adaptive3/PLAN_RECIPE_UPGRADE.md)
+
 ## Recovery and local hooks
 
 A failure returns to the delegate with its diagnostic. It can repair, retry a specific operation, investigate a different approach or ask the requester. A cancelled job stops. A previously landed change carries its native receipt through publication recovery.

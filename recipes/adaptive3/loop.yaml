@@ -1,0 +1,85 @@
+id: adaptive3-loop
+inputs:
+  seed: ${{ inputs.seed }}
+  notice: ${{ inputs.?notice.orValue({}) }}
+vars:
+  budget: >-
+    ${{ inputs.seed.?budget.orValue(16 * (inputs.seed.max_iterations > 0 ? int(inputs.seed.max_iterations) : 4)) }}
+state:
+  initial: delegate
+  states:
+    delegate:
+      include: ./delegate.yaml
+      inputs:
+        request: ${{ inputs.seed.request }}
+        resume_from: ${{ inputs.seed.resume_from }}
+        record: &record ${{ state_output('dispatch','record',inputs.seed.record) }}
+        last: ${{ state_output('dispatch','result',inputs.seed.last) }}
+        settings: ${{ state_output('dispatch','record',inputs.seed.record).settings }}
+        session: ${{ transition.payload.?session.orValue(state_output('delegate','session',inputs.seed.session)) }}
+        visits: ${{ transition.payload.?visits.orValue(inputs.seed.visits) }}
+        notice: >-
+          ${{ transition.payload.?notice.orValue(state_exists('delegate') ? {} : inputs.notice) }}
+        agent_settings: ${{ inputs.seed.agent_settings }}
+      transitions:
+      - {to: complete, when: "outputs.action.primitive in ['finish','withdraw'] && outputs.allowed"}
+      - to: upgrade
+        when: >-
+          outputs.action.primitive=='upgrade_recipe' && outputs.allowed && outputs.visits < vars.budget
+      - {to: dispatch, when: 'true'}
+    dispatch:
+      include: ./dispatch.yaml
+      inputs:
+        action: ${{ states.delegate.outputs.action }}
+        issue: ${{ states.delegate.outputs.issue }}
+        resume_from: ${{ inputs.seed.resume_from }}
+        recovery_patch: ${{ states.delegate.outputs.?patch.orValue(null) }}
+        request: ${{ inputs.seed.request }}
+        record: *record
+        visits: ${{ states.delegate.outputs.visits+1 }}
+        budget: ${{ vars.budget }}
+        settings: ${{ state_output('dispatch','record',inputs.seed.record).settings }}
+        target_directory: ${{ inputs.seed.target_directory }}
+        require_verification: ${{ inputs.seed.require_verification }}
+        merge_queue: ${{ inputs.seed.merge_queue }}
+        max_iterations: ${{ inputs.seed.max_iterations }}
+        agent_settings: ${{ inputs.seed.agent_settings }}
+      transitions:
+      - to: delegate
+        when: 'true'
+        payload: {visits: "${{ outputs.visits }}"}
+    upgrade:
+      include: ./upgrade.yaml
+      inputs:
+        reason: ${{ states.delegate.outputs.action.instruction }}
+        seed: >-
+          ${{ jq([inputs.seed,state_output('dispatch','record',inputs.seed.record),state_output('dispatch','result',inputs.seed.last),
+          states.delegate.outputs.session,states.delegate.outputs.visits+1,vars.budget],'.[0] + {record:.[1],last:.[2],session:.[3],visits:.[4],budget:.[5]}') }}
+      transitions:
+      - to: delegate
+        when: outputs.status=='returned'
+        payload:
+          notice: ${{ outputs.notice }}
+          visits: ${{ outputs.visits }}
+          session: ${{ outputs.session }}
+    complete:
+      status: null
+      inputs:
+        record: *record
+        action: ${{ states.delegate.outputs.action }}
+      sequence: []
+      outputs:
+        result:
+          summary: ${{ inputs.action.instruction }}
+          work_kind: ${{ inputs.record.?kind.orValue('oversight') }}
+          artifact_refs: ${{ jq([inputs.record.documents,jq(inputs.record,'if .handoff and .outcome_patch then {"candidate.diff":.outcome_patch} else {} end'), inputs.record.?integration.orValue({}).?publish.orValue({}).?artifact_refs.orValue({})], '.[0] + .[1] + (.[2] | with_entries(.key = "publication/" + .key | .value.name = .key))') }}
+          reviews: ${{ inputs.record.?reviews.orValue([]) }}
+          withdrawal: >-
+            ${{ jq([inputs.action,inputs.record], 'if .[0].primitive=="withdraw" then {status:"withdrawn",summary:.[0].instruction,source:.[1].human_instruction} else null end') }}
+          merge: ${{ inputs.record.?integration.orValue({}).?publication.orValue({}) }}
+          publication: ${{ inputs.record.?integration.orValue({}).?publish.orValue({}) }}
+          consumer_check: ${{ inputs.record.?consumer.orValue(null) }}
+          queue_publication: ${{ inputs.record.?integration.orValue({}).?queue_publication.orValue({}) }}
+outputs:
+  result: >-
+    ${{ state_exists('complete') ? states.complete.outputs.result : states.upgrade.outputs.result }}

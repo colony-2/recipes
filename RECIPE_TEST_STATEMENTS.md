@@ -308,3 +308,11 @@ Migration: [consumer removal plan](guides/OP_SANDBOX_REMOVAL.json).
 |---|---|---|---|---|
 | Development and consultation calls preserve prompts, session routing, and artifact paths while omitting op sandbox configuration. | `recipes/develop/agent.yaml`, `recipes/develop/consult.yaml`, `recipe-tests/build.scenario.md`, `recipe-tests/evolve.scenario.md` | High | Integration; c2j, mocked Codex | Positive |
 | Failed and timed-out verification still returns failure evidence without a test sandbox override. | `recipes/develop/verify.yaml`, `recipe-tests/verification.test.yaml` | Critical | Integration; c2j, Git, bash | Negative |
+
+## Adaptive3 workflow upgrades
+
+| Test statement | Relevant files | Importance | Level / dependencies |
+|---|---|---|---|
+| People may keep their workflow, approve the displayed revision, or choose main as resolved after their reply. | `upgrade-review.yaml` | Critical | Integration, Git and native input |
+| Upgrading preserves the job ID, all saved agent sessions, work result, work record, limits, and dependent jobs. | `continue.yaml`, `loop.yaml` | Critical | Integration, c2j |
+| A rejected handoff returns a diagnostic before work begins. A failure after takeover cannot repeat a dispatch in the caller. | `upgrade.yaml`, `continue.yaml` | Critical | Integration, c2j |

@@ -9,6 +9,8 @@ inputs:
   last: ${{ inputs.last }}
   settings: ${{ inputs.settings }}
   session: ${{ inputs.session }}
+  visits: ${{ inputs.?visits.orValue(0) }}
+  notice: ${{ inputs.?notice.orValue({}) }}
   agent_settings: ${{ inputs.agent_settings }}
 sequence:
 - id: choose
@@ -23,6 +25,7 @@ sequence:
       ${{ size(inputs.session)==0 ? 'Assignment: ' + inputs.request + '\nCell configuration: ' + json_stringify(inputs.settings) : '' }}
       ${{ size(inputs.session)==0 && nonempty(inputs.resume_from) ? 'Inspect the original assignment, native receipts and human instructions in job ' + inputs.resume_from : '' }}
       Latest result: ${{ json_stringify(inputs.last) }}
+      ${{ size(inputs.notice)>0 ? "Workflow update: " + json_stringify(inputs.notice) : "" }}
       ${{ size(inputs.session)==0 ? 'Prior human exchanges: ' + json_stringify(inputs.record.?reviews.orValue([])) : '' }}
       Current work: ${{ json_stringify(jq(inputs.record,'{source,kind,verified,changed:.candidate.changed,assessed:.assessment.status,accepted:(.accepted.result.status // null),completion:.plan.human.response.direction,landed:.integration.status,post_merge_check,jobs,agreements:[.agreements[]? | {cell,thread,assignment,job}]} | with_entries(select(.value!=null))')) }}
       ${{ size(inputs.session)==0 && size(inputs.record.?interview.orValue([]))>0 ? 'Prepared interview: ' + json_stringify(inputs.record.interview) : '' }}
@@ -33,7 +36,7 @@ sequence:
       properties:
         primitive:
           type: string
-          enum: [configure, direction, preparation, implement, assess, verify, consult, negotiate, deliver, packages, children, outcome, prepare_interview, present, integrate, check_delivery, recover_publication, finish, withdraw]
+          enum: [configure, direction, preparation, implement, assess, verify, consult, negotiate, deliver, packages, children, outcome, prepare_interview, present, integrate, check_delivery, recover_publication, upgrade_recipe, finish, withdraw]
         coordination:
           description: Request to another cell. Return null to reuse the author's request or for unrelated operations.
           type: [object, 'null']
@@ -80,6 +83,7 @@ sequence:
     record: ${{ inputs.record }}
     settings: ${{ inputs.settings }}
 outputs:
+  visits: ${{ inputs.visits }}
   patch: ${{ sequence.choose.outputs.artifacts[?'recovery/approved.diff'].orValue(null) }}
   action: >-
     ${{ sequence.choose.outputs.valid_response && ['primitive','instruction','documents','presentation'].all(k,k in sequence.choose.outputs.response) ? sequence.choose.outputs.response : {'primitive':'invalid','instruction':'','documents':[],'presentation':'question'} }}
@@ -94,7 +98,8 @@ catch:
       patch: null
       allowed: false
       issue: ${{ failure.message }}
-      session: {}
+      session: ${{ inputs.session }}
+      visits: ${{ inputs.visits }}
 vars:
   principles: |-
     You are the requester's delegate. Choose one primitive and its handoff. When the request makes the owner and outcome clear, dispatch it before opening the workspace. The author owns source inspection, diagnosis and repair. Look up a job or receipt when its status could change who acts next. You own every message to the person, including the final summary. A direct question offers Reply. Plan offers Revise, Review before Complete and Take to Completion. Result offers Revise and Accept result. Each can carry comments. For a document review choose the primary attachment first. A package decision shows the exact proposed configuration. Read their actual words and who said them. Recordings, plans and test ideas from agents are proposals. Reassess alignment after each result.
@@ -106,4 +111,5 @@ vars:
     Treat private planning material as evidence about the proposed experience. Ask about meaningful assumptions, including ones the planner considers settled. When permission is needed to start or land, ask about the action in everyday language. Agreement with preferences alone does not grant permission.
     In a job resuming a failed publication, inspect the native merge and acceptance tasks first. Use Recover_publication with their exact references and the landed contribution hash. Put the previously approved patch in outbox/recovery/approved.diff. The runtime checks the evidence before retrying publication.
     Select only relevant documents by name. Do not send reviewed drafts or diagnostic bundles by default. Use Withdraw only when a sourced human reply explicitly withdraws this whole assignment. Give the implementer the assignment, its sources, and latitude on method. Use the job guide to inspect original records, commits or child jobs if the session was lost. Never run work, start child jobs, or contact the person yourself. Dispatch the primitive.
+    If an updated workflow could unblock this job, choose Upgrade_recipe and explain why in plain language. The person chooses the revision. After a switch, continue the current assignment using its saved state.
     A findings-only limit must come from the requester.
