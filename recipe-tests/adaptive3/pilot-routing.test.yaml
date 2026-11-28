@@ -2,68 +2,50 @@ recipe: ../../adaptive3.yaml
 cases:
 - id: dispatch-returns-original-result-to-next-delegate-turn
   type: integration_case
-  runtime: {}
   inputs:
     prompt: Add the native verify hook.
+  runtime:
+    cells:
+      root:
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - node_path: adaptive3/work/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/present/sequence/show/delegate-present/ask
+      actor: {id: requester, kind: human}
+      response: {direction: reply, feedback: Stop the work., attachments: [], settings: {}}
   mocks:
-    ops:
-    - match:
-        op: command_execution
-      behavior:
-        mode: return
-        outputs:
-          stdout: ''
     includes:
       root/configure/[1]:
       - mode: return
+        outputs: {result: {status: passed}, settings: {}}
+    ops:
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {selector: ./recipes/review-v2}
+      behavior: {mode: passthrough}
+    - match: &codex {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
         outputs:
-          result:
-            status: passed
-          settings: {}
-      root/delegate:
-      - mode: return
+          status: completed
+          output_schema_valid: true
+          response: {primitive: present, instruction: 'Do you still want the hook?', activity: awaiting your reply, documents: [], presentation: question}
+        effects: &session
+          objects: {session: {type: c2ops.codex.session/v1, metadata: {label: Delegate}}}
+    - match: *codex
+      behavior:
+        mode: return
         outputs:
-          action:
-            primitive: present
-            instruction: Add the native verify hook.
-            documents: []
-            presentation: question
-          allowed: true
-          issue: ''
-          session: {}
-      - mode: return
-        outputs:
-          action:
-            primitive: withdraw
-            instruction: The requester withdrew the assignment.
-            documents: []
-            presentation: question
-          allowed: true
-          issue: ''
-          session: {}
-      root/dispatch:
-      - mode: return
-        outputs:
-          visits: 1
-          record:
-            documents: {}
-            kind: feature
-            step: 1
-            human_instruction: {job_id: parent, message: Stop the work., receipt: {actor: {kind: human}}}
-            reply:
-              submission:
-                response:
-                  feedback: Stop the work.
-                receipt:
-                  actor:
-                    kind: human
-          result:
-            summary: The requester withdrew the assignment.
-            step: 1
+          status: completed
+          output_schema_valid: true
+          response: {primitive: withdraw, instruction: The requester withdrew the assignment., activity: closing job, documents: [], presentation: question}
+        effects: *session
   assertions:
   - type: cel_true
-    expr: include_calls.filter(c,c.node_path=='root/dispatch').map(c,c.inputs.action.primitive)==['present']
+    expr: size(reviews)==1 && reviews[0].form.request.question=='Do you still want the hook?'
   - type: cel_true
-    expr: include_calls.filter(c,c.node_path=='root/delegate')[1].inputs.last.summary==outputs.summary && include_calls.filter(c,c.node_path=='root/delegate')[1].inputs.record.step==1
+    expr: calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.prompt.contains('Stop the work.') && c.inputs.inputs.prompt.contains(outputs.withdrawal.source.receipt.submission_id))
   - type: cel_true
-    expr: outputs.withdrawal.source.receipt.actor.kind=='human' && outputs.merge=={}
+    expr: outputs.withdrawal.source.message=='Stop the work.' && outputs.withdrawal.source.receipt.actor.kind=='human' && outputs.merge=={}

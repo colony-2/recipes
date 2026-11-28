@@ -22,7 +22,7 @@ state:
           ${{ transition.payload.?notice.orValue(state_exists('delegate') ? {} : inputs.notice) }}
         agent_settings: ${{ inputs.seed.agent_settings }}
       transitions:
-      - {to: complete, when: "outputs.action.primitive in ['finish','withdraw'] && outputs.allowed"}
+      - {to: complete, when: "outputs.action.primitive in ['finish','withdraw'] && outputs.allowed && outputs.?finish_review.orValue('')==''"}
       - to: upgrade
         when: >-
           outputs.action.primitive=='upgrade_recipe' && outputs.allowed && outputs.visits < vars.budget
@@ -30,7 +30,9 @@ state:
     dispatch:
       include: ./dispatch.yaml
       inputs:
-        action: ${{ states.delegate.outputs.action }}
+        action: >-
+          ${{ states.delegate.outputs.allowed && nonempty(states.delegate.outputs.?finish_review.orValue('')) ?
+          jq([states.delegate.outputs.action,states.delegate.outputs.finish_review],'.[0] + {primitive:"present",presentation:.[1],documents:[]}') : states.delegate.outputs.action }}
         issue: ${{ states.delegate.outputs.issue }}
         resume_from: ${{ inputs.seed.resume_from }}
         recovery_patch: ${{ states.delegate.outputs.?patch.orValue(null) }}
@@ -45,6 +47,11 @@ state:
         max_iterations: ${{ inputs.seed.max_iterations }}
         agent_settings: ${{ inputs.seed.agent_settings }}
       transitions:
+      - to: complete
+        when: >-
+          states.delegate.outputs.action.primitive=='finish' && has(outputs.result.submission) && outputs.record.?closing_accepted.orValue(false)
+          && !nonempty(outputs.result.submission.response.?feedback.orValue(''))
+          && size(outputs.result.submission.response.?attachments.orValue([]))==0
       - to: delegate
         when: 'true'
         payload: {visits: "${{ outputs.visits }}"}

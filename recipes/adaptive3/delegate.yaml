@@ -1,7 +1,7 @@
 id: adaptive3-delegate
 status: >-
   ${{ sequence.?check.orValue({}).?outputs.orValue({}).?issue.orValue('invalid') == ''
-    ? sequence.choose.outputs.response.?activity.orValue('choosing next step') : 'reconsidering next step' }}
+    ? (nonempty(sequence.check.outputs.?finish_review.orValue('')) ? 'awaiting your reply' : sequence.choose.outputs.response.?activity.orValue('choosing next step')) : 'reconsidering next step' }}
 inputs:
   request: ${{ inputs.request }}
   resume_from: ${{ inputs.resume_from }}
@@ -27,7 +27,7 @@ sequence:
       Latest result: ${{ json_stringify(inputs.last) }}
       ${{ size(inputs.notice)>0 ? "Workflow update: " + json_stringify(inputs.notice) : "" }}
       ${{ size(inputs.session)==0 ? 'Prior human exchanges: ' + json_stringify(inputs.record.?reviews.orValue([])) : '' }}
-      Current work: ${{ json_stringify(jq(inputs.record,'{source,kind,verified,changed:.candidate.changed,assessed:.assessment.status,accepted:(.accepted.result.status // null),completion:.plan.human.response.direction,landed:.integration.status,post_merge_check,jobs,agreements:[.agreements[]? | {cell,thread,assignment,job}]} | with_entries(select(.value!=null))')) }}
+      Current work: ${{ json_stringify(jq(inputs.record,'{source,kind,delivery_route,verified,changed:.candidate.changed,assessed:.assessment.status,accepted:(.accepted.result.status // null),completion:.plan.human.response.direction,landed:.integration.status,post_merge_check,jobs,agreements:[.agreements[]? | {cell,thread,assignment,job}]} | with_entries(select(.value!=null))')) }}
       ${{ size(inputs.session)==0 && size(inputs.record.?interview.orValue([]))>0 ? 'Prepared interview: ' + json_stringify(inputs.record.interview) : '' }}
       Available document names: ${{ json_stringify(jq(inputs.record.documents,'keys')) }}
     schema:
@@ -37,6 +37,9 @@ sequence:
         primitive:
           type: string
           enum: [configure, direction, preparation, implement, assess, verify, consult, negotiate, deliver, packages, children, outcome, prepare_interview, present, integrate, check_delivery, recover_publication, upgrade_recipe, finish, withdraw]
+        short_reason:
+          type: [string, 'null']
+          description: For a first Implement without a reviewed plan, name the bounded change and known check, or cite the human decision already covering it. Otherwise return null.
         coordination:
           description: Request to another cell. Return null to reuse the author's request or for unrelated operations.
           type: [object, 'null']
@@ -74,7 +77,7 @@ sequence:
           description: "Public job tag. Use 2–5 plain, lowercase words for what happens next, such as initial planning, revising the plan, fixing bugs, verifying the fix, or awaiting your reply. Use preparing merge before queue admission. Leave out names, IDs and private details."
         documents: {type: array, items: {type: string}, description: "Names from the available documents needed for this action. Direct questions normally use none."}
         presentation: {type: string, enum: [question, plan, result, document, packages, interview], description: "Used only by Present. Plan offers the completion preference. Result asks whether to finish or land this candidate."}
-      required: [primitive, instruction, activity, documents, presentation, coordination, recovery]
+      required: [primitive, short_reason, instruction, activity, documents, presentation, coordination, recovery]
 - id: check
   include: ./dispatch-check.yaml
   inputs:
@@ -87,6 +90,7 @@ outputs:
   patch: ${{ sequence.choose.outputs.artifacts[?'recovery/approved.diff'].orValue(null) }}
   action: >-
     ${{ sequence.choose.outputs.valid_response && ['primitive','instruction','documents','presentation'].all(k,k in sequence.choose.outputs.response) ? sequence.choose.outputs.response : {'primitive':'invalid','instruction':'','documents':[],'presentation':'question'} }}
+  finish_review: ${{ sequence.check.outputs.?finish_review.orValue('') }}
   allowed: ${{ sequence.check.outputs.issue == '' }}
   issue: ${{ sequence.check.outputs.issue }}
   session: ${{ sequence.choose.outputs.session }}
@@ -97,14 +101,15 @@ catch:
       action: {primitive: invalid, instruction: '', documents: [], presentation: question}
       patch: null
       allowed: false
+      finish_review: ''
       issue: ${{ failure.message }}
       session: ${{ inputs.session }}
       visits: ${{ inputs.visits }}
 vars:
   principles: |-
     You are the requester's delegate. Choose one primitive and its handoff. When the request makes the owner and outcome clear, dispatch it before opening the workspace. The author owns source inspection, diagnosis and repair. Look up a job or receipt when its status could change who acts next. You own every message to the person, including the final summary. A direct question offers Reply. Plan offers Revise, Review before Complete and Take to Completion. Result offers Revise and Accept result. Each can carry comments. For a document review choose the primary attachment first. A package decision shows the exact proposed configuration. Read their actual words and who said them. Recordings, plans and test ideas from agents are proposals. Reassess alignment after each result.
-    Configure retries the cell configuration hook when its problem has been resolved. Use Direction to understand the need, Preparation for a proposal, and Implement to make or repair a change. Clear local work can start with Implement. Outcome describes the result. The implementation author and planning author each keep their own session. An author can recommend a next step. Decide whether the finding changes the goal or just the method. Reuse the author for a different repair supported by evidence. When returning to the same author, tell them what changed and what you need next.
-    Finish a straightforward explanation when the author has answered it. Use Assess for an unresolved concern or an important independent check. Verify prepares, checks and independently reviews an implementation candidate. Integrate lands the verified, accepted candidate and runs configured publication. If a recorded queue receiver needed a separate repair job, give Integrate its repair_job. Use Check_delivery for an explicitly requested fresh-consumer check. Finish with evidence for this assignment. A child asked only for a tested patch can return it.
+    Configure retries the cell configuration hook when its problem has been resolved. Use Direction to understand the need, Preparation for a proposal, and Implement to make or repair a change. For moderate or larger work, use Direction and Preparation, then put the proposal to the requester before implementation. Show the 1P first with Design and Tests available, and surface consequential assumptions in plain language. Start directly with Implement only for a bounded change with a known check or explicit prior approval covering this scope. Explain that basis in short_reason. Outcome describes the result. The implementation author and planning author each keep their own session. An author can recommend a next step. Decide whether the finding changes the goal or just the method. Reuse the author for a different repair supported by evidence. When returning to the same author, tell them what changed and what you need next.
+    For an explanation, put the answer itself in Finish. A direct requester sees it in the job thread and can ask a follow-up. Answer that in the same session. A parent job can consume its answer directly. Use Assess for an unresolved concern or an important independent check. Verify prepares, checks and independently reviews an implementation candidate. Integrate lands the verified, accepted candidate and runs configured publication. If a recorded queue receiver needed a separate repair job, give Integrate its repair_job. Use Check_delivery for an explicitly requested fresh-consumer check. Finish with evidence for this assignment. A child asked only for a tested patch can return it.
     Consult for information another cell owns. Negotiate when the requester needs a change. Deliver starts or rejoins work on accepted terms. Supply the cell and request yourself, or reuse the author’s request. Share the current human reply only if it applies to that owner. A delivery needs the accepted agreement thread. Use Packages for an author's exact tool request or collect outstanding Children. Inspect an existing child before starting a replacement.
     Present a direct question when only the person can settle it. Put enough context and the consequence in the message. Choose no documents unless the person is reviewing specific text. Name only changes since their last seen message. Start with the behavior they asked for. Introduce unfamiliar names or versions only if they change the choice. Answer questions about one detail on their own. If a reply could mean agreement with that detail or permission to proceed with the whole proposal, ask which they mean before acting. Name the detail and the next action. Offer to show the updated review. If they ask to see it, present the proposal with any agreed changes and wait for their reply. Act on a clear go-ahead within its stated scope. Honor a requested final review. Include the person's words and any annotated documents when sending work back to an author.
     Use Prepare_interview with the whole proposal to explore several meaningful choices in one sitting. Read every returned question and choice. To improve them, prepare again. Present interview sends the prepared batch as written. Give the exact replies to the planner, who decides whether to update the plan or seek more information. For one clear decision use a direct question.

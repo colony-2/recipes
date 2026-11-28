@@ -58,11 +58,11 @@ state:
       - id: origin
         op: command_execution
         const: true
-        when: '!inputs.documents.exists(k,k.startsWith("review/negotiations/")) || inputs.documents.exists(k,k.startsWith("review/negotiations/") && inputs.documents[k].kind == "value")'
         artifacts:
           ./: ${{ jq(inputs.documents,'with_entries(select((.key | startswith("review/negotiations/")) and .value.kind == "value"))') }}
         inputs:
           env:
+            HAS_ORIGIN: '${{ inputs.documents.exists(k,k.startsWith("review/negotiations/")) ? "yes" : "no" }}'
             REQUEST: ${{ inputs.request }}
             INBOX: ${{ context.environment.op.inbox }}
             OUTBOX: ${{ context.environment.op.outbox }}
@@ -72,6 +72,10 @@ state:
             from urllib.parse import quote
             from pathlib import Path
             inbox = Path(os.environ['INBOX'])
+            lookup = subprocess.run(['c2j', 'job', 'show', 'self', '--json'], stdout=subprocess.PIPE)
+            parent = json.loads(lookup.stdout)['job'].get('parent') if lookup.returncode == 0 else None
+            if parent:
+                print('parent', end='')
             inline = inbox / 'review/negotiations'
             if inline.is_dir():
                 # Native review expects stored references. Materialize caller-provided
@@ -82,16 +86,13 @@ state:
                     with report.open('a') as stream:
                         stream.write('\n<!-- Incoming assignment -->\n')
                 raise SystemExit(0)
-            info = json.loads(subprocess.check_output(['c2j', 'self', '--json']))
-            parent = info['execution'].get('parent') or {}
-            if parent.get('job_id'):
-                job = parent['job_id']
+            if parent and os.environ['HAS_ORIGIN'] == 'no':
+                job = parent
                 tenant = quote(os.environ['C2J_CURRENT_TENANT_ID'], safe='')
                 out = Path(os.environ['OUTBOX'], 'review/negotiations/origin/report.md')
                 out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_text(f"# Why this job was requested\n\nDirect assignment from {parent.get('cell_name') or 'parent agent'} "
+                out.write_text(f"# Why this job was requested\n\nDirect assignment from the parent agent "
                                f"in [job {job}](https://jobs.colony2.com/{tenant}/jobs/{quote(job, safe='')}).\n\n"
-                               f"Initiating task: {parent.get('invocation_path') or parent.get('op_step') or job}\n\n"
                                f"<!-- Recorded exchange -->\n\n## Original request\n\n{os.environ['REQUEST']}\n")
             PY
       - id: hook
@@ -102,6 +103,7 @@ state:
           target_directory: ${{ inputs.target_directory }}
           documents: ${{ inputs.documents }}
       outputs:
+        parent_request: ${{ sequence.origin.outputs.?stdout.orValue('')=='parent' }}
         result: ${{ sequence.hook.outputs.result }}
         settings: ${{ sequence.hook.outputs.settings }}
         documents: ${{ jq([inputs.documents,sequence.hook.outputs.?artifacts.orValue({}),sequence.?origin.orValue({}).?artifacts.orValue({})],'.[0] + .[1] + (.[2] | with_entries(select(.key | startswith("review/negotiations/"))))') }}
@@ -118,7 +120,7 @@ state:
           merge_queue: ${{ inputs.merge_queue }}
           max_iterations: ${{ inputs.max_iterations }}
           agent_settings: ${{ {'model':inputs.model,'reasoning_effort':inputs.reasoning_effort} }}
-          record: ${{ {'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings} }}
+          record: ${{ {'parent_request':states.configure.outputs.parent_request,'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings} }}
           last: ${{ states.configure.outputs.result }}
           session: {}
           visits: 0
