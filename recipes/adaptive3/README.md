@@ -24,7 +24,7 @@ require_verification: true
 ```
 
 Optional inputs are `documents` (selected artifact references), `resume_from`
-(a previous job to inspect) and `max_iterations` (the exchange limit and basis for the job dispatch budget). A new job starts fresh sessions.
+(a previous job to inspect) and `max_iterations` (rounds per exchange, default four). The delegate has a separate budget of 64 dispatches. A new job starts fresh sessions.
 
 ## Reading a job
 
@@ -59,7 +59,7 @@ preserve work; they do not publish a dependency. Use the target cell’s configu
 published ref and ordinary dependency route, including any release or deployment
 the consumer needs. A new child does not clear or refresh its caller’s candidate.
 
-Independent consultation delivery selects a fresh target workspace and submits its
+Deliver returns the submitted job reference to the delegate. Use Wait when its result is needed. Delivery selects a fresh target workspace and submits its
 symbolic published ref explicitly, avoiding the caller's candidate-hash default.
 Advice starts from the selected target's native published default as well. With
 no workspace ref override, c2j uses captured self/root ref settings and defaults

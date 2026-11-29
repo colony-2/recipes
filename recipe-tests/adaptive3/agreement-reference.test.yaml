@@ -21,6 +21,7 @@ cases:
           children:
           - {recipe: child.yaml, cell: storage, inputs: {fail: false}, await: terminal, bind: delivery}
         outputs_expr: '{"job_ids":[children.delivery]}'
+    - {match: {op: command_execution}, repeat: true, behavior: {mode: passthrough}}
   assertions:
   - type: cel_true
     expr: >-
@@ -51,7 +52,7 @@ cases:
 - id: receiver-must-agree-to-an-amendment
   type: integration_case
   runtime: *cells
-  inputs: {<<: *delivery, mode: negotiate, request: Retain ten years of updates.}
+  inputs: {<<: *delivery, mode: negotiate, request: Retain ten years of updates., remaining: 0}
   mocks:
     ops:
     - &asked
@@ -69,7 +70,7 @@ cases:
       behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {status: close, summary: We will keep retention local.}}}
     - &command {match: {op: command_execution}, repeat: true, behavior: {mode: passthrough}}
   assertions:
-  - {type: cel_true, expr: "outputs.agreements.exists(a,a.thread=='other') && !outputs.agreements.exists(a,a.thread=='lease-time' || (a.thread!='other' && size(a.assignment)>0)) && !calls.exists(c,c.op=='recipes.run')"}
+  - {type: cel_true, expr: "outputs.agreements.exists(a,a.thread=='other') && outputs.agreements.exists(a,a.thread=='lease-time' && a.assignment=='Include the preceding update.') && outputs.started==0 && !calls.exists(c,c.op=='recipes.run')"}
 - id: nested-owner-agreement-returns-to-the-outer-requester
   type: integration_case
   runtime:
@@ -100,11 +101,11 @@ cases:
 - id: four-unresolved-rounds-reach-the-delegate
   type: integration_case
   runtime: *cells
-  inputs: {cell: storage, request: Please add retention., mode: negotiate}
+  inputs: {<<: *delivery, request: Please add retention., mode: negotiate, remaining: 0}
   mocks:
     ops: [*asked, *passed, *reply, *asked, *passed, *reply, *asked, *passed, *reply, *asked, *passed, *reply, *command]
   assertions:
-  - {type: cel_true, expr: "outputs.result.loop=='consultation' && outputs.started==1 && calls.filter(c,c.cell=='storage' && c.op=='extension_execution' && has(c.inputs.inputs.prompt)).size()==8 && !calls.exists(c,c.op=='recipes.run')"}
+  - {type: cel_true, expr: "outputs.result.loop=='consultation' && outputs.started==0 && outputs.result.turns.size()==9 && outputs.result.turns[8].text=='Ten years.' && outputs.result.owner=='storage' && outputs.result.issue=='Ten years.' && outputs.agreements.size()==2 && calls.filter(c,c.cell=='storage' && c.op=='extension_execution' && has(c.inputs.inputs.prompt)).size()==8 && !calls.exists(c,c.op=='recipes.run')"}
 - id: nested-delivery-cannot-open-negotiation
   type: integration_case
   runtime: *cells
@@ -180,7 +181,7 @@ cases:
   mocks:
     ops:
     - match: {op: command_execution}
-      behavior: {mode: return, outputs: {stdout: '{"selected":{"id":"parent"},"nodes":[{"parent":"parent","cell":"storage","title":"Lease time [lease-time]","id":"original-child"}]}'}}
+      behavior: {mode: return, outputs: {stdout: '{"coverage":{"complete":true},"selected":{"id":"parent"},"nodes":[{"parent":"parent","cell":"storage","title":"Lease time [lease-time]","id":"original-child"}]}'}}
   assertions:
   - {type: cel_true, expr: "outputs.result.job=='original-child' && outputs.agreement.job=='original-child' && !calls.exists(c,c.op=='recipes.run')"}
 - id: uncertain-submission-stays-open-without-a-unique-receipt
@@ -192,6 +193,53 @@ cases:
   mocks:
     ops:
     - match: {op: command_execution}
-      behavior: {mode: return, outputs: {stdout: '{"selected":{"id":"parent"},"nodes":[]}'}}
+      behavior: {mode: return, outputs: {stdout: '{"coverage":{"complete":true},"selected":{"id":"parent"},"nodes":[]}'}}
   assertions:
   - {type: cel_true, expr: "outputs.result.status=='stuck' && outputs.agreement.submission_uncertain && !calls.exists(c,c.op=='recipes.run')"}
+
+- id: tenth-exchange-can-use-its-last-round
+  type: integration_case
+  runtime: *cells
+  inputs: {cell: storage, request: Add retention., mode: negotiate, remaining: 1}
+  mocks:
+    ops:
+    - *asked
+    - *passed
+    - *reply
+    - *asked
+    - *passed
+    - *reply
+    - *asked
+    - *passed
+    - *reply
+    - match: *agent
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {status: ready, summary: We can retain ten years., assignment: Keep ten years., title: Retention, document_details: []}}}
+    - *passed
+    - match: *agent
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {status: agree, summary: Agreed.}}}
+    - *command
+  assertions:
+  - {type: cel_true, expr: "outputs.started==1 && outputs.agreement.assignment=='Keep ten years.'"}
+- id: eleventh-exchange-returns-before-contacting-owner
+  type: integration_case
+  runtime: *cells
+  inputs: {cell: storage, request: "Why ten years?", mode: advice, remaining: 0, agreements: *agreements}
+  assertions:
+  - {type: cel_true, expr: "outputs.started==0 && outputs.result.owner=='storage' && outputs.result.issue=='Why ten years?' && size(calls)==0 && outputs.agreements.size()==2"}
+
+- id: continue-an-open-exchange-at-ten-with-one-round-left
+  type: integration_case
+  runtime: *cells
+  inputs:
+    <<: *delivery
+    mode: negotiate
+    remaining: 0
+    agreements:
+    - cell: storage
+      thread: lease-time
+      assignment: ''
+      documents: {}
+      exchange: {rounds: 3, turns: [{cell: storage, text: Previous question.}]}
+  mocks: {ops: [*asked, *passed, *reply, *command]}
+  assertions:
+  - {type: cel_true, expr: "outputs.started==0 && outputs.result.loop=='consultation' && outputs.agreements[0].exchange.rounds==4 && outputs.result.turns[0].text=='Previous question.' && outputs.result.turns.size()==4 && calls.filter(c,c.cell=='storage' && c.op=='extension_execution').size()==2"}

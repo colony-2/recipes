@@ -56,13 +56,13 @@ state:
         request: ${{ transition.payload.?request.orValue(inputs.request) }}
         documents: ${{ transition.payload.?documents.orValue(inputs.documents) }}
         feedback: ${{ transition.payload.?feedback.orValue(inputs.feedback) }}
-        turns: ${{ transition.payload.?turns.orValue([]) }}
+        turns: ${{ transition.payload.?turns.orValue(null) }}
         requester_session: ${{ transition.payload.?requester_session.orValue(inputs.requester) }}
         sender: ${{ transition.payload.?sender.orValue(context.workspace.cell) }}
         mode: ${{ transition.payload.?mode.orValue(inputs.mode) }}
         parents: ${{ transition.payload.?parents.orValue([]) }}
         repairs: ${{ transition.payload.?repairs.orValue(0) }}
-        used: ${{ transition.payload.?used.orValue(0) }}
+        used: ${{ transition.payload.?used.orValue(null) }}
         session: ${{ transition.payload.?session.orValue({}) }}
       sequence:
       - id: prompts
@@ -80,13 +80,15 @@ state:
         mode: ${{ inputs.mode }}
         parents: ${{ inputs.parents }}
         repairs: ${{ inputs.repairs }}
-        used: ${{ inputs.used }}
+        used: >-
+          ${{ inputs.used!=null ? inputs.used : jq([inputs.agreements,inputs.cell,inputs.thread],vars.open_exchange).?rounds.orValue(0) }}
         prompt: ${{ sequence.prompts.outputs.task }}
         thread: ${{ inputs.thread }}
         agreements: ${{ inputs.agreements }}
         started: ${{ inputs.started }}
         session: ${{ inputs.session }}
-        turns: ${{ inputs.turns }}
+        turns: >-
+          ${{ inputs.turns!=null ? inputs.turns : jq([inputs.agreements,inputs.cell,inputs.thread],vars.open_exchange).?turns.orValue([]) }}
         sender: ${{ inputs.sender }}
         requester_session: ${{ inputs.requester_session }}
       transitions:
@@ -94,7 +96,7 @@ state:
         when: outputs.used >= vars.limit || outputs.started > inputs.remaining || size(outputs.parents) >= 4
         payload:
           summary: >-
-            ${{ outputs.started > inputs.remaining ? 'The phase has used its consultation allowance. The author wants to ask ' + outputs.cell + ': ' + outputs.request :
+            ${{ outputs.started > inputs.remaining ? 'No new exchanges remain in this phase. The author wants to ask ' + outputs.cell + ': ' + outputs.request :
               size(outputs.parents) >= 4 ? 'The consultation with ' + outputs.cell + ' would exceed the nesting limit.' :
               'The conversation with ' + outputs.cell + ' is still open after ' + string(vars.limit) + ' rounds: ' + outputs.request }}
       - to: select_agreement
@@ -155,7 +157,6 @@ state:
           feedback: {}
           parents: ${{ states.call.outputs.parents + [{'thread':states.call.outputs.thread,'cell':states.call.outputs.cell,'request':states.call.outputs.request,'mode':states.call.outputs.mode,'documents':states.call.outputs.documents,'session':outputs.session,'used':states.call.outputs.used+1,'turns':states.call.outputs.turns,'sender':states.call.outputs.sender,'requester_session':states.call.outputs.requester_session}]
             }}
-          used: 0
       - to: call
         when: outputs.result.status in ['changes','children'] && states.call.outputs.repairs+1 < vars.limit
         payload:
@@ -262,6 +263,10 @@ state:
       - to: exhausted
         when: outputs.response.status == 'reply'
         payload:
+          turns: ${{ states.owner_reply.outputs.turns + [{'cell':states.call.outputs.sender,'text':outputs.response.summary}] }}
+          used: ${{ states.call.outputs.used+1 }}
+          terms: ${{ states.advice.outputs.work.?assignment.orValue('') }}
+          issue: ${{ outputs.response.summary }}
           summary: ${{ 'After ' + string(vars.limit) + ' rounds with ' + states.call.outputs.cell + ', the requester still needs an answer. ' + outputs.response.summary }}
       - to: record
         when: 'true'
@@ -295,6 +300,8 @@ state:
           objective: ${{ states.record.outputs.objective }}
           resolution: ${{ states.record.outputs.resolution }}
           assignment: ${{ states.record.outputs.assignment }}
+          exchange: >-
+            ${{ states.record.outputs.unresolved ? {'rounds':states.call.outputs.used+1,'turns':states.record.outputs.turns} : {} }}
       outputs:
         agreement: ${{ inputs.agreement }}
       transitions:
@@ -303,7 +310,7 @@ state:
         payload:
           result: >-
             ${{ jq([states.advice.outputs.work,{'thread':outputs.agreement.thread,'assignment':outputs.agreement.assignment,'summary':states.record.outputs.resolution}],'add') }}
-          agreements: ${{ states.call.outputs.agreements.filter(a,a.thread != states.call.outputs.thread || a.cell != states.call.outputs.cell) + [outputs.agreement] }}
+          agreements: ${{ jq([states.call.outputs.agreements,outputs.agreement,states.call.outputs.thread],vars.update_agreements) }}
           documents: ${{ jq([states.advice.outputs.documents,outputs.agreement.documents],'add') }}
       - to: done
         when: 'true'
@@ -343,18 +350,31 @@ state:
         documents: ${{ transition.payload.?documents.orValue(states.advice.outputs.documents) }}
     exhausted:
       inputs:
-        summary: ${{ transition.payload.summary }}
-        pending: ${{ states.call.outputs.parents + [{'thread':states.call.outputs.thread,'cell':states.call.outputs.cell,'mode':states.call.outputs.mode}] }}
         agreements: ${{ states.call.outputs.agreements }}
+        parents: ${{ states.call.outputs.parents }}
+        used: ${{ transition.payload.?used.orValue(states.call.outputs.used) }}
+        result:
+          status: stuck
+          loop: consultation
+          summary: ${{ transition.payload.summary }}
+          owner: ${{ states.call.outputs.cell }}
+          thread: ${{ states.call.outputs.thread }}
+          issue: ${{ transition.payload.?issue.orValue(states.call.outputs.request) }}
+          terms: ${{ transition.payload.?terms.orValue('') }}
+          turns: ${{ transition.payload.?turns.orValue(states.call.outputs.turns + [{'cell':states.call.outputs.sender,'text':states.call.outputs.request}]) }}
+          enclosing: ${{ jq(states.call.outputs.parents,'map({cell,thread,request,turns})') }}
       sequence: []
       outputs:
-        summary: ${{ inputs.summary }}
-        agreements: ${{ inputs.agreements.filter(a,!inputs.pending.exists(p,p.mode == 'negotiate' && p.thread == a.thread && p.cell == a.cell)) }}
+        result: ${{ inputs.result }}
+        agreements: >-
+          ${{ jq([inputs.agreements,inputs.parents +
+            [{'cell':inputs.result.owner,'thread':inputs.result.thread,'used':inputs.used,'turns':inputs.result.turns}]],
+            vars.save_rounds) }}
       transitions:
       - to: done
         when: 'true'
         payload:
-          result: ${{ {'status':'stuck','loop':'consultation','summary':outputs.summary} }}
+          result: ${{ outputs.result }}
           documents: ${{ states.call.outputs.documents }}
     stuck:
       sequence: []
@@ -404,7 +424,7 @@ state:
 outputs:
   agreement: ${{ states.done.outputs.agreement }}
   agreements: >-
-    ${{ jq([state_output('exhausted','agreements',state_output('call','agreements',inputs.agreements)),states.done.outputs.agreement,inputs.cell,inputs.thread,inputs.mode],
+    ${{ jq([state_output('exhausted','agreements',state_output('call','agreements',inputs.agreements)),states.done.outputs.agreement,inputs.thread],
       vars.update_agreements) }}
   started: ${{ jq([state_output('call','started',0),inputs.remaining], 'min') }}
   result: ${{ states.done.outputs.result }}
@@ -413,9 +433,21 @@ vars:
   review_context: >-
     ${{ 'Coordinator review reply (apply within its stated scope): ' + json_stringify(inputs.shared_review) }}
   update_agreements: |
-    .[1] as $record | .[2] as $owner | .[3] as $thread | .[4] as $mode |
-    (.[0] | map(select(.thread != $record.thread and
-      ($mode != "negotiate" or .cell != $owner or .thread != $thread)))) +
-    (if $record.thread then [$record] else [] end)
-  matches: ${{ inputs.agreements.filter(a,a.cell == inputs.cell && nonempty(a.assignment) && a.thread == inputs.thread) }}
+    . as [$agreements,$record,$prior] |
+    if $record.thread then
+      ($agreements | map(select(.thread != $record.thread and
+        ((($record.assignment // "")=="" and .exchange.rounds==null) or .cell!=$record.cell or .thread!=$prior)))) + [$record]
+    else $agreements end
+  save_rounds: |
+    . as [$agreements,$stack] | $agreements | map(. as $agreement |
+      (first($stack[] | select(.cell==$agreement.cell and .thread==$agreement.thread)) // null) as $pending |
+      if $pending and .exchange.rounds!=null and $pending.used>.exchange.rounds then
+        .exchange={rounds:$pending.used,turns:$pending.turns}
+      else . end)
+  open_exchange: |
+    . as [$agreements,$cell,$thread] |
+    first($agreements[] | select(.cell==$cell and .thread==$thread) | .exchange) // {}
+  matches: >-
+    ${{ inputs.agreements.filter(a,a.cell == inputs.cell && a.thread == inputs.thread &&
+      (nonempty(a.assignment) || (inputs.mode!='delivery' && a.?exchange.orValue({}).?rounds.orValue(0)>0))) }}
   limit: '${{ inputs.max_iterations >= 1 ? int(inputs.max_iterations) : 4 }}'

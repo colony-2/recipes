@@ -36,3 +36,10 @@ class DispatchRecord(unittest.TestCase):
                 assessment = {'result': {'status': 'passed'}, 'candidate': {'equivalent': equivalent}}
                 updated = apply_update('record_validation', 'outcome', record, assessment, '{}')
                 self.assertEqual(updated['accepted'], receipt if equivalent else {})
+
+    def test_only_changing_authored_phase_reopens_the_distinct_allowance(self):
+        record = {'source': 'direction', 'consulted': 10, 'documents': {}}
+        turn = {'response': {}, 'artifacts': {}, 'documents': {}, 'jobs': []}
+        for stage, expected in [('direction', 10), ('preparation', 0), ('direction', 0)]:
+            record.update(apply_update('record_work', record, stage, 'planning', {}, turn, {}))
+            self.assertEqual(record['consulted'], expected)
