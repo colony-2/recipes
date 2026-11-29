@@ -4,6 +4,7 @@
 
 | Task | First step |
 |---|---|
+| Understand who decides what in Adaptive3 | Read the [design principles](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/PRINCIPLES.md) or look up a [delegate operation](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/DELEGATE_ORCHESTRATION.md). |
 | Find your cell and permissions | Run `c2j self --json`. Read the assignment. Look in root PURPOSE.md for ownership and AGENTS.md for local practice. |
 | Find edits or attachments | Code goes in the managed worktree. Inspect inbox/work/. Put selected review files in outbox/review/. |
 | Use Docker or KVM | Run `c2j execution bases` to see declared worker configurations. For a Docker check use `execution_needs: {base: 'ubuntu*', capabilities: [docker]}`. An authorized diagnostic submission can use `--require-base 'ubuntu*' --require-capability docker`. |

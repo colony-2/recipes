@@ -8,11 +8,10 @@ describes this cell's responsibilities.
 
 [`build.yaml`](build.yaml) runs [adaptive3](recipes/adaptive3/README.md).
 It frames the request as a feature, bug, explanation, or oversight assignment.
-Five stages share one Execute → full Validate → Review cycle: Direction,
-Preparation, Implementation, Outcome acceptance, and Integration/publication.
-Direction and Outcome have human review. Questions stay in Review; corrections
-repeat the destination stage's complete cycle. An accepted explanation can finish
-at Direction. See [the process description](ADAPTIVE_BUILD_PROCESS.md).
+The delegate chooses the next operation and what to hand over. For a moderate
+change, the human reviews the 1P, Design and Tests before implementation. A
+bounded change can go straight to implementation and result review. An explanation
+can finish once the person has their answer. [Design principles](guides/adaptive3/PRINCIPLES.md) · [Operations and handoffs](guides/adaptive3/DELEGATE_ORCHESTRATION.md)
 
 ```sh
 c2j submit --recipe-file ./build.yaml \

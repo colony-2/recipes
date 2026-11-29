@@ -6,6 +6,10 @@ Read [PURPOSE.md](../PURPOSE.md) for ownership and use the
 [documentation map](README.md) to select the relevant contracts and tools.
 An audit is one way to find work; it is not a prerequisite to every recipe edit.
 
+For Adaptive3, use the [design principles and primitives](adaptive3/PRINCIPLES.md)
+to judge a proposed change. Use the [operation reference](adaptive3/DELEGATE_ORCHESTRATION.md)
+to locate the handoff or decision it affects.
+
 ## Principles
 
 - Give agents enough context to use their judgment: the current assignment,

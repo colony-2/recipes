@@ -58,7 +58,7 @@ For a significant pattern, identify:
 
 1. The user's actual requested outcome and latest scope corrections.
 2. What the responsible task was told, including phase, selected inputs, and
-   whether its session carried older instructions.
+   whether its session carried older instructions. For a suspected skill or prompt prefix, inspect the effective instructions and their source revision. A file in a review copy alone establishes no live behavior.
 3. What the agent returned or attempted and what evidence it could retrieve.
 4. How the recipe/runtime interpreted that result and what happened next.
 5. The owner of the failing boundary and the smallest useful correction.
@@ -69,12 +69,23 @@ without presenting them as independent root causes. A job failure, open goal, op
 review, expected negative test, and cancelled attempt are different outcomes.
 Do not infer a failure cause from the name `stop_attempt` or a count of stderr lines.
 
-Candidate patterns include unnecessary human questions, contradictory phase
-instructions, scope inflation, missing-but-retained inputs, unpublished revision
-assumptions, wrong cell/ref selection, unproductive retries, polling instead of
-waiting, unclear reviews, and tests that bypass the boundary that actually failed.
-This is a starting list, not a fixed classification schema. Record new patterns
-and healthy counterexamples as the evidence warrants.
+For a repeated review or a surprising finish, follow the decisions in order. Record
+the request in the person's words, the delegate's choice, what the recipe actually
+ran, and what came back. Look for the first point where a different choice would
+have changed the outcome. Check whether the delegate saw the evidence, delegated
+the work, was overruled by a recipe condition, or never got a turn.
+
+Reconstruct the person's view from actual submissions and displayed messages. What
+had they seen? Did they ask a question, offer guidance on one detail, or agree to
+the whole plan? What changed between visible reviews? Was there a decision only
+they could make? A healthy comparison might be a reviewer correcting a genuine
+misunderstanding, or a person deliberately asking for another look.
+
+For a blocked dependency, follow the caller's request, the owner's offer, the child
+result and the caller's next action. Inspect the verify result, merge receipt and
+configured publication separately. A child can complete by returning a tested
+patch while its caller still needs a landed fix. Missing evidence leaves that
+step unknown. [Publication repair example](../audits/2026-11-29/delegate-choices/implementation.md#follow-up-on-the-c2ops-publication-repair)
 
 ## Report the cohort honestly
 
@@ -83,6 +94,13 @@ Include counts with explicit denominators, coverage limits, healthy behaviors,
 and a short evidence-backed explanation of each important gap. Stratify different
 recipe/runtime versions and distinguish active work from terminal outcomes. A new
 child on a fixed recipe can still receive a bad handoff from an older parent.
+
+Count by request type when comparing review rates. A direct answer, a bounded
+change and a substantial proposal call for different human interactions. Count
+stage visits and returns, distinct sessions, and turns within each consultation.
+Count distinct consultations separately. For a suspected loop, show the sequence,
+who chose each return, and whether it produced new evidence. For the exceptional-help target, count affected jobs once and show
+routine approvals, routine delegate choices and infrastructure incidents separately.
 
 `inventory.md` lists compact job references with cell, relevant timestamps, status,
 versions when available, parent relationships, and the reason for deeper inspection.

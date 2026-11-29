@@ -10,6 +10,9 @@ practices without redefining ownership.
 
 ## Guidance and skills
 
+For Adaptive3 design, changes or audits, start with the [principles and primitives](guides/adaptive3/PRINCIPLES.md).
+They describe what we want. Compare the job’s pinned recipe and receipts to learn what happened.
+
 For recipe changes, use [general improvement guidance](guides/RECIPE_IMPROVEMENT_GUIDE.md).
 The [documentation map](guides/README.md) points to authoring, operation, scope,
 artifact, testing, review, and recovery guides; read the ones relevant to the work.
@@ -96,7 +99,7 @@ You should start any work by reviewing the existing recipe yaml files under `/sr
 
 
 ## Key Software Development Concepts
-We are focused on a formal software development process. The key steps are:
+Use the parts of the development process that the assignment needs. The delegate chooses the next operation in Adaptive3.
 
 - triage: determining the validity of a request, it's appropriateness to the current cell versus others
 - requirements: iterative definition of the key outcomes/requirements
@@ -107,7 +110,7 @@ We are focused on a formal software development process. The key steps are:
 
 A key component of the c2 system is that human reviewers are focused on reviewing outcomes in human language, not code. The c2 workflows/process must be designed to support that. For example, the design step should produce a design document that can be reviewed by a human. The implementation step should produce test statements and acceptance criteria that can be reviewed by a human. The merge/completion step should produce a summary of the work done and the outcomes achieved that can be reviewed by a human.
 
-The key artifacts at each step are specifications for the following step to complete. These artifacts should be stored as c2 artifacts. All c2 artifacts are associated with the step that generates them and referrable to future steps. 
+Keep the requester’s words, agreed behavior and evidence together in the handoff. Label the author’s suggested method or test as a proposal. Store the selected work as C2 artifacts so later steps can retrieve it from its producer.
 
 ### Key Concepts
 

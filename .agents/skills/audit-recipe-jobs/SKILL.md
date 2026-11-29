@@ -15,6 +15,8 @@ the checkout, even when c2ops has installed a copy of this skill outside it.
 
 ## Select the references you need
 
+- For Adaptive3, start with `guides/adaptive3/PRINCIPLES.md` for the intended behavior.
+  Compare it with the job’s pinned recipe and the decisions people actually saw.
 - For general recipe decisions and ownership, use `PURPOSE.md` and
   `guides/RECIPE_IMPROVEMENT_GUIDE.md`.
 - For cohort selection, job inspection, evidence, and coverage limits, read
@@ -37,7 +39,9 @@ it, and which cell owns the cause. Distinguish facts from hypotheses and disclos
 inaccessible records. Missing retained evidence should be retrieved by producer
 reference before asking the human to locate it.
 
-Publish a concise `audit.md`, supporting `inventory.md`, and, when improvements
+Match the report to the request. A question about one job can be answered with
+its decision sequence and evidence links. For a cohort, publish a concise
+`audit.md`, supporting `inventory.md`, and, when improvements
 are requested, `improvement-plan.md` with selected changes, owners, tests, deferred
 work, and expected effects. Use the normal `test-statements.md` and `handoff.md`
 contract to carry the settled assignment and selected evidence to implementation.

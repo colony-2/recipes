@@ -102,7 +102,7 @@ select reading material, and no additional audit-plan approval gate is introduce
 
 ## Deliverables and limits
 
-`audit.md` is the short overview; `inventory.md` supports its census and evidence.
+A single-job diagnosis can fit in one answer. For a cohort, `audit.md` is the short overview and `inventory.md` supports its census and evidence.
 When changes are requested, `improvement-plan.md` selects fixes, owners, tests,
 deferred work, and expected effects. The existing `test-statements.md` and
 `handoff.md` carry that assignment into implementation. `implementation.md` and

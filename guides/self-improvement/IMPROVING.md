@@ -8,7 +8,10 @@ within the current build phase.
 
 ## Choose a bounded plan
 
-Use the observed causal chain to choose changes. Prefer repairing a current
+Use the observed causal chain to choose changes. If the delegate lacked a fact,
+fix the handoff. If it had the facts and misjudged the request, try a shorter
+instruction and replay the decision with the context it had at the time. If the
+recipe overrode a sound choice, inspect the condition and the invariant it protects. Prefer repairing a current
 contract, instruction, or transition when that addresses the problem. A larger
 redesign is appropriate when evidence shows the current mechanism is the cause;
 compare alternatives and explain the cost. Avoid both habitual rewrites and a
@@ -42,7 +45,7 @@ there before proposing implementation. Publish `audit.md`, `inventory.md`, and
 do. A fresh implementation session receives the selected documents, not the old
 planning conversation or its prohibitions.
 
-Formal acceptance covers this cycle's deliverables and selected fixes. It does
+Assess this cycle against the requested deliverables and selected fixes. It does
 not require historical jobs to succeed retroactively, future production cohorts
 to finish before merge, or runtime provenance that is irrelevant to the fix.
 Retain important existing product requirements while correcting overreaching
@@ -77,6 +80,9 @@ and child-job behavior where those are the relevant boundaries. Script agent
 responses to validate orchestration. Test output schemas independently of mocked
 `output_schema_valid` flags. Do not add assertions that simply repeat prompt
 wording or claim that scripted decisions prove an LLM's reasoning quality.
+For a judgment change, compare sampled replies to the original prompt and the
+revision using the same evidence. Include a case where the human really is needed.
+Report what the samples suggest, then check the effect in a later live cohort.
 
 Run focused native cases while implementing and report their results. The Recipes
 verify hook runs the repository-wide CI checks before merge and returns failures

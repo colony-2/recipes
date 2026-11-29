@@ -31,7 +31,7 @@ Agent decisions are scripted unless a case is explicitly marked live.
 | A3-15 | Prompt includes create no worker tasks and preserve literal caller text. | High | Integration / c2j | prompts/ |
 | A3-16 | Cancellation retains its meaning and never silently recreates cancelled work. | Critical | Integration / c2j | lifecycle.yaml, consultation.yaml |
 | A3-17 | Real UI reviews contain readable captures linked from the selected human document. | High | Live integration / Codex, browser | validate.yaml, tools.yaml |
-| A3-18 | Default build uses Adaptive3 for explanations, delivery, and repository improvements. | Critical | Integration / c2j | build.yaml, adaptive3.yaml, default-build.test.yaml |
+| A3-18 | Default build uses Adaptive3 for explanations, delivery, and repository improvements. Maintainers and auditors can find the design principles from their starting instructions. | Critical | Integration / c2j | build.yaml, adaptive3.yaml, default-build.test.yaml |
 | A3-19 | A failed backstop correction asks for human direction before another automatic attempt, even when the error message changes. | Critical | Integration / c2j, Nix | backstop.yaml, adaptive3.yaml |
 | A3-20 | Review actions expose feedback entry and preserve questions, changes and uploads through submission. | Critical | Integration / c2j, Cortex renderer | review.yaml, backstop.yaml |
 | A3-21 | Required specialist findings prevent acceptance until full validation passes; optional advice has no independent veto. | Critical | Integration / c2j, Nix | validate.yaml, specialists.yaml |
