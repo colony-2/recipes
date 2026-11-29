@@ -16,6 +16,8 @@ The ID exists to support **adoption**. A delivery can already be in flight, and 
 
 I tested the ID rule against current main in a disposable copy. With the same existing job reference, both **advice** and **negotiation** waited exactly once and made zero calls to a receiving agent. Both did so for an active job and for a completed job. The 17 dispatch-check cases, two delivery adoption cases and one nested adoption case also passed. The nested case used the local Nix environment after the default environment failed to open its store. These tests exercise recipe routing with fixture jobs and mocked agents. The dependency-cycle failure itself is evidenced by the production job. [Adoption fixture](../../../../recipe-tests/adaptive3/adoption.yaml) · [Guard cases](../../../../recipe-tests/adaptive3/dispatch-check.test.yaml) · [Nested case](../../../../recipe-tests/adaptive3/nested-adoption.test.yaml)
 
+The [implementation plan](improvement-plan.md) gives the replacement action contracts, edits and regression cases for each priority.
+
 ## Decisions worth reviewing first
 
 | Priority | What the delegate loses today | Proposed boundary |

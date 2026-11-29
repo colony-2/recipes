@@ -8,6 +8,8 @@ The November 26 review audit and subsequent design discussions continue here. Th
 
 ## Delegate orchestration
 
+The [November 29 implementation steps](../2026-11-29/delegate-choices/improvement-plan.md) specify how to separate consultation from waiting, preserve scoped decisions, simplify completion, continue human reviews and bound iteration.
+
 Give the delegate ownership of the next action and the handoff between primitives. Replace the earlier proposal to screen pending human questions with a single outward path. The delegate sees every proposed message, document or interview package before it reaches the requester. The top-level recipe records one dispatch, runs the primitive and returns its result to the delegate. Keep the concrete checks and waits inside the operations that own them. [Design, primitive catalog and reduction target](../../adaptive3/DELEGATE_ORCHESTRATION.md) · [Implementation TODO](../../adaptive3/TODO.md#delegate-orchestration)
 
 ## First, fix the routes that send work back to the human

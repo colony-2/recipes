@@ -1,6 +1,6 @@
 # Adaptive3 delegate decision inventory
 
-Snapshot of the default build at `aeceeb1625f03e84ef0e2bcb6b65d03c37012959`. Read the [audit and proposed changes](audit.md) first. Each action below has a row, including the two terminal actions and the upgrade route outside ordinary dispatch. The sections after the table detail the rules shared by several actions.
+Snapshot of the default build at `aeceeb1625f03e84ef0e2bcb6b65d03c37012959`. Start with the [audit](audit.md) or the [implementation steps and regression cases](improvement-plan.md). Each action below has a row, including the two terminal actions and the upgrade route outside ordinary dispatch. The sections after the table detail the rules shared by several actions.
 
 **Reading the inventory.** A *gate* refuses an action. An *automatic step* runs before the delegate gets another turn. A *state update* changes what the delegate can do later. *Guidance* influences a model's judgment and can be departed from. Checks that cover many file formats, hook results or queue receipts are grouped by the decision they control. The scope is the shared recipe. A cell's custom hook can add its own behavior. Older standalone lifecycle and backstop entry points do not govern the default loop. [Build](../../../../build.yaml#L54) · [Loop](../../../../recipes/adaptive3/loop.yaml#L8) · [Action schema and instructions](../../../../recipes/adaptive3/delegate.yaml#L33)
 
