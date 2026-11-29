@@ -31,11 +31,12 @@ vars:
     sessions:(($r.sessions // {}) + {packages:$p.session})}
     + (if $p.written then {verified:false,verification:{},assessment:{}} else {} end)
   record_reply: |-
-    . as [$r,$kind,$key,$shown] | $shown.reply.submission as $s | $shown.request as $form |
+    . as [$r,$kind,$prior,$shown] | $shown.reply.submission as $s | $shown.request as $form |
     {result:{status:"accepted",receipt:$s.receipt,human:$s,review_id:$form.review_id,revision:$form.revision,
       reviewed_documents:$form.documents},patch:$r.outcome_patch,
       contribution:($r.verification.contribution // {})} as $approval |
-    {thread:$key,threads:(($r.threads // {}) + {($key):$form}),reply:$shown.reply,
+    ($form + {packet_documents:(if ($form.documents | length)>0 then $form.documents else ($prior.packet_documents // $prior.documents // {}) end)}) as $thread |
+    {threads:(($r.threads // {} | with_entries(select(.value.review_id!=$form.review_id))) + {($form.review_id):$thread}),reply:$shown.reply,
      reviews:(($r.reviews // []) + [{question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
        revision:$form.revision,reviewed_documents:$form.documents,status:(if $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully") then "accepted" else "reply" end)}]),
      documents:($r.documents + $shown.reply.documents)}
@@ -87,8 +88,6 @@ vars:
   reply: ${{ inputs.record.?reply.orValue({}) }}
   plan: ${{ inputs.record.?plan.orValue({}) }}
   presentation: ${{ inputs.action.presentation }}
-  thread: >-
-    ${{ inputs.action.presentation=='question' || inputs.action.presentation=='document' ? inputs.record.?thread.orValue('question') : inputs.action.presentation }}
   consult: >-
     ${{ has(inputs.action.coordination) ? jq([inputs.action.coordination,inputs.action.primitive], '.[0] + {mode:({consult:"advice",negotiate:"negotiate",deliver:"delivery"}[.[1]])}') : inputs.record.?work.orValue({}).?consultation.orValue({}) }}
 state:
@@ -337,7 +336,9 @@ state:
     present:
       inputs:
         kind: ${{ vars.presentation }}
-        key: ${{ vars.thread }}
+        previous: >-
+          ${{ jq([inputs.record.?threads.orValue({}),inputs.action.?review_id.orValue('')],
+            '.[1] as $id | [.[0][] | select(.review_id==$id)] | first // {}') }}
         record: ${{ inputs.record }}
         message: >-
           ${{ inputs.action.instruction + (vars.presentation=='packages' && nonempty(inputs.record.package_proposal.?terms.orValue('')) ? '\n\n' + inputs.record.package_proposal.terms : '') }}
@@ -355,11 +356,11 @@ state:
           documents: ${{ inputs.documents }}
           primary: ${{ inputs.primary }}
           interview: ${{ inputs.record.?interview.orValue([]) }}
-          previous: ${{ inputs.record.?threads.orValue({})[?inputs.key].orValue({}) }}
+          previous: ${{ inputs.previous }}
       outputs:
         result: ${{ {'question':sequence.show.outputs.request.question,'submission':sequence.show.outputs.reply.submission} }}
         patch: >-
-          ${{ jq([inputs.record,inputs.kind,inputs.key,sequence.show.outputs], vars.record_reply) }}
+          ${{ jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs], vars.record_reply) }}
     recover_publication:
       inputs:
         job: ${{ inputs.resume_from }}

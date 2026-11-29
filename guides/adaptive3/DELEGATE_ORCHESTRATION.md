@@ -22,6 +22,8 @@ Planning clarifications retain the original human receipt and packet. Verify can
 
 At Finish the delegate accounts for the assignment. A requested final review requires a human result receipt. To hand a tested patch to its requester, choose Finish with return_patch. The recipe exports the patch against the verified commit and base. A reviewer can recommend a consumer check. The delegate chooses whether to run it.
 
+Use Present with a saved review_id to continue that subject. Omit the ID for a new subject. A message-only follow-up keeps the last document packet as the comparison point for the next revision.
+
 ## Sessions and handoffs
 
 Each delegate decision carries a short public activity tag, such as `initial planning`, `revising the plan` or `fixing bugs`. The tag appears in c2j job history as soon as the decision completes and stays visible during the work. A queued submission shows `awaiting merge` once the queue has received it. Finish and Withdraw clear the tag. A UI can display the job’s terminal state on failure or cancellation.
