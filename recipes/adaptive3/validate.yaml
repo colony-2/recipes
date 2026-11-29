@@ -160,11 +160,9 @@ state:
       - id: agent
         include: ./agent.yaml
         inputs:
-          prompt: >-
-            ${{ sequence.prompts.outputs.task + (inputs.delegated && inputs.purpose=='outcome' ?
-            '\nWho owns landing this change? Use caller only if the original assignment or a sourced requester instruction asks this job to return its work for someone else to integrate. An unmerged candidate or a failed check alone does not establish that assignment.' : '') }}
+          prompt: ${{ sequence.prompts.outputs.task }}
           schema: >-
-            ${{ jq([sequence.schemas.outputs.validate,inputs.purpose,inputs.choice,inputs.delegated],
+            ${{ jq([sequence.schemas.outputs.validate,inputs.purpose,inputs.choice],
               vars.assessment_schema) }}
           documents: ${{ inputs.documents }}
           read_only: true
@@ -215,7 +213,7 @@ outputs:
          'summary':jq(states.done.outputs.findings,'join("\n\n")')}
       : inputs.purpose == 'outcome' && states.done.outputs.result.status == 'repair_implementation'
       ? {'status':'changes','stage':'implementation','summary':states.done.outputs.result.summary}
-      : inputs.purpose == 'outcome' && states.done.outputs.result.status in ['covered','passed']
+      : !inputs.delegated && inputs.purpose == 'outcome' && states.done.outputs.result.status in ['covered','passed']
         && nonempty(states.done.outputs.result.?post_merge_check.orValue('')) && !state_output('candidate','result',inputs.measured.?result.orValue({})).?changed.orValue(false)
       ? {'status':'changes','stage':'implementation','summary':'There is no local change to land. Obtain the requested consumer evidence from the owning change: ' + states.done.outputs.result.post_merge_check}
       : inputs.purpose == 'implementation' && states.done.outputs.result.status == 'report_edit'
@@ -237,10 +235,7 @@ outputs:
   patch: ${{ state_output('candidate','artifacts',inputs.measured.?artifacts.orValue({}))[?'candidate.diff'].orValue(null) }}
 vars:
   assessment_schema: |
-    .[1] as $stage | .[2] as $choice | .[3] as $delegated | .[0] |
-    if $delegated and $stage=="outcome" then
-      .properties.integration_owner = {type:"string",enum:["this_job","caller"]} | .required += ["integration_owner"]
-    else . end |
+    .[1] as $stage | .[2] as $choice | .[0] |
     if $stage == "outcome" then .properties.status.enum += ["repair_implementation"] |
       .properties.post_merge_check = {type:["string","null"],minLength:1,maxLength:1200} | .required += ["post_merge_check"] |
       if $choice == "accept_fully" then .properties.status.enum -= ["passed"] else . end

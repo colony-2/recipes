@@ -1,6 +1,7 @@
 schema_version: 2
 id: adaptive3-tools
 input_schema:
+  verified_identity: {type: object, default_value: {}}
   prompt: {type: string, default_value: ''}
   check: {type: string, required: true}
   documents: {type: artifact_map, default_value: {}}
@@ -15,6 +16,7 @@ input_schema:
   preparation_packet: {type: boolean, default_value: false}
   message: {type: string, default_value: ''}
 inputs:
+  verified_identity: ${{ inputs.?verified_identity.orValue({}) }}
   check: ${{ inputs.check }}
   documents: ${{ inputs.?documents.orValue({}) }}
   title: ${{ inputs.?title.orValue('') }}
@@ -250,12 +252,16 @@ state:
           INBOX: ${{ context.environment.op.inbox }}
           OUTBOX: ${{ context.environment.op.outbox }}
           BASE: ${{ context.git.execution.base_hash }}
+          VERIFIED: ${{ json_stringify(inputs.verified_identity) }}
         run: |
           python3 - <<'PY'
           import json, os, pathlib, subprocess, tempfile
           out=pathlib.Path(os.environ['OUTBOX']); (out/'error').mkdir(exist_ok=True)
           def git(*args,**kwargs): return subprocess.check_output(['git',*args],**kwargs)
           base=os.environ['BASE']; head=git('rev-parse','HEAD',text=True).strip()
+          verified=json.loads(os.environ['VERIFIED'])
+          if verified and (verified.get('candidate') != head or verified.get('base') != base):
+           raise ValueError('The candidate or base changed after verification. Verify again before handing it off.')
           patch=git('diff','--binary','--full-index','--no-ext-diff','--no-textconv','--no-renames',base,head)
           (out/'candidate.diff').write_bytes(patch)
           (out/'error'/'change-counts.tsv').write_bytes(git('diff','--numstat','--no-ext-diff','--no-textconv','--no-renames',base,head))

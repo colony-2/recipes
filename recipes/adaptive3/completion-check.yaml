@@ -1,26 +1,17 @@
 id: delegate-completion-check
 inputs:
   record: ${{ inputs.record }}
+  return_patch: ${{ inputs.return_patch }}
 sequence: []
 vars:
-  stage: ${{ inputs.record.?source.orValue('') }}
-  kind: ${{ inputs.record.?kind.orValue('') }}
-  assessed: ${{ inputs.record.?assessed_stage.orValue('')==inputs.record.?source.orValue('') && inputs.record.?assessment.orValue({}).?status.orValue('') in ['passed','covered','approved_rebase'] }}
-  landed: ${{ inputs.record.?integration.orValue({}).?status.orValue('')=='ready' }}
-  changed: ${{ inputs.record.?candidate.orValue({}).?changed.orValue(false) }}
-  accepted: ${{ inputs.record.?accepted.orValue({}).?result.orValue({}).?status.orValue('')=='accepted' }}
-  caller: ${{ inputs.record.?handoff.orValue(false) }}
-  final_review: ${{ inputs.record.?plan.orValue({}).?human.orValue({}).?response.orValue({}).?direction.orValue('')=='accept' }}
+  review_due: ${{ inputs.record.?final_review.orValue(inputs.record.?plan.orValue({}).?human.orValue({}).?response.orValue({}).?direction.orValue('')=='accept') }}
+  decision: ${{ inputs.record.?accepted.orValue({}).?result.orValue({}) }}
+  verification: ${{ inputs.record.?verification.orValue({}) }}
 outputs:
   issue: >-
-    ${{ size(inputs.record.?jobs.orValue([]))>0 ? 'Collect the outstanding child results.'
-    : nonempty(inputs.record.?post_merge_check.orValue('')) && inputs.record.?consumer.orValue({}).?status.orValue('')!='passed' ? 'Complete the requested consumer check.'
-    : vars.landed && inputs.record.?recovered.orValue(false) ? ''
-    : vars.stage=='direction' && vars.kind=='explanation' && inputs.record.work.status=='ready' && !vars.changed && !has(inputs.record.implementation) && size(inputs.record.?assessment.orValue({}))==0 ? ''
-    : !vars.assessed ? 'Finish needs independently assessed work.'
-    : vars.stage=='direction' && vars.kind in ['explanation','oversight'] && inputs.record.work.status=='ready' && (!vars.changed || size(inputs.record.?reply.orValue({}))>0) ? ''
-    : vars.stage!='outcome' ? 'The plan is preparation for delivery. Complete the assignment.'
-    : !inputs.record.?verified.orValue(false) ? 'Verify the current candidate.'
-    : !vars.accepted && (!vars.caller || vars.final_review) ? 'The result still needs its requested decision.'
-    : vars.changed && !vars.landed && !vars.caller ? 'The promised change still needs integration.'
-    : '' }}
+    ${{ vars.review_due && !(vars.decision.?status.orValue('')=='accepted' && vars.decision.?receipt.orValue({}).?actor.orValue({}).?kind.orValue('')=='human' && vars.decision.?authorization.orValue('')!='preparation')
+      ? 'The result still needs its requested decision.'
+      : has(inputs.record.integration) && inputs.record.integration.?status.orValue('')!='ready' ? 'Resolve the recorded integration failure before reporting delivery.'
+      : inputs.return_patch && !(inputs.record.?verified.orValue(false) && nonempty(context.git.hash) && vars.verification.?identity.orValue({}).?candidate.orValue('')==context.git.hash)
+      ? 'Verify this candidate before returning its patch.'
+      : '' }}

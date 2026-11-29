@@ -44,7 +44,7 @@ vars:
     + (if $kind=="interview" then {planner_reply_due:true,interview:[],rounds:(($r.rounds // []) + [{
        sources:$r.interview_sources,questions:$r.interview,shown:$form.settings,submission:$s}])} else {} end)
     + (if $kind=="plan" and $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully")
-       then {plan:($approval.result + {documents:$r.packet}),accepted:{}}
+       then {plan:($approval.result + {documents:$r.packet}),final_review:($s.response.direction=="accept"),accepted:{}}
        elif $kind=="plan" then {plan:{},accepted:{}}
        elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {accepted:$approval}
        elif $kind=="packages" and $s.response.direction=="accept" then {approved_package:$r.package_proposal}
@@ -55,9 +55,8 @@ vars:
     sessions:(($old.sessions // {}) + {assessor:$v.session,specialists:$v.specialists})}
     + (if $stage=="implementation" then {verified:($v.result.status=="passed" or $v.result.status=="approved_rebase"),verification:$v.verification,
          accepted:(if $v.result.status=="approved_rebase" then ($old.accepted // {}) else {} end)}
-         + (if $v.result.status=="approved_rebase" then {} else {measured:{},candidate:{},outcome_patch:null,handoff:false} end)
+         + (if $v.result.status=="approved_rebase" then {} else {measured:{},candidate:{},outcome_patch:null} end)
        elif $stage=="outcome" then {candidate:$v.candidate,outcome_patch:$v.patch,
-         handoff:($v.result.integration_owner=="caller" and ($v.result.status=="passed" or $v.result.status=="covered")),post_merge_check:($v.result.post_merge_check // ""),
          accepted:(if $v.result.status=="covered" and $old.verified and $old.plan.human.response.direction=="accept_fully"
           then {result:($old.plan + ($proof|fromjson|{source_job,source_task}) + {status:"accepted",authorization:"preparation"}),patch:$v.patch,contribution:$old.verification.contribution} elif $v.candidate.equivalent and $v.result.status=="passed" then ($old.accepted // {}) else {} end)}
        else {} end)
@@ -68,7 +67,7 @@ vars:
      documents:($old.documents + $turn.documents + ($turn.artifacts | with_entries(select(.key|startswith("error/"))))),
      assessment:{},consulted:(if $stage==$old.source then ($old.consulted // 0) else 0 end)}
     + (if ($stage=="preparation" or $stage=="direction") then {planner_reply_due:false,interview:[]} else {} end)
-    + (if $stage=="implementation" then {implementation:$turn.response,implementation_documents:$turn.documents,verified:false,candidate:{},measured:{},handoff:false}
+    + (if $stage=="implementation" then {implementation:$turn.response,implementation_documents:$turn.documents,verified:false,candidate:{},measured:{}}
        elif $stage=="outcome" then {measured:$candidate,candidate:$candidate.result,accepted:(if $candidate.result.equivalent then ($old.accepted // {}) else {} end)}
        else {} end)
   op: ${{ inputs.action.primitive }}
@@ -427,13 +426,12 @@ state:
       - id: check
         include: ./check-delivery.yaml
         inputs:
-          check: ${{ inputs.record.post_merge_check }}
+          check: ${{ inputs.instruction }}
           landed: ${{ inputs.record.integration.publication }}
           publish: ${{ inputs.record.integration.publish }}
           documents: ${{ inputs.record.documents }}
           sessions: ${{ inputs.record.sessions }}
           children: ${{ inputs.record.?children.orValue([]) }}
-          correction: ${{ inputs.instruction }}
           agent_settings: ${{ inputs.agent_settings }}
       outputs:
         result: ${{ sequence.check.outputs.result }}
