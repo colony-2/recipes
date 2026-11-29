@@ -12,3 +12,18 @@ Native cases used the embedded c2j runtime at source revision `e44f201bae4dfedf5
 | Limits and sessions | The tenth opening could finish on its fourth round. The eleventh returned before contacting the receiver. An existing exchange at ten could use its remaining round. The delegate received the final requester turn and retained earlier agreements. A resumed job with a one-round limit and 60 dispatches spent reported four left and resumed the planner and assessor sessions. [Exchange cases](../../../../recipe-tests/adaptive3/agreement-reference.test.yaml) · [Continuation cases](../../../../recipe-tests/adaptive3/continue.test.yaml) |
 
 All 43 Adaptive3 Python tests passed. The focused package runs covered denial, adoption following a successful probe, and a concurrent configuration change. The repository purpose and timeout checks passed. The next live cohort will show how often the delegate exercises these choices well.
+
+## Publication repair handoff
+
+Thirty cases passed across the agent settings, delegate build, consultation, adoption,
+continuation, delivery handoff and patch return suites. Both writable and read-only
+sessions received the shared context. In negotiation, the receiver got the guidance
+to review and land a fix, and the requester got the patch handoff guidance.
+
+A resumed delegate received a successful merge hash, a failed publication result, the
+queue receiver job and a repair child that returned a patch. A second child fixture
+reported a landed fix with a skipped publish hook. The tests checked the facts sent
+to the agent. They used scripted decisions. A live job is needed to measure whether
+people receive fewer unnecessary questions. [Handoff evidence](../../../../recipe-tests/adaptive3/adoption.test.yaml) · [Resumed prompt](../../../../recipe-tests/adaptive3/continue.test.yaml)
+
+All 43 Adaptive3 Python tests and the Recipes purpose and link checks passed.

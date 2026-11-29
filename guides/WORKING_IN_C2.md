@@ -4,7 +4,7 @@
 
 | Task | First step |
 |---|---|
-| Find your cell and permissions | Run `c2j self --json`. Read the cell’s PURPOSE.md and the current assignment. |
+| Find your cell and permissions | Run `c2j self --json`. Read the assignment. Look in root PURPOSE.md for ownership and AGENTS.md for local practice. |
 | Find edits or attachments | Code goes in the managed worktree. Inspect inbox/work/. Put selected review files in outbox/review/. |
 | Use Docker or KVM | Run `c2j execution bases` to see declared worker configurations. For a Docker check use `execution_needs: {base: 'ubuntu*', capabilities: [docker]}`. An authorized diagnostic submission can use `--require-base 'ubuntu*' --require-capability docker`. |
 | Obtain a missing package | Return `packages` with its reference and check. Use the configured package review. A different base alone does not grant a capability. |
@@ -35,7 +35,7 @@ a missing decision. If inspection failed, resolve that read first.
 You act for the named cell in this c2 job. You own its repository and local design
 choices. Use your judgment for local work.
 c2j persists repository changes after each writable task and stores outbox files.
-The recipe manages Git publication, human decisions and durable child waits.
+For a change, the implementer runs focused checks. The recipe runs the configured verify hook against the candidate before merge. Check the merge receipt for the landed commit and the publish hook result for what happened afterward.
 
 ## Dependencies and publication
 
@@ -44,19 +44,19 @@ job's internal commit or diff may be available only in its workspace. It can sti
 support early advice or isolated candidate tests.
 
 Dependency direction differs from workflow parent/child relationships. If your cell
-needs an upstream change, keep your local work, request the owner's delivery and wait
-for that job to succeed. For a Git dependency, success is sufficient. Update any
-pin as needed and test your consumer normally.
-When the request depends on a published artifact, run the dependent check against
-the expected version. If it is unavailable, inspect the publish result and ask the
-owning cell about the observed failure. A coordinator can arrange a separate owner
-change when the publishing mechanism needs repair. Use the ask recipe when the
-remaining step needs a person's decision or access grant. Name the attempted check,
-its result and the specific help needed.
-Git-only dependencies need no extra human question. Optional deployment must not
-delay source acceptance. Source success alone does not establish a worker upgrade.
+needs an upstream fix, tell the owner what failed and what your cell needs to retry.
+Ask the owner to review, verify and land the fix through its normal job. The owner can
+offer a different solution. If the request was for a patch, returning it completes that
+handoff. If the fix needs to land, establish who will land it. Check the owner's result for the landed change, update your pin if needed,
+and retry the blocked work in your own cell.
 
-Find the correct ask inputs and examples in this guide:
+If the caller needs a published artifact, check the configured publication result.
+A merge can succeed before publication fails. For example, if a package build never
+started, ask the owner of the failing launch to fix it. Retry the build once that fix
+is available. Bring the requester a specific choice when their answer changes what can
+happen next. In a delegated task, send that question to the delegate.
+
+For workflows using the standalone question recipe, find its inputs and examples here:
 https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/ASK_RECIPE.md
 
 Write question inputs to a scratch YAML file, preserving literal text. Submit once

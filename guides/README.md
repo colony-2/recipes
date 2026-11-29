@@ -11,6 +11,22 @@ The [Working in C2 guide](WORKING_IN_C2.md) covers workspace permissions, worker
 bases and capabilities, package requests, job inspection, cross-cell consultation
 and deployment checks. Adaptive3 links to it when an agent session starts.
 
+### Prompt for updating a project's local guidance
+
+> Update this repository’s Markdown so an agent starting a job here can tell what
+> this cell owns, how to check a change, and what another cell can rely on afterward.
+> Check the actual hooks, scripts and CI before writing.
+>
+> Use root PURPOSE.md for stable responsibilities, including where work passes to another
+> cell. Use AGENTS.md for the focused test command, the configured verify and publish
+> hooks where present, and where a job records their results. Link to existing runbooks.
+> If something is unknown, say what evidence is missing.
+>
+> Include one real handoff example if you can: what the caller observes, what it asks
+> the owner to fix, where the owner reviews and lands the change, and what the caller
+> retries. Keep the edits short and specific to this project. Preserve existing ownership
+> and approvals. Limit the change to documentation and check the links and commands.
+
 ## Authoring and runtime contracts
 
 | Need | Start here | Related references |

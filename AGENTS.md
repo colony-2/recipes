@@ -23,6 +23,11 @@ current recipe phase: planning gathers evidence and prepares a handoff;
 implementation executes the selected plan. Ordinary recipe edits do not require
 a job audit, and selecting documentation requires no extra classifier task.
 
+For a focused recipe check, run `c2j test run --file <suite>`. Before merge,
+the [Recipes verify hook](.c2/recipes/hooks/build/verify.yaml) runs the repository
+checks. Its result includes `tests.log` and, on failure, `test-reports.tar.gz`.
+Consult [PURPOSE.md](PURPOSE.md) for the boundary with c2j and c2ops.
+
 ## C2 Concepts
 c2 is used for completing tasks related to building and running software. c2 can be used to build anything from simple tools (a bash script) to complex cloud-run multi-component, multi-tenant services. c2 is responsible for creating, validating, debugging software. For projects that need to be run in a cloud provider, C2 is also responsible for , provisioning infrastructure, deploying code, upgrading software and systems and monitoring using tools like terraform and hyperscalers like AWS.
 
