@@ -49,7 +49,7 @@ class Validators(unittest.TestCase):
             role='primary' if n==primary else 'supporting',order=0) for n in selected]
         p = subprocess.run(['bash','-c',TASKS[name]['inputs']['run']], cwd=self.repo,
             env={**os.environ, 'INBOX':str(self.inbox), 'OUTBOX':str(self.outbox),
-                 'BASE':self.base, 'TITLE':'Review the actual change', 'PRIMARY':'review/README.md',
+                 'BASE':self.base, 'VERIFIED':'{}', 'TITLE':'Review the actual change', 'PRIMARY':'review/README.md',
                  'REQUESTS':'[]', 'WRITE':'false', 'APPROVED':'{}', 'PROPOSAL_REF':'{}', 'DOCUMENT_IDS':json.dumps(selected),
                  'DOCUMENT_DETAILS':json.dumps(details), 'REQUIRE_DOCUMENT_DETAILS':'true', **env}, text=True, capture_output=True)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -103,7 +103,7 @@ class Validators(unittest.TestCase):
         Image.new('RGB',(3,3)).save(self.inbox/'review/screen.png')
         self.assertEqual(self.check('review_files')['status'], 'passed')
 
-    def test_negotiation_markdown_and_delivery_refresh(self):
+    def test_negotiation_markdown_preserves_source_and_links(self):
         request = '## Delivery\n\nKeep **two** saves.\n\n- Read [the spec](docs/saves.md).\n\n> Original wording.\n\n```sh\nshow saves\n```'
         child = dict(job_id='child', status='running', summary='Previously queued.')
         data = dict(turns=[dict(cell='notebook', text=request), dict(cell='storage', text='Agreed.')],
@@ -132,15 +132,7 @@ class Validators(unittest.TestCase):
         (self.inbox/transcript).unlink()
         self.assertEqual(self.check('review_files',PRIMARY=str(report))['status'],'changes')
 
-        refresh = yaml.safe_load((SOURCE.parent/'consultation.yaml').read_text())['state']['states']['delivery_report']
-        child.update(status='succeeded', summary='Checked **both** versions.')
-        subprocess.run(['bash','-c',refresh['inputs']['run']], check=True,
-                       env={**os.environ,'INBOX':str(self.inbox),'OUTBOX':str(self.outbox),'CHILD':json.dumps(child),'C2J_CURRENT_TENANT_ID':'team/a'})
-        updated = html(self.outbox/report)
-        self.assertIn('<strong>two</strong>',updated)
-        self.assertIn('<strong>both</strong>',updated)
-        self.assertNotIn('Previously queued.',updated)
-        self.assertEqual(updated.count('href="https://jobs.colony2.com/team%2Fa/jobs/child"'),1)
+        self.assertIn('href="https://jobs.colony2.com/team%2Fa/jobs/child"',report_html)
 
     def test_missing_image_and_escaping_link(self):
         self.put('review/README.md', '# Review\n![UI](missing.png)\n[escape](../../private.md)')
@@ -150,12 +142,12 @@ class Validators(unittest.TestCase):
         origin = yaml.safe_load((SOURCE.parents[2]/'adaptive3.yaml').read_text())['state']['states']['configure']['sequence'][0]
         cli = self.root/'c2j'
         cli.write_text("""#!/bin/sh
-echo '{"execution":{"parent":{"job_id":"parent","cell_name":"notebook","op_step":"submit"}}}'
+echo '{"job":{"parent":"parent"}}'
 """)
         cli.chmod(0o755)
         request = 'Retain **two** saves.\n\n- See [the design](docs/saves.md).'
         subprocess.run(['bash','-c',origin['inputs']['run']], check=True, env={
-            **os.environ,'PATH':str(self.root)+os.pathsep+os.environ['PATH'],'REQUEST':request,'C2J_CURRENT_TENANT_ID':'team/a',
+            **os.environ,'PATH':str(self.root)+os.pathsep+os.environ['PATH'],'REQUEST':request,'HAS_ORIGIN':'no','C2J_CURRENT_TENANT_ID':'team/a',
             'INBOX':str(self.outbox),'OUTBOX':str(self.inbox)})
         report = 'review/negotiations/origin/report.md'
         html = subprocess.check_output(['cmark',str(self.inbox/report)],text=True)

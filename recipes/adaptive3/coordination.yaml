@@ -1,0 +1,39 @@
+id: adaptive3-coordination
+inputs:
+  call: ${{ inputs }}
+  mode: ${{ inputs.?mode.orValue('advice') }}
+  agreements: ${{ inputs.?agreements.orValue([]) }}
+  matches: >-
+    ${{ inputs.?agreements.orValue([]).filter(a,a.cell==inputs.cell && a.thread==inputs.?thread.orValue('') && nonempty(a.assignment)) }}
+vars:
+  route: >-
+    ${{ inputs.mode!='delivery' ? 'exchange' : size(inputs.matches)==1 && inputs.call.cell!=context.workspace.cell ? 'delivery' : 'missing' }}
+state:
+  initial:
+  - {to: exchange, when: "vars.route=='exchange'"}
+  - {to: delivery, when: "vars.route=='delivery'"}
+  - {to: missing, when: 'true'}
+  states:
+    exchange:
+      include: ./consultation.yaml
+      inputs:
+        exchange: ${{ inputs.call }}
+    delivery:
+      include: ./deliver.yaml
+      inputs:
+        agreement: ${{ inputs.matches[0] }}
+        shared_review: ${{ inputs.call.?shared_review.orValue({}) }}
+    missing:
+      sequence: []
+      outputs:
+        result:
+          status: changes
+          summary: Select an accepted agreement with the receiving cell. Open negotiation if the needed work has changed.
+outputs:
+  result: ${{ states[vars.route].outputs.result }}
+  started: ${{ states[vars.route].outputs.?started.orValue(0) }}
+  documents: ${{ states[vars.route].outputs.?documents.orValue(states[vars.route].outputs.?agreement.orValue({}).?documents.orValue({})) }}
+  agreement: ${{ states[vars.route].outputs.?agreement.orValue({}) }}
+  agreements: >-
+    ${{ vars.route=='delivery' ? inputs.agreements.filter(a,a.thread!=states.delivery.outputs.agreement.thread) + [states.delivery.outputs.agreement] :
+      states[vars.route].outputs.?agreements.orValue(inputs.agreements) }}

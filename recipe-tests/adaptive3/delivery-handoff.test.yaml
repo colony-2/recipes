@@ -1,0 +1,32 @@
+recipe: delivery-handoff.yaml
+cases:
+- id: recover-lost-receipt-and-collect-two-real-jobs-in-reverse-order
+  type: integration_case
+  runtime: {cells: {root: {files: {README.md: Parent}}, storage: {files: {README.md: Owner}}}}
+  mocks:
+    ops:
+    - match: {op: recipes.run}
+      behavior:
+        mode: return
+        effects: {children: [{recipe: child.yaml, cell: storage, bind: first, await: terminal}]}
+        outputs: {job_ids: []}
+    - match: {op: recipes.run}
+      behavior:
+        mode: return
+        effects: {children: [{recipe: child.yaml, cell: storage, bind: second, inputs: {fail: true}, await: terminal}]}
+        outputs_expr: '{"job_ids":[children.second]}'
+    - match: {op: command_execution, node_path: delivery-handoff/rejoin/dispatch-record/dispatch/adaptive3-dispatch/coordination/sequence/exchange/adaptive3-coordination/delivery/delivery/adaptive3-deliver/reconcile}
+      behavior:
+        mode: return
+        outputs_expr: >-
+          {"stdout":'{"coverage":{"complete":true},"selected":{"id":"parent"},"nodes":[{"cell":"storage","parent":"parent","title":"First delivery [one]","id":"' + children.first + '"}]}'}
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.first=='stuck' && outputs.outstanding==[outputs.recovered] && outputs.remaining==[] &&
+      outputs.children.size()==2 && outputs.children[0].status=='failed' &&
+      outputs.children[1].job_id==outputs.recovered && outputs.children[1].status=='completed' &&
+      calls.filter(c,c.op=='recipes.run').size()==2 && events.filter(e,e.kind=='child_submitted').size()==2

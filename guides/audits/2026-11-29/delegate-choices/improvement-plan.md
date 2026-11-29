@@ -1,5 +1,7 @@
 # Give the Adaptive3 delegate control of the next action
 
+All five recipe steps landed on local main. [Implementation](implementation.md) · [Regression results and runtime gap](test-results.md)
+
 **Start with the consultation bug.** When the delegate says “ask c2ops how to get this wrapper,” the next observable event should be a question reaching c2ops. Only an explicit “wait for this job” should create that cross-job dependency. Preserve exact-job waits inside operations whose promised result requires them, such as the merge queue confirming a landing. [Incident and reproduction](audit.md#the-consultation-that-became-a-wait)
 
 The five changes below are ordered for implementation. Each can land and be evaluated separately. Recipes owns them except for the two runtime questions called out in step 1. Each step removes an existing decision from the recipe, names who takes it over, and gives a trace that would demonstrate the change. [Full inventory](inventory.md)
