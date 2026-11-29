@@ -18,6 +18,8 @@ A fresh job configures its cell before entering the delegate loop. An approved w
 
 The [November 29 delegate audit](../audits/2026-11-29/delegate-choices/audit.md) traces where the current recipe limits these choices. Its [action inventory](../audits/2026-11-29/delegate-choices/inventory.md) covers each primitive and the checks between turns.
 
+Planning clarifications retain the original human receipt and packet. Verify can reuse a pass for identical inputs or run the hook again when the delegate requests fresh evidence. A changed tool environment invalidates earlier verification.
+
 ## Sessions and handoffs
 
 Each delegate decision carries a short public activity tag, such as `initial planning`, `revising the plan` or `fixing bugs`. The tag appears in c2j job history as soon as the decision completes and stays visible during the work. A queued submission shows `awaiting merge` once the queue has received it. Finish and Withdraw clear the tag. A UI can display the job’s terminal state on failure or cancellation.

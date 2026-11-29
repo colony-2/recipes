@@ -28,7 +28,8 @@ vars:
   record_packages: |-
     .[0] as $r | .[1] as $p |
     {package_proposal:($p.proposal // {}),approved_package:{},documents:($r.documents + ($p.proposal.documents // {})),
-    sessions:(($r.sessions // {}) + {packages:$p.session}),verified:false,accepted:{}}
+    sessions:(($r.sessions // {}) + {packages:$p.session})}
+    + (if $p.written then {verified:false,verification:{},assessment:{}} else {} end)
   record_reply: |-
     . as [$r,$kind,$key,$shown] | $shown.reply.submission as $s | $shown.request as $form |
     {result:{status:"accepted",receipt:$s.receipt,human:$s,review_id:$form.review_id,revision:$form.revision,
@@ -58,7 +59,7 @@ vars:
        elif $stage=="outcome" then {candidate:$v.candidate,outcome_patch:$v.patch,
          handoff:($v.result.integration_owner=="caller" and ($v.result.status=="passed" or $v.result.status=="covered")),post_merge_check:($v.result.post_merge_check // ""),
          accepted:(if $v.result.status=="covered" and $old.verified and $old.plan.human.response.direction=="accept_fully"
-          then {result:($old.plan + ($proof|fromjson|{source_job,source_task}) + {status:"accepted",authorization:"preparation"}),patch:$v.patch,contribution:$old.verification.contribution} else {} end)}
+          then {result:($old.plan + ($proof|fromjson|{source_job,source_task}) + {status:"accepted",authorization:"preparation"}),patch:$v.patch,contribution:$old.verification.contribution} elif $v.candidate.equivalent and $v.result.status=="passed" then ($old.accepted // {}) else {} end)}
        else {} end)
   record_work: |-
     . as [$old,$stage,$role,$sessions,$turn,$candidate] |
@@ -66,9 +67,9 @@ vars:
      sessions:($sessions + {($role):$turn.session}),roles:(($old.roles // {}) + {($role):$stage}), jobs:(($old.jobs // []) + $turn.jobs | unique),
      documents:($old.documents + $turn.documents + ($turn.artifacts | with_entries(select(.key|startswith("error/"))))),
      assessment:{},consulted:(if $stage==$old.source then ($old.consulted // 0) else 0 end)}
-    + (if ($stage=="preparation" or $stage=="direction") then {planner_reply_due:false,interview:[],accepted:{},plan:{}} else {} end)
-    + (if $stage=="implementation" then {implementation:$turn.response,implementation_documents:$turn.documents,verified:false,accepted:{},candidate:{},measured:{},handoff:false}
-       elif $stage=="outcome" then {measured:$candidate,candidate:$candidate.result,accepted:{}}
+    + (if ($stage=="preparation" or $stage=="direction") then {planner_reply_due:false,interview:[]} else {} end)
+    + (if $stage=="implementation" then {implementation:$turn.response,implementation_documents:$turn.documents,verified:false,candidate:{},measured:{},handoff:false}
+       elif $stage=="outcome" then {measured:$candidate,candidate:$candidate.result,accepted:(if $candidate.result.equivalent then ($old.accepted // {}) else {} end)}
        else {} end)
   op: ${{ inputs.action.primitive }}
   source: ${{ inputs.record.?source.orValue('') }}
@@ -128,6 +129,7 @@ state:
         target_directory: ${{ inputs.target_directory }}
         documents: ${{ vars.selected }}
         archive: ${{ inputs.record.documents }}
+        previous: ${{ inputs.record }}
       sequence:
       - id: hook
         include: ./hooks.yaml
@@ -138,7 +140,7 @@ state:
           documents: ${{ inputs.documents }}
       outputs:
         result: ${{ sequence.hook.outputs.result }}
-        patch: ${{ {'settings':sequence.hook.outputs.settings,'configuration':sequence.hook.outputs.result.status,'documents':jq([inputs.archive,sequence.hook.outputs.artifacts],'add'),'verified':false,'accepted':{}} }}
+        patch: ${{ {'settings':sequence.hook.outputs.settings,'configuration':sequence.hook.outputs.result.status,'documents':jq([inputs.archive,sequence.hook.outputs.artifacts],'add'),'verified':sequence.hook.outputs.settings==inputs.previous.settings && inputs.previous.?verified.orValue(false)} }}
     author:
       inputs:
         stage: ${{ vars.stage }}
@@ -158,7 +160,10 @@ state:
       - id: candidate
         when: inputs.stage=='outcome'
         include: ./tools.yaml
-        inputs: {check: approved_change}
+        inputs:
+          check: approved_change
+          documents: >-
+            ${{ jq(inputs.previous.?accepted.orValue({}), 'if .patch then {"approved.diff":(.patch+{name:"approved.diff"})} else {} end') }}
       - id: work
         include: ./execute.yaml
         inputs:
@@ -192,6 +197,7 @@ state:
         documents: >-
           ${{ vars.op=='verify' ? inputs.record.implementation_documents : inputs.record.?packet.orValue({}) }}
         plan: ${{ vars.plan }}
+        fresh: ${{ inputs.action.?fresh.orValue(false) }}
         findings: ${{ {'summary':inputs.action.instruction,'documents':vars.selected} }}
         reply: ${{ vars.reply }}
         settings: ${{ inputs.settings }}
@@ -203,6 +209,7 @@ state:
         include: ./validate.yaml
         inputs:
           delegated: true
+          fresh: ${{ inputs.fresh }}
           purpose: ${{ inputs.stage }}
           request: ${{ inputs.request }}
           target_directory: ${{ inputs.target_directory }}
@@ -236,7 +243,9 @@ state:
             print(json.dumps({**proof, 'source_job': execution['job_id'], 'source_task': execution['task_id']}))
             PY
       outputs:
-        result: ${{ sequence.validate.outputs.result }}
+        result: >-
+          ${{ inputs.stage=='implementation' && has(sequence.validate.outputs.verification.reused)
+            ? jq([sequence.validate.outputs.result,sequence.validate.outputs.verification.reused], '.[0] + {verification_reused:.[1]}') : sequence.validate.outputs.result }}
         patch: >-
           ${{ jq([inputs.stage,inputs.previous,sequence.validate.outputs,sequence.?confirm_coverage.orValue({}).?outputs.orValue({}).?stdout.orValue('{}')], vars.record_validation) }}
     coordination:
@@ -439,6 +448,6 @@ catch:
 - when: failure.kind != 'cancellation' && vars.route!='exhausted'
   continue:
     outputs:
-      record: ${{ jq([inputs.record,inputs.action.primitive], '.[0] + (if (.[1]=="implement" or .[1]=="verify" or .[1]=="packages") then {verified:false,accepted:{},assessment:{}} else {} end)') }}
+      record: ${{ jq([inputs.record,inputs.action.primitive], '.[0] + (if (.[1]=="implement" or .[1]=="verify" or .[1]=="packages") then {verified:false,verification:{},assessment:{}} else {} end)') }}
       visits: ${{ inputs.visits }}
       result: ${{ {'status':'stuck','summary':failure.message,'failure':json_parse(json_stringify(failure))} }}
