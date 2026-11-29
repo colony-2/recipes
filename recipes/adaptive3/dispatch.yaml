@@ -16,14 +16,15 @@ inputs:
   agent_settings: ${{ inputs.agent_settings }}
 vars:
   record_exchange: |-
-    . as [$r,$exchange] | $exchange.result.child.withdrawal.source as $withdrawal |
+    . as [$r,$exchange] |
     {agreements:$exchange.agreements,consulted:(($r.consulted // 0) + $exchange.started),
+     jobs:((($r.jobs // []) + ($exchange.result.jobs // []) + [$exchange.result.job // empty]) | unique),
      documents:($r.documents + $exchange.documents + ([$exchange.agreements[].documents] | add // {}))}
-    + (if $withdrawal.receipt.actor.kind=="human" and $withdrawal.job_id and $withdrawal.message
-       then {human_instruction:$withdrawal} else {} end)
-  record_children: |-
-    .[1] as $wait | {jobs:[],children:$wait.results,documents:(.[0]+$wait.documents)} +
-    ([$wait.results[] | select(.withdrawal.status=="withdrawn") | .withdrawal.source | select(.receipt.actor.kind=="human" and .job_id and .message)] | if length==1 then {human_instruction:.[0]} else {} end)
+  record_wait: |-
+    . as [$record,$wait,$job] | $wait.results[0] as $result |
+    {jobs:(($record.jobs // []) - [$job]), children:([($record.children // [])[] | select(.job_id!=$job)] + [$result]),
+     documents:($record.documents + $wait.documents)} +
+    ($result.withdrawal.source | if .receipt.actor.kind=="human" and .job_id and .message then {human_instruction:.} else {} end)
   record_packages: |-
     .[0] as $r | .[1] as $p |
     {package_proposal:($p.proposal // {}),approved_package:{},documents:($r.documents + ($p.proposal.documents // {})),
@@ -98,7 +99,7 @@ state:
   - {to: author, when: "vars.route=='author'"}
   - {to: validation, when: "vars.route=='validation'"}
   - {to: coordination, when: "vars.route=='coordination'"}
-  - {to: children, when: "vars.route=='children'"}
+  - {to: wait, when: "vars.route=='wait'"}
   - {to: packages, when: "vars.route=='packages'"}
   - {to: prepare_interview, when: "vars.route=='prepare_interview'"}
   - {to: present, when: "vars.route=='present'"}
@@ -255,7 +256,6 @@ state:
           request: ${{ inputs.call.request }}
           mode: ${{ inputs.call.mode }}
           thread: ${{ inputs.call.?thread.orValue('') }}
-          job: ${{ inputs.call.?job.orValue('') }}
           shared_review: >-
             ${{ inputs.call.?share_review.orValue(false) ? jq([context.workflow.job_id,inputs.record.?reply.orValue({}).?submission.orValue({})], '.[0] as $job | .[1] | if .receipt.submission_id then {job:$job,receipt,response:(.response | {direction,feedback})} else {} end') : {} }}
           requester: >-
@@ -268,17 +268,20 @@ state:
       outputs:
         result: ${{ sequence.exchange.outputs.result }}
         patch: ${{ jq([inputs.record,sequence.exchange.outputs],vars.record_exchange) }}
-    children:
-      inputs: {record: "${{ inputs.record }}"}
+    wait:
+      inputs: {record: "${{ inputs.record }}", job: "${{ inputs.action.job }}"}
       sequence:
-      - id: wait
+      - id: collect
         include: ./children.yaml
-        inputs:
-          jobs: ${{ inputs.record.jobs }}
+        inputs: {jobs: "${{ [inputs.job] }}"}
       outputs:
-        result: ${{ {'children':sequence.wait.outputs.results} }}
-        patch: >-
-          ${{ jq([inputs.record.documents,sequence.wait.outputs], vars.record_children) }}
+        result: ${{ sequence.collect.outputs.results[0] }}
+        patch: ${{ jq([inputs.record,sequence.collect.outputs,inputs.job], vars.record_wait) }}
+      catch:
+      - when: failure.kind!='cancellation'
+        continue:
+          outputs:
+            result: ${{ {'status':'stuck','source':context.workflow.job_id,'target':inputs.job,'summary':failure.message} }}
     packages:
       inputs:
         record: ${{ inputs.record }}
@@ -420,11 +423,12 @@ state:
           publish: ${{ inputs.record.integration.publish }}
           documents: ${{ inputs.record.documents }}
           sessions: ${{ inputs.record.sessions }}
+          children: ${{ inputs.record.?children.orValue([]) }}
           correction: ${{ inputs.instruction }}
           agent_settings: ${{ inputs.agent_settings }}
       outputs:
         result: ${{ sequence.check.outputs.result }}
-        patch: ${{ {'consumer':sequence.check.outputs.result,'sessions':sequence.check.outputs.sessions,'documents':jq([inputs.record.documents,sequence.check.outputs.documents],'add')} }}
+        patch: ${{ {'consumer':sequence.check.outputs.result,'jobs':jq([inputs.record.?jobs.orValue([]),sequence.check.outputs.result.?jobs.orValue([])],'add | unique'),'sessions':sequence.check.outputs.sessions,'documents':jq([inputs.record.documents,sequence.check.outputs.documents],'add')} }}
 outputs:
   record: >-
     ${{ jq([inputs.record,states[vars.route].outputs.?patch.orValue({}),

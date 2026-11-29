@@ -11,16 +11,13 @@ inputs:
   mode: ${{ inputs.?mode.orValue('advice') }}
   max_iterations: ${{ inputs.?max_iterations.orValue(4) }}
   agent_settings: ${{ inputs.?agent_settings.orValue({}) }}
-  job: ${{ inputs.?job.orValue('') }}
   thread: ${{ inputs.?thread.orValue('') }}
   remaining: ${{ inputs.?remaining.orValue(10) }}
 state:
   initial:
-  - to: wait
-    when: inputs.job != ''
   - to: local
     when: inputs.cell == context.workspace.cell
-  - to: reuse
+  - to: delivery
     when: inputs.mode == 'delivery' && size(vars.matches) == 1
   - to: select_agreement
     when: inputs.mode == 'delivery' || (nonempty(inputs.thread) && size(vars.matches) != 1)
@@ -37,19 +34,18 @@ state:
             status: changes
             summary: Select the receiving cell’s accepted agreement by its report folder ID. Open negotiation if the needed work has changed.
           documents: {}
-    reuse:
+    delivery:
+      include: ./deliver.yaml
       inputs:
         agreement: ${{ vars.matches[0] }}
-      sequence: []
-      outputs:
-        agreement: ${{ inputs.agreement }}
+        shared_review: ${{ inputs.shared_review }}
       transitions:
-      - to: wait
-        when: nonempty(outputs.agreement.?job.orValue(''))
-      - to: submit
+      - to: done
         when: 'true'
         payload:
           agreement: ${{ outputs.agreement }}
+          result: ${{ outputs.result }}
+          documents: ${{ outputs.agreement.documents }}
     call:
       inputs:
         cell: ${{ transition.payload.?cell.orValue(inputs.cell) }}
@@ -121,8 +117,11 @@ state:
       workspace:
         cell: ${{ states.call.outputs.cell }}
       transitions:
-      - to: existing_child
-        when: outputs.result.status == 'consult' && nonempty(outputs.result.consultation.?job.orValue(''))
+      - to: done
+        when: size(outputs.result.?jobs.orValue([]))>0
+        payload:
+          result: ${{ outputs.result }}
+          documents: ${{ outputs.documents }}
       - to: call
         when: outputs.result.status == 'consult' && (outputs.result.consultation.cell == states.call.outputs.cell || outputs.result.consultation.mode == 'delivery')
         payload:
@@ -232,8 +231,7 @@ state:
           You represent the requesting cell. Parent objective: {{ inputs.objective }}
           Read the receiving owner's actual reply and proposed terms below. Answer its question,
           give concrete evidence of any remaining gap, agree to the exact offered assignment,
-          or close this request with the reason. Accept an alternative only if it serves the
-          parent outcome. Return reply, agree, or close with your words in summary.
+          or close this request with the reason. If the offer changes the assigned scope, close with the open choice for the delegate. Return reply, agree, or close with your words in summary.
           ${{ json_stringify(states.owner_reply.outputs.turns) }}
         session: ${{ states.call.outputs.requester_session }}
         read_only: true
@@ -343,105 +341,6 @@ state:
         parent: ${{ states.call.outputs.parents[size(states.call.outputs.parents)-1] }}
         reply: ${{ transition.payload.?result.orValue(states.advice.outputs.work) }}
         documents: ${{ transition.payload.?documents.orValue(states.advice.outputs.documents) }}
-    submit:
-      id: submit
-      op: recipes.run
-      workspace:
-        cell: ${{ inputs.cell }}
-      inputs:
-        git_ref: ${{ context.git.ref }}
-        wait: {'on': job}
-        recipes:
-        - cell_name: ${{ inputs.cell }}
-          name: ${{ transition.payload.agreement.work.?delivery_recipe.orValue('git+https://github.com/colony-2/recipes.git//adaptive3.yaml@main')
-            }}
-          title: ${{ transition.payload.agreement.work.?title.orValue('Deliver the agreement for ' + inputs.cell) }}
-          inputs:
-            prompt: >-
-              ${{ transition.payload.agreement.assignment + (size(inputs.shared_review)>0 ? '\n\n' + vars.review_context : '') }}
-            documents: ${{ jq([transition.payload.agreement.support,transition.payload.agreement.documents],'add') }}
-      transitions:
-      - to: wait
-        when: 'true'
-      catch:
-      - when: failure.kind != 'cancellation'
-        to: done
-        payload:
-          result: ${{ {'status':'stuck','summary':failure.message,'failure':failure} }}
-          documents: ${{ states.reuse.outputs.agreement.documents }}
-    wait:
-      include: ./children.yaml
-      inputs:
-        jobs: '${{ inputs.job != '''' ? [inputs.job] : state_output(''reuse'',''agreement'',{}).?job.orValue('''') != '''' ? [states.reuse.outputs.agreement.job] : states.submit.outputs.job_ids }}'
-      transitions:
-      - to: delivery_report
-        when: state_exists('reuse')
-      - to: adopted_report
-        when: 'true'
-      catch:
-      - when: failure.kind != 'cancellation'
-        to: done
-        payload:
-          result: ${{ {'status':'stuck','summary':failure.message,'failure':failure} }}
-          documents: ${{ state_output('reuse','agreement',{}).?documents.orValue(inputs.documents) }}
-    adopted_report:
-      include: ./negotiation-report.yaml
-      inputs:
-        owner: ${{ inputs.cell }}
-        objective: ${{ inputs.objective }}
-        turns: ${{ [{'cell':context.workspace.cell,'text':inputs.request}] }}
-        resolution: The requester adopted an existing delivery. Inspect that job for the initiating exchange.
-        job: ${{ states.wait.outputs.results[0] }}
-      transitions:
-      - to: received
-        when: 'true'
-    delivery_report:
-      id: delivery_report
-      op: command_execution
-      const: true
-      artifacts:
-        ./: ${{ states.reuse.outputs.agreement.documents }}
-      inputs:
-        env:
-          INBOX: ${{ context.environment.op.inbox }}
-          OUTBOX: ${{ context.environment.op.outbox }}
-          CHILD: ${{ json_stringify(states.wait.outputs.results[0]) }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          from urllib.parse import quote
-          child = json.loads(os.environ['CHILD'])
-          inbox = Path(os.environ['INBOX'])
-          report, = inbox.glob('review/negotiations/*/report.md')
-          output = Path(os.environ['OUTBOX'], report.relative_to(inbox))
-          output.parent.mkdir(parents=True, exist_ok=True)
-          summary = child.get('summary') or child.get('message') or ''
-          job = quote(child['job_id'], safe='')
-          tenant = quote(os.environ['C2J_CURRENT_TENANT_ID'], safe='')
-          delivery = f"\n## Delivery\n\n[Job {job}](https://jobs.colony2.com/{tenant}/jobs/{job}) · "
-          # A replay replaces this job's status, even if the request has its own Delivery heading.
-          original = report.read_text().partition(delivery)[0].rstrip('\n')
-          status = 'withdrawn' if child.get('withdrawal') else child['status']
-          output.write_text(f"{original}\n{delivery}{status}\n\n{summary}\n")
-          PY
-      transitions:
-      - to: received
-        when: 'true'
-      catch:
-      - when: failure.kind != 'cancellation'
-        to: done
-        payload:
-          result: ${{ {'status':'stuck','summary':failure.message,'child':states.wait.outputs.results[0]} }}
-          documents: ${{ states.reuse.outputs.agreement.documents }}
-    received:
-      sequence: []
-      transitions:
-      - to: done
-        when: 'true'
-        payload:
-          result: ${{ {'status':'ready','summary':'Review the child outcome and decide what to do next.','child':states.wait.outputs.results[0]} }}
-          documents: ${{ states.wait.outputs.documents }}
     exhausted:
       inputs:
         summary: ${{ transition.payload.summary }}
@@ -464,7 +363,7 @@ state:
         documents: ${{ inputs.documents }}
       inputs:
         result: '${{ {''status'':''stuck'',''summary'':''Consultation needs resolution; inspect the receiving tasks
-          or child result.'',''child'':state_exists(''wait'') ? states.wait.outputs : {},''advice'':state_output(''advice'',''result'',{})}
+          for the reason.'',''advice'':state_output(''advice'',''result'',{})}
           }}'
         documents: ${{ state_output('advice','documents',inputs.documents) }}
       transitions:
@@ -495,39 +394,13 @@ state:
           documents: {}
     done:
       inputs:
-        agreement: >-
-          ${{ state_exists('adopted_report') ?
-            {'thread':states.adopted_report.outputs.thread,'documents':states.adopted_report.outputs.documents,'cell':inputs.cell,'assignment':'','job':inputs.job} :
-            state_exists('reuse') ?
-            jq([states.reuse.outputs.agreement,state_exists('delivery_report') ? states.delivery_report.artifacts : {},
-                state_output('wait','results',[]),state_output('submit','job_ids',[])],
-               '.[0] + {documents:(.[0].documents + (.[1]|with_entries(select(.key|startswith("review/negotiations/"))))),job:(.[2][0].job_id // .[3][0] // .[0].job // "")}') : transition.payload.?agreement.orValue({}) }}
+        agreement: ${{ transition.payload.?agreement.orValue({}) }}
       sequence: []
       outputs:
         agreement: ${{ inputs.agreement }}
         result: ${{ transition.payload.result }}
         documents: ${{ transition.payload.documents }}
-    existing_child:
-      include: ./children.yaml
-      inputs:
-        jobs: ${{ [states.advice.outputs.result.consultation.job] }}
-      transitions:
-      - to: call
-        when: 'true'
-        payload:
-          cell: ${{ states.call.outputs.cell }}
-          request: ${{ states.call.outputs.request }}
-          thread: ${{ states.call.outputs.thread }}
-          mode: ${{ states.call.outputs.mode }}
-          turns: ${{ states.call.outputs.turns }}
-          sender: ${{ states.call.outputs.sender }}
-          requester_session: ${{ states.call.outputs.requester_session }}
-          parents: ${{ states.call.outputs.parents }}
-          documents: ${{ states.advice.outputs.documents }}
-          feedback: ${{ {'consultation':{'summary':'Review the existing child outcome and decide what to do next.','child':outputs.results[0]},'documents':outputs.documents}
-            }}
-          used: ${{ states.call.outputs.used+1 }}
-          session: ${{ states.advice.outputs.session }}
+
 outputs:
   agreement: ${{ states.done.outputs.agreement }}
   agreements: >-

@@ -21,31 +21,20 @@ cases:
           children:
           - {recipe: child.yaml, cell: storage, inputs: {fail: false}, await: terminal, bind: delivery}
         outputs_expr: '{"job_ids":[children.delivery]}'
-    - match: {op: command_execution}
-      repeat: true
-      behavior: {mode: return, outputs: {stdout: ''}}
-    - match: {op: recipe.await_result_soft}
-      behavior: {mode: passthrough}
   assertions:
   - type: cel_true
     expr: >-
       size(calls.filter(c,c.op=='recipes.run'))==1 && calls.exists(c,c.op=='recipes.run' &&
         c.inputs.wait.on=='job' && c.inputs.recipes[0].inputs.prompt=='Include the preceding update.') &&
-      outputs.agreements.size()==2 && outputs.agreement.thread=='lease-time' && outputs.agreement.job==outputs.result.child.job_id && outputs.started==0
-- id: retry-consumes-the-recorded-child
+      outputs.agreements.size()==2 && outputs.agreement.thread=='lease-time' && outputs.agreement.job==outputs.result.job && outputs.started==0 && !calls.exists(c,c.op=="recipe.await_result_soft")
+- id: retry-returns-the-recorded-child
   type: integration_case
   runtime: *cells
   inputs:
     <<: *delivery
     agreements: [{cell: storage, thread: lease-time, assignment: Include the preceding update., job: existing-job, documents: {}}]
-  mocks:
-    ops:
-    - match: {op: recipe.await_result_soft}
-      behavior: {mode: return, outputs: {job_id: existing-job, status: completed, outputs: {}, artifacts: {}}}
-    - match: {op: command_execution}
-      behavior: {mode: return, outputs: {stdout: ''}}
   assertions:
-  - {type: cel_true, expr: "outputs.result.child.job_id=='existing-job' && outputs.started==0 && !calls.exists(c,c.op=='recipes.run')"}
+  - {type: cel_true, expr: "outputs.result.job=='existing-job' && outputs.started==0 && !calls.exists(c,c.op=='recipes.run')"}
 - id: superseded-reference-cannot-start-work
   type: integration_case
   runtime: *cells
@@ -166,11 +155,6 @@ cases:
     ops:
     - match: {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [child]}}
-    - match: {op: recipe.await_result_soft}
-      behavior: {mode: return, outputs: {job_id: child, status: completed, outputs: {}, artifacts: {}}}
-    - match: {op: command_execution}
-      repeat: true
-      behavior: {mode: return, outputs: {stdout: ''}}
   assertions:
   - type: cel_true
     expr: >-
@@ -187,3 +171,27 @@ cases:
     expr: >-
       outputs.result.status=='stuck' && outputs.agreement.assignment=='' &&
       calls.filter(c,c.cell=='storage' && c.op=='extension_execution' && has(c.inputs.inputs.prompt)).size()==8 && !calls.exists(c,c.op=='recipes.run')
+- id: lost-acknowledgement-recovers-one-submission
+  type: integration_case
+  runtime: *cells
+  inputs:
+    <<: *delivery
+    agreements: [{thread: lease-time, cell: storage, assignment: Include the preceding update., documents: {}, work: {title: Lease time}, submission_uncertain: true}]
+  mocks:
+    ops:
+    - match: {op: command_execution}
+      behavior: {mode: return, outputs: {stdout: '{"selected":{"id":"parent"},"nodes":[{"parent":"parent","cell":"storage","title":"Lease time [lease-time]","id":"original-child"}]}'}}
+  assertions:
+  - {type: cel_true, expr: "outputs.result.job=='original-child' && outputs.agreement.job=='original-child' && !calls.exists(c,c.op=='recipes.run')"}
+- id: uncertain-submission-stays-open-without-a-unique-receipt
+  type: integration_case
+  runtime: *cells
+  inputs:
+    <<: *delivery
+    agreements: [{thread: lease-time, cell: storage, assignment: Include the preceding update., documents: {}, work: {title: Lease time}, submission_uncertain: true}]
+  mocks:
+    ops:
+    - match: {op: command_execution}
+      behavior: {mode: return, outputs: {stdout: '{"selected":{"id":"parent"},"nodes":[]}'}}
+  assertions:
+  - {type: cel_true, expr: "outputs.result.status=='stuck' && outputs.agreement.submission_uncertain && !calls.exists(c,c.op=='recipes.run')"}

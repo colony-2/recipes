@@ -1,0 +1,54 @@
+id: adaptive3-deliver
+inputs:
+  agreement: ${{ inputs.agreement }}
+  shared_review: ${{ inputs.?shared_review.orValue({}) }}
+vars:
+  match_job: |
+    .[0] as $dag | .[1] as $cell | .[2] as $title | [$dag.nodes[] |
+    select(.parent==$dag.selected.id and .cell==$cell and .title==$title) | .id] | unique |
+    if length==1 then .[0] else "" end
+  title: >-
+    ${{ inputs.agreement.?work.orValue({}).?title.orValue('Deliver the agreement') + ' [' + inputs.agreement.thread + ']' }}
+sequence:
+- id: reconcile
+  when: inputs.agreement.?submission_uncertain.orValue(false) && !nonempty(inputs.agreement.?job.orValue(''))
+  op: command_execution
+  const: true
+  inputs:
+    env:
+      PARENT: ${{ context.workflow.job_id }}
+    run: c2j job dag "$PARENT" --json
+- id: submit
+  when: "!nonempty(inputs.agreement.?job.orValue('')) && !inputs.agreement.?submission_uncertain.orValue(false)"
+  op: recipes.run
+  workspace: {cell: "${{ inputs.agreement.cell }}"}
+  inputs:
+    git_ref: ${{ context.git.ref }}
+    wait: {'on': job}
+    recipes:
+    - cell_name: ${{ inputs.agreement.cell }}
+      name: ${{ inputs.agreement.?work.orValue({}).?delivery_recipe.orValue('git+https://github.com/colony-2/recipes.git//adaptive3.yaml@main') }}
+      title: ${{ vars.title }}
+      inputs:
+        prompt: >-
+          ${{ inputs.agreement.assignment + (size(inputs.shared_review)>0 ? '\n\nCoordinator review reply (apply within its stated scope): ' + json_stringify(inputs.shared_review) : '') }}
+        documents: ${{ jq([inputs.agreement.support,inputs.agreement.documents],'add') }}
+  catch:
+  - when: failure.kind!='cancellation'
+    continue:
+      outputs: {job_ids: [], error: "${{ failure.message }}"}
+- id: receipt
+  inputs:
+    job: >-
+      ${{ nonempty(inputs.agreement.?job.orValue('')) ? inputs.agreement.job :
+        has(sequence.reconcile) ? jq([json_parse(sequence.reconcile.outputs.stdout),inputs.agreement.cell,vars.title],
+        vars.match_job) :
+        sequence.?submit.orValue({}).?outputs.orValue({}).?job_ids.orValue([])[?0].orValue('') }}
+  sequence: []
+  outputs:
+    job: ${{ inputs.job }}
+outputs:
+  agreement: ${{ jq([inputs.agreement,sequence.receipt.outputs.job], '.[0] + {job:.[1],submission_uncertain:(.[1]=="")}') }}
+  result: >-
+    ${{ nonempty(sequence.receipt.outputs.job) ? {'status':'ready','job':sequence.receipt.outputs.job,'summary':'Delivery submitted. Wait for it when its result is needed.'} :
+    {'status':'stuck','summary':'No unique submission receipt. Inspect the delivery before starting more work. ' + sequence.?submit.orValue({}).?outputs.orValue({}).?error.orValue('')} }}

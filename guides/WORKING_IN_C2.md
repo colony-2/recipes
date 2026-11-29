@@ -103,6 +103,8 @@ A person can withdraw an assignment in a child review. Check which work their wo
 actually withdraw. Report it to the coordinator with its source and any checks left
 undone. Continue unrelated sibling work.
 
+Consultation asks the owner a question. Cite a relevant job in the question. Deliver returns a job reference for an accepted agreement. The delegate chooses Wait with one exact job when the result is needed.
+
 ## Inspect a job
 
 Use your tools to investigate and complete the assignment. Run c2j self for current
