@@ -17,3 +17,89 @@ cases:
       behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {status: ready, summary: Clarified the name.}}}
   assertions:
   - {type: cel_true, expr: "outputs.result.status=='ready' && outputs.record.plan.receipt.submission_id=='decision-1' && outputs.record.plan.human.response.direction=='accept' && outputs.record.verified"}
+
+- id: dangling-review-link-returns-to-author
+  type: integration_case
+  runtime: {}
+  inputs:
+    action:
+      primitive: present
+      presentation: result
+      instruction: See [the outcome](review/outcome.md).
+      documents: [review/outcome.md]
+    record:
+      settings: {}
+      documents:
+        review/outcome.md: {kind: value, name: review/outcome.md, format: text, value: '![Phone](captures/phone.png)'}
+        review/captures/phone.png: {kind: value, name: review/captures/phone.png, format: text, value: Omitted from selection}
+  mocks:
+    ops:
+    - match: {op: command_execution}
+      behavior: {mode: passthrough}
+  assertions:
+  - {type: cel_true, expr: "outputs.result.status=='needs_correction' && outputs.result.issues.size()==1 && outputs.result.issues[0].contains('review/captures/phone.png') && !has(outputs.record.reply) && size(reviews)==0"}
+
+- id: corrected-review-presents-all-selected-images
+  type: integration_case
+  runtime:
+    cells:
+      root:
+        files: {README.md: Project}
+        file_sources:
+          captures/desktop.png: ../../guides/adaptive2/results/2026-11-08/draft-saving/evidence/mockup-saved.png
+          captures/mobile.png: ../../guides/adaptive2/results/2026-11-08/draft-saving/evidence/mockup-mobile.png
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - node_path: dispatch-record/dispatch/adaptive3-dispatch/present/sequence/show/delegate-present/ask
+      actor: {id: requester, kind: human}
+      response: {direction: accept, feedback: '', attachments: [], settings: {}}
+  inputs:
+    seed_images: true
+    action:
+      primitive: present
+      presentation: result
+      instruction: See [the result](review/outcome.md).
+      documents: [review/outcome.md, review/captures/desktop.png, review/captures/mobile.png]
+    record:
+      settings: {}
+      documents:
+        review/outcome.md:
+          kind: value
+          name: review/outcome.md
+          format: text
+          value: '![Desktop](captures/desktop.png) ![Mobile](captures/mobile.png)'
+  mocks:
+    ops:
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {selector: ./recipes/review-v2}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.images_open && size(reviews)==1 && size(reviews[0].form.request.documents)==3 &&
+      ['review/captures/desktop.png','review/captures/mobile.png'].all(name,
+      reviews[0].form.request.documents[name].stored.key == outputs.record.documents[name].stored.key)
+
+- id: broken-link-in-message-only-review-stays-internal
+  type: integration_case
+  runtime: {}
+  inputs:
+    action:
+      primitive: present
+      presentation: question
+      instruction: Does [this screenshot](capture.png) show the problem?
+      documents: []
+    record: {settings: {}, documents: {}}
+  mocks:
+    ops:
+    - match: {op: command_execution}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==0 && outputs.result.status=='needs_correction' &&
+      outputs.result.issues.exists(issue,issue.contains('Review message') && issue.contains('capture.png'))

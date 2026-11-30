@@ -1,6 +1,7 @@
 id: adaptive2-review-links
 inputs:
   documents: ${{ inputs.documents }}
+  message: ${{ inputs.?message.orValue('') }}
 sequence:
 - id: check_links
   op: command_execution
@@ -14,7 +15,8 @@ sequence:
   inputs:
     env:
       REVIEW_INBOX: ${{ context.environment.op.inbox }}
-      REVIEW_NAMES: ${{ json_stringify(inputs.documents.map(k,k)) }}
+      REVIEW_MESSAGE: ${{ inputs.message }}
+      REVIEW_NAMES: ${{ json_stringify(jq(inputs.documents,'keys')) }}
     run: |
       python3 - <<'PY'
       import json, os, pathlib, posixpath, subprocess
@@ -46,22 +48,27 @@ sequence:
               issues.append(message)
           elif len(issues) == 100:
               issues.append('Review validation incomplete: more than 100 issues. Repair these links and validate again.')
-      for name in sorted(names):
+      message = os.environ.get("REVIEW_MESSAGE", "")
+      for name in sorted(names) + ([""] if message else []):
+          label = name or "Review message"
           path = (root / name).resolve()
           try:
-              if not path.is_relative_to(root) or not path.is_file():
-                  raise ValueError('not a readable attachment file')
-              with path.open('rb') as f:
-                  f.read(1)
-              if path.suffix.lower() not in ('.md', '.markdown', '.html', '.htm'):
-                  continue
-              size = path.stat().st_size
-              total += size
-              if size > 5*1024*1024 or total > 32*1024*1024:
-                  issue(name + ': review validation incomplete; document parsing allowance exceeded.')
-                  continue
-              text = path.read_text(encoding='utf-8')
-              if path.suffix.lower() in ('.md', '.markdown'):
+              if name:
+                  if not path.is_relative_to(root) or not path.is_file():
+                      raise ValueError('not a readable attachment file')
+                  with path.open('rb') as f:
+                      f.read(1)
+                  if path.suffix.lower() not in ('.md', '.markdown', '.html', '.htm'):
+                      continue
+                  size = path.stat().st_size
+                  total += size
+                  if size > 5*1024*1024 or total > 32*1024*1024:
+                      issue(label + ': review validation incomplete; document parsing allowance exceeded.')
+                      continue
+                  text = path.read_text(encoding='utf-8')
+              else:
+                  text = message
+              if not name or path.suffix.lower() in ('.md', '.markdown'):
                   result = subprocess.run(['cmark','--unsafe'], input=text, text=True,
                                           capture_output=True, check=True)
                   text = result.stdout
@@ -71,23 +78,26 @@ sequence:
               for link in parser.links:
                   count += 1
                   if count > 10000:
-                      issue(name + ': review validation incomplete; link allowance exceeded.')
+                      issue(label + ': review validation incomplete; link allowance exceeded.')
                       break
                   try:
                       url = urlsplit(link.strip())
+                      if url.scheme == 'file':
+                          issue(label + ': local file URL ' + link)
+                          continue
                       if url.scheme or url.netloc or not url.path:
                           continue
                       decoded = unquote(url.path, errors='strict').replace('\\','/')
                       target = posixpath.normpath(posixpath.join(posixpath.dirname(name), decoded))
                       if decoded.startswith('/') or target == '..' or target.startswith('../') or '\x00' in target:
-                          issue(name + ' → ' + link + ': escapes review attachment paths.')
+                          issue(label + ' → ' + link + ': escapes review attachment paths.')
                       else:
                           targets.append((link,target))
                   except (ValueError, UnicodeError) as e:
-                      issue(name + ' → ' + link + ': invalid attachment link: ' + str(e))
+                      issue(label + ' → ' + link + ': invalid attachment link: ' + str(e))
               graph[name] = targets
           except (OSError, ValueError, UnicodeError, subprocess.SubprocessError) as e:
-              issue(name + ': cannot validate/read selected attachment: ' + str(e))
+              issue(label + ': cannot validate/read selected attachment: ' + str(e))
       visited = set()
       def visit(name, chain):
           if name in visited:
@@ -101,8 +111,8 @@ sequence:
                       issue(' → '.join(chain) + ': review validation incomplete; link depth exceeded.')
                   else:
                       visit(target, chain + [target])
-      for name in sorted(names, key=lambda n: (n != 'merge-review.md', n)):
-          visit(name, [name])
+      for name in sorted(graph, key=lambda n: (n != 'merge-review.md', n)):
+          visit(name, [name or "Review message"])
       print(json.dumps({'issues': issues}))
       PY
   catch:

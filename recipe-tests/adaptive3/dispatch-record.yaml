@@ -1,17 +1,29 @@
 schema_version: 2
 id: dispatch-record
 input_schema:
+  seed_images: {type: boolean, default: false}
   action: {type: object, required: true}
   record: {type: object, required: true}
 inputs:
+  seed_images: ${{ inputs.?seed_images.orValue(false) }}
   action: ${{ inputs.action }}
   record: ${{ inputs.record }}
 sequence:
+- id: screenshots
+  when: inputs.seed_images
+  op: command_execution
+  inputs:
+    working_directory: ${{ context.environment.op.worktree_path }}
+    env: {OUTBOX: "${{ context.environment.op.outbox }}"}
+    run: |
+      mkdir -p "$OUTBOX/review/captures"
+      cp captures/*.png "$OUTBOX/review/captures/"
 - id: dispatch
   include: ../../recipes/adaptive3/dispatch.yaml
   inputs:
     action: ${{ inputs.action }}
-    record: ${{ inputs.record }}
+    record: >-
+      ${{ inputs.seed_images ? jq([inputs.record,sequence.screenshots.artifacts],'.[0] + {documents:(.[0].documents + .[1])}') : inputs.record }}
     settings: ${{ inputs.record.settings }}
     issue: ''
     visits: 1
@@ -24,6 +36,21 @@ sequence:
     merge_queue: false
     max_iterations: 4
     agent_settings: {}
+- id: open_review_images
+  when: inputs.seed_images
+  op: command_execution
+  artifacts:
+    ./: ${{ sequence.dispatch.outputs.record.reviews[0].reviewed_documents }}
+  inputs:
+    working_directory: ${{ context.environment.op.worktree_path }}
+    env: {INBOX: "${{ context.environment.op.inbox }}"}
+    run: |
+      set -e
+      for view in desktop mobile; do
+        cmp "captures/$view.png" "$INBOX/review/captures/$view.png"
+      done
+      echo opened
 outputs:
+  images_open: ${{ inputs.seed_images && sequence.open_review_images.outputs.stdout.startsWith('opened') }}
   record: ${{ sequence.dispatch.outputs.record }}
   result: ${{ sequence.dispatch.outputs.result }}

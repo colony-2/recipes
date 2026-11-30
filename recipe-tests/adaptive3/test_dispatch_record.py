@@ -37,6 +37,32 @@ class DispatchRecord(unittest.TestCase):
                 updated = apply_update('record_validation', 'outcome', record, assessment, '{}')
                 self.assertEqual(updated['accepted'], receipt if equivalent else {})
 
+    def test_repeat_verification_keeps_only_matching_approval(self):
+        contribution = {'head_hash': 'a', 'branch': 'main'}
+        accepted = {'result': {'receipt': 'human decision'}, 'contribution': contribution}
+        for identity, previous, head, status, keep in [
+            ('hook', 'hook', 'a', 'passed', True), ('new', 'hook', 'a', 'passed', False),
+            (None, None, 'a', 'passed', False), ('hook', 'hook', 'b', 'passed', False),
+            ('hook', 'hook', 'a', 'failed', False),
+        ]:
+            with self.subTest(identity=identity, previous=previous, head=head, status=status):
+                old = {'accepted': accepted, 'verification': {'identity': {'candidate': previous}}, 'documents': {}}
+                result = {'result': {'status': status}, 'verification': {
+                    'identity': {'candidate': identity}, 'contribution': contribution | {'head_hash': head}}}
+                updated = apply_update('record_validation', 'implementation', old, result, '{}')
+                self.assertEqual(updated['accepted'], accepted if keep else {})
+
+    def test_same_candidate_without_a_queue_keeps_acceptance(self):
+        identity = {'candidate': 'a', 'settings': {'publish': True}}
+        accepted = {'result': {'receipt': 'human decision'}, 'contribution': {}}
+        old = {'accepted': accepted, 'verification': {'identity': identity}}
+        for settings in ({'publish': True}, {'publish': False}):
+            with self.subTest(settings=settings):
+                result = {'result': {'status': 'passed'}, 'verification': {
+                    'identity': identity | {'settings': settings}}}
+                updated = apply_update('record_validation', 'implementation', old, result, '{}')
+                self.assertEqual(updated['accepted'], accepted if settings['publish'] else {})
+
     def test_only_changing_authored_phase_reopens_the_distinct_allowance(self):
         record = {'source': 'direction', 'consulted': 10, 'documents': {}}
         turn = {'response': {}, 'artifacts': {}, 'documents': {}, 'jobs': []}

@@ -53,10 +53,13 @@ vars:
        elif $kind=="packages" then {approved_package:{}}
        elif $kind=="result" then {accepted:{}} else {} end)
   record_validation: |-
-    . as [$stage,$old,$v,$proof] | {assessment:$v.result,assessed_stage:(if $v.result.status=="approved_rebase" then $old.assessed_stage else $stage end),documents:($old.documents + $v.artifacts),
+    . as [$stage,$old,$v,$proof] |
+    (($old.accepted.contribution // {}) == ($v.verification.contribution // {})
+     and ($old.verification.identity.candidate // "") != "" and $old.verification.identity == $v.verification.identity) as $same_verified_contribution |
+    {assessment:$v.result,assessed_stage:(if $v.result.status=="approved_rebase" then $old.assessed_stage else $stage end),documents:($old.documents + $v.artifacts),
     sessions:(($old.sessions // {}) + {assessor:$v.session,specialists:$v.specialists})}
     + (if $stage=="implementation" then {verified:($v.result.status=="passed" or $v.result.status=="approved_rebase"),verification:$v.verification,
-         accepted:(if $v.result.status=="approved_rebase" then ($old.accepted // {}) else {} end)}
+         accepted:(if $v.result.status=="approved_rebase" or ($v.result.status=="passed" and $same_verified_contribution) then ($old.accepted // {}) else {} end)}
          + (if $v.result.status=="approved_rebase" then {} else {measured:{},candidate:{},outcome_patch:null} end)
        elif $stage=="outcome" then {candidate:$v.candidate,outcome_patch:$v.patch,
          accepted:(if $v.result.status=="covered" and $old.verified and $old.plan.human.response.direction=="accept_fully"
@@ -351,7 +354,14 @@ state:
         primary: >-
           ${{ vars.presentation=='packages' ? 'review/README.md' : vars.presentation=='plan' && 'review/one-pager.md' in inputs.record.?packet.orValue({}) ? 'review/one-pager.md' : size(inputs.action.documents)>0 ? inputs.action.documents[0] : '' }}
       sequence:
+      - id: links
+        when: size(inputs.documents)>0 || inputs.message.contains(']') || inputs.message.contains('<')
+        include: ../adaptive/limit-review/review-links.yaml
+        inputs:
+          documents: ${{ inputs.documents }}
+          message: ${{ inputs.message }}
       - id: show
+        when: size(sequence.?links.orValue({}).?outputs.orValue({}).?issues.orValue([]))==0
         include: ./delegate-present.yaml
         inputs:
           kind: ${{ inputs.kind }}
@@ -361,9 +371,11 @@ state:
           interview: ${{ inputs.record.?interview.orValue([]) }}
           previous: ${{ inputs.previous }}
       outputs:
-        result: ${{ {'question':sequence.show.outputs.request.question,'submission':sequence.show.outputs.reply.submission} }}
+        result: >-
+          ${{ has(sequence.show) ? {'question':sequence.show.outputs.request.question,'submission':sequence.show.outputs.reply.submission}
+          : {'status':'needs_correction','summary':'Repair the review before presenting it.','issues':sequence.links.outputs.issues} }}
         patch: >-
-          ${{ jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs], vars.record_reply) }}
+          ${{ has(sequence.show) ? jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs], vars.record_reply) : {} }}
     recover_publication:
       inputs:
         job: ${{ inputs.resume_from }}

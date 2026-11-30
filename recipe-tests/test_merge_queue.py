@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "recipes" / "merge-
 
 from git_work import Git, GitError, confirm_landed, install, reuse_verification
 from policy import UnidentifiedContribution, caller_receipt, landing_results, plan_probes, publication_context, record_probes, screen_contributions, reusable_receipt
-from recovery import assembly_receipts
+from recovery import assembly_receipts, confirm_restart
 
 
 BASE = "a" * 40
@@ -50,6 +50,34 @@ class MergeQueuePolicyTest(unittest.TestCase):
         with patch("recovery.pages", return_value=[artifact("unrelated"), artifact("original")]) as pages:
             self.assertEqual(assembly_receipts([task], "repair", "original"), {("assembly", 12, "assembled.bundle")})
             pages.assert_called_once_with("artifacts", "repair", "artifacts", "--task", "assembly", "--attempt", "2")
+
+    def test_replacement_must_land_the_same_admitted_contribution(self):
+        intake = {"id": "intake", "status": "succeeded", "type": "extension_execution:extension_execution",
+                  "path": "queue/adaptive3-merge-queue-intake/inspect", "attempt": 1}
+        merge = {"id": "merge", "status": "succeeded", "type": "merge:merge",
+                 "path": "queue/adaptive3-merge-queue-land/install/merge", "attempt": 1}
+        original = append(OLDER, "today")["content"]
+        source = {"merged_hash": HEAD, "target_branch": BRANCH}
+        for mismatch in (None, "bundle", "head_hash", "branch", "changeid", "publication", "owner"):
+            with self.subTest(mismatch=mismatch):
+                replacement = copy.deepcopy(original)
+                if mismatch == "bundle":
+                    replacement["thinpack_ref"]["stored"]["key"]["taskOrdinal"] += 1
+                elif mismatch in ("head_hash", "changeid"):
+                    replacement[mismatch] = "different"
+                def inspect(command, job, *args):
+                    if args[-1] == "/result":
+                        return {"pending": [original if job == "old" else replacement]}
+                    return source
+                with patch("recovery.pages", side_effect=[[intake], [intake, merge]]), patch("recovery.inspect", inspect):
+                    claimed = source | {"merged_hash": BASE} if mismatch == "publication" else source
+                    if mismatch == "branch":
+                        claimed = source | {"target_branch": "refs/heads/other"}
+                    owner = "unrelated" if mismatch == "owner" else "new"
+                    result = confirm_restart("old", "new", claimed, OLDER, owner)
+                self.assertEqual(result["confirmed"], mismatch is None)
+                if mismatch is None:
+                    self.assertEqual(result["owner_job"], "new")
 
     def test_screening_preserves_age_and_excludes_incompatible_or_ambiguous_changes(self):
         oldest = append(OLDER, "2026-11-18T12:00:00.000000001Z")

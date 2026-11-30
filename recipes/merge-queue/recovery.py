@@ -1,4 +1,4 @@
-"""Check a restarted receiver against the original job's retained merge evidence."""
+"""Confirm a queue restart from its retained intake, assembly and merge evidence."""
 
 import json
 import subprocess
@@ -48,21 +48,48 @@ def assembly_receipts(rows, job, owner):
     return receipts
 
 
-def confirm_restart(owner, repair, source):
+def admission(rows, job, changeid):
+    """Read the immutable producer reference from the receiver's validated intake."""
+    for row in rows:
+        if (row["status"] == "succeeded" and row["type"] == "extension_execution:extension_execution"
+                and row.get("path", "").endswith("/adaptive3-merge-queue-intake/inspect")):
+            result = inspect("log", job, "--task", row["id"], "--attempt", str(row["attempt"]), "--field", "/result")
+            matches = [item for item in result.get("pending", []) if item.get("changeid") == changeid]
+            if len(matches) == 1:
+                item = matches[0]
+                key = item["thinpack_ref"]["stored"]["key"]
+                if (key.get("jobId") and key["jobId"] == item.get("job_id")
+                        and isinstance(key.get("taskOrdinal"), int) and key.get("name")):
+                    return (item["repository"], item["base_hash"], item["head_hash"], key)
+    return None
+
+
+def confirm_restart(owner, repair, source, changeid=None, publication_owner=None):
     try:
         original = list(pages("log", owner, "tasks"))
-        repaired = pages("log", repair, "tasks")
-        if not assembly_receipts(original, owner, owner).intersection(assembly_receipts(repaired, repair, owner)):
-            raise ValueError("The repair has no retained assembly from the original receiver")
-        merges = [row for row in original if row["type"] == "merge:merge" and row["status"] == "succeeded"
+        repaired = list(pages("log", repair, "tasks"))
+        merge_owner = publication_owner or owner
+        if merge_owner == repair and changeid:
+            admitted = admission(original, owner, changeid)
+            if not admitted or admitted != admission(repaired, repair, changeid):
+                raise ValueError("The replacement did not receive the original contribution")
+            merge_rows = repaired
+        elif merge_owner == owner:
+            shared = assembly_receipts(original, owner, owner) & assembly_receipts(repaired, repair, owner)
+            if not shared:
+                raise ValueError("The repair has no retained assembly from the original receiver")
+            merge_rows = original
+        else:
+            raise ValueError("The reported publication owner does not match either receiver")
+        merges = [row for row in merge_rows if row["type"] == "merge:merge" and row["status"] == "succeeded"
                   and "adaptive3-merge-queue-land/install/" in row.get("path", "")]
         if len(merges) != 1:
-            raise ValueError("The original queue merge is missing or ambiguous")
+            raise ValueError("The queue merge is missing or ambiguous")
         row = merges[0]
-        merge = inspect("log", owner, "--task", row["id"], "--attempt", str(row["attempt"]), "--field", "")
+        merge = inspect("log", merge_owner, "--task", row["id"], "--attempt", str(row["attempt"]), "--field", "")
         if (not isinstance(source, dict) or not is_hash(source.get("merged_hash")) or not source.get("target_branch")
                 or any(merge.get(key) != source[key] for key in ("merged_hash", "target_branch"))):
             raise ValueError("The repair refers to another publication source")
-        return {"confirmed": True}
+        return {"confirmed": True, "owner_job": merge_owner}
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         return {"confirmed": False, "summary": str(error)}
