@@ -3,7 +3,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -26,16 +28,53 @@ import (
 	workerworkflow "github.com/colony-2/c2j/pkg/worker/workflow"
 	"github.com/colony-2/c2j/pkg/workflowctl"
 	"github.com/colony-2/jobdb/pkg/jobdb"
-	jobdbcelltest "github.com/colony-2/jobdb/pkg/jobdb/celltest"
+	"github.com/colony-2/jobdb/pkg/jobdb/projectcatalog"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	jobworkflow "github.com/colony-2/jobdb/pkg/workflow"
 )
+
+const fixtureProjectName = "ask-fixture"
 
 func must(err error) {
 	if err != nil {
 		panic(err)
 	}
 }
+
+func fixtureProject(ctx context.Context, path string) string {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	fresh := err == nil
+	if fresh {
+		must(file.Close())
+	} else if !errors.Is(err, os.ErrExist) {
+		must(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	must(err)
+	defer func() { must(db.Close()) }()
+	if fresh {
+		must(sqlite.InitializeProjectStorage(ctx, db))
+		participants := projectcatalog.InstallationDigest([]byte("Ask fixture: fresh scratch database, no prior providers or writers"))
+		inventory, err := sqlite.InspectProjectInstallation(ctx, db, participants)
+		must(err)
+		must(sqlite.InstallProjectCatalog(ctx, db, inventory, nil))
+	}
+	store, err := projectcatalog.NewSQLStore(db, projectcatalog.SQLite)
+	must(err)
+	catalog := &projectcatalog.Service{Store: store}
+	if fresh {
+		created, err := catalog.CreateProject(ctx, jobdb.CreateProjectRequest{RequestID: fixtureProjectName, Name: fixtureProjectName})
+		must(err)
+		return created.Project.ID
+	}
+	page, err := catalog.ListProjects(ctx, jobdb.ListProjectsRequest{Name: fixtureProjectName})
+	must(err)
+	if len(page.Projects) != 1 {
+		panic("expected exactly one Ask fixture project")
+	}
+	return page.Projects[0].ID
+}
+
 func emit(v any) { must(json.NewEncoder(os.Stdout).Encode(v)) }
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
@@ -46,13 +85,14 @@ func main() {
 		Response                                map[string]any
 	}
 	must(json.NewDecoder(os.Stdin).Decode(&config))
+	projectID := fixtureProject(ctx, config.DB)
 	repo := celltest.Repo(config.Consumer)
-	db, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: config.DB, Projects: jobdbcelltest.UnrestrictedProjects{}})
+	db, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: config.DB})
 	must(err)
 	defer func() { must(db.Close(ctx)) }()
 	c2jops.Register()
 	rt := localruntime.New(db)
-	sdk, err := jobworkflow.NewEngineBuilder().WithRuntime(rt).WithWorkerTenantId("ask-fixture").BuildEngine()
+	sdk, err := jobworkflow.NewEngineBuilder().WithRuntime(rt).WithWorkerTenantId(projectID).BuildEngine()
 	must(err)
 	engine := jobdbschema.WorkflowEngine{Engine: sdk, Registry: db}
 	ctl := &workerworkflow.SWFWorkflowControl{Engine: engine, PreferRuntimeRecipeResolution: true}
@@ -68,7 +108,7 @@ func main() {
 	for _, w := range workers.TaskWorkers {
 		tasks = append(tasks, guard.WrapTaskWorker(w))
 	}
-	key := jobdb.JobKey{TenantId: "ask-fixture", JobId: config.Job}
+	key := jobdb.JobKey{TenantId: projectID, JobId: config.Job}
 	var last any
 	run := func() {
 		runnable, err := jobworkflow.GetJobForRun(ctx, guard, jobworkflow.GetJobForRunRequest{JobKey: key, JobWorker: workers.JobWorker, TaskWorkers: tasks, WorkerID: "ask-fixture", LeaseDuration: time.Minute})
@@ -149,7 +189,7 @@ func main() {
 				if !ok {
 					panic("expected stored reference")
 				}
-				stream, err := ctl.GetArtifactLazy(ctx, "ask-fixture", key).Open()
+				stream, err := ctl.GetArtifactLazy(ctx, projectID, key).Open()
 				must(err)
 				body, err := io.ReadAll(stream)
 				must(err)
