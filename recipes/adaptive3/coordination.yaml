@@ -5,9 +5,12 @@ inputs:
   agreements: ${{ inputs.?agreements.orValue([]) }}
   matches: >-
     ${{ inputs.?agreements.orValue([]).filter(a,a.cell==inputs.cell && a.thread==inputs.?thread.orValue('') && nonempty(a.assignment)) }}
+  new_local: >-
+    ${{ inputs.cell==context.workspace.cell && !nonempty(inputs.?thread.orValue('')) && inputs.?request.orValue('').matches('[^[:space:]]') }}
 vars:
+  local: ${{ inputs.call.cell==context.workspace.cell }}
   route: >-
-    ${{ inputs.mode!='delivery' ? 'exchange' : size(inputs.matches)==1 && inputs.call.cell!=context.workspace.cell ? 'delivery' : 'missing' }}
+    ${{ inputs.mode!='delivery' ? 'exchange' : (inputs.new_local || size(inputs.matches)==1) ? 'delivery' : 'missing' }}
 state:
   initial:
   - {to: exchange, when: "vars.route=='exchange'"}
@@ -21,19 +24,26 @@ state:
     delivery:
       include: ./deliver.yaml
       inputs:
-        agreement: ${{ inputs.matches[0] }}
+        agreement: >-
+          ${{ inputs.new_local ? {
+            'cell':inputs.call.cell,'thread':'local-'+string(size(inputs.agreements.filter(a,a.cell==inputs.call.cell))+1),
+            'assignment':inputs.call.request,'work':{'title':jq(inputs.call.request,'split("\\n")[0][:100]')},
+            'support':inputs.call.?documents.orValue({}),'documents':{}
+          } : inputs.matches[0] }}
         shared_review: ${{ inputs.call.?shared_review.orValue({}) }}
     missing:
       sequence: []
       outputs:
         result:
           status: changes
-          summary: Select an accepted agreement with the receiving cell. Open negotiation if the needed work has changed.
+          summary: >-
+            ${{ vars.local ? 'Give the new child a distinct assignment with an empty thread, or select a saved local thread to rejoin its job.' :
+              'Select an accepted agreement with the receiving cell. Open negotiation if the needed work has changed.' }}
 outputs:
   result: ${{ states[vars.route].outputs.result }}
   started: ${{ states[vars.route].outputs.?started.orValue(0) }}
   documents: ${{ states[vars.route].outputs.?documents.orValue(states[vars.route].outputs.?agreement.orValue({}).?documents.orValue({})) }}
   agreement: ${{ states[vars.route].outputs.?agreement.orValue({}) }}
   agreements: >-
-    ${{ vars.route=='delivery' ? inputs.agreements.filter(a,a.thread!=states.delivery.outputs.agreement.thread) + [states.delivery.outputs.agreement] :
+    ${{ vars.route=='delivery' ? inputs.agreements.filter(a,a.cell!=inputs.call.cell || a.thread!=states.delivery.outputs.agreement.thread) + [states.delivery.outputs.agreement] :
       states[vars.route].outputs.?agreements.orValue(inputs.agreements) }}

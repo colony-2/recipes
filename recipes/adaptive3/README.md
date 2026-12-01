@@ -43,8 +43,8 @@ delivery job, but B depends on A’s API. B needs no additional coordinator or l
 implementation job for this reason alone.
 
 Provider-initiated adoption: A needs B to adopt A’s new API as part of A’s request. A
-can submit a distinct same-cell implementation assignment directly through review
-and publication, then
+can use Deliver with a distinct local assignment and an empty thread. The child handles review
+and publication. A can then
 request B’s delivery against the published API. That implementation job handles the
 prerequisite; A retains the adoption request. If a new data format is involved,
 publish and, where required, deploy compatible reader support before activating

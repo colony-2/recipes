@@ -144,3 +144,62 @@ cases:
         k.endsWith("/check.log") && outputs.record.documents[k].value=="Original child diagnostic bytes.") &&
       outputs.record.documents.exists(k,k.startsWith("children/cancelled-fixture-attempt/errors/") &&
         k.endsWith("/git-stderr.txt") && outputs.record.documents[k].value=="Original gateway failure.")
+- id: deliver-a-distinct-local-assignment
+  type: integration_case
+  runtime: {cells: {root: {files: {README.md: Parent}}}}
+  inputs:
+    action:
+      primitive: deliver
+      presentation: question
+      coordination: {cell: root, request: Land the reader upgrade., thread: null}
+      documents: [reader.md]
+    record:
+      settings: {}
+      agreements: []
+      documents: {reader.md: {kind: value, name: reader.md, format: text, value: Keep old files readable.}}
+  mocks:
+    ops:
+    - match: {op: recipes.run}
+      behavior:
+        mode: return
+        effects: {children: [{recipe: child.yaml, cell: root, bind: reader, await: terminal}]}
+        outputs_expr: '{"job_ids":[children.reader]}'
+    - match: {op: command_execution}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.filter(c,c.op=="recipes.run").map(c,c.inputs.recipes[0]).exists_one(child,
+        child.cell_name=="root" && child.inputs.prompt=="Land the reader upgrade." &&
+        child.inputs.documents["reader.md"].value=="Keep old files readable.") &&
+      events.filter(e,e.kind=="child_submitted").size()==1 && !calls.exists(c,c.op=="recipe.await_result_soft") &&
+      outputs.result.status=="ready" && outputs.record.jobs==[outputs.result.job] &&
+      outputs.record.agreements[0].thread=="local-1" && outputs.record.agreements[0].job==outputs.result.job
+- id: rejoin-a-same-cell-delivery
+  type: integration_case
+  runtime: {}
+  inputs:
+    action: {primitive: deliver, presentation: question, documents: [], coordination: {cell: root, thread: local-1, request: Rejoin the reader work.}}
+    record:
+      settings: {}
+      documents: {}
+      agreements:
+      - {cell: root, thread: local-1, assignment: Land the reader upgrade., work: {}, support: {}, documents: {}, job: reader-job}
+  assertions:
+  - {type: cel_true, expr: "size(calls)==0 && outputs.result.job=='reader-job' && outputs.record.agreements.size()==1"}
+- id: external-delivery-needs-accepted-terms
+  type: integration_case
+  runtime: {}
+  inputs:
+    action: {primitive: deliver, presentation: question, documents: [], coordination: {cell: storage, request: Land the reader upgrade.}}
+    record: {settings: {}, documents: {}}
+  assertions:
+  - {type: cel_true, expr: "size(calls)==0 && outputs.result.status=='changes' && outputs.record.jobs==[]"}
+- id: unknown-local-thread-does-not-start-another-child
+  type: integration_case
+  runtime: {}
+  inputs:
+    action: {primitive: deliver, presentation: question, documents: [], coordination: {cell: root, thread: missing, request: Check the reader work.}}
+    record: {settings: {}, documents: {}}
+  assertions:
+  - {type: cel_true, expr: "size(calls)==0 && outputs.result.status=='changes' && outputs.record.jobs==[]"}

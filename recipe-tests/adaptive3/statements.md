@@ -135,6 +135,7 @@ Defined in the approved preparation before implementation. Scripted assessments 
 | A3-77 | Failed verification reaches the implementer with the original evidence before independent assessment. | Critical | Integration / c2j | hook-recovery.test.yaml |
 | A3-78 | Verification starts from the prepared latest upstream candidate and retains matching passing evidence after a report correction. | Critical | Integration / c2j, Git | candidate-flow.test.yaml, candidate-conflict.test.yaml |
 | A3-79 | After upstream advancement, an equivalent rebased change with fresh passing verification merges under the original approval. | Critical | Integration / c2j, Git | integration.test.yaml |
+| Same-cell delivery | A distinct local assignment starts one child. Rejoining its thread returns the same job. Cross-cell delivery still requires accepted terms. | Critical | Integration / c2j | dispatch-record.test.yaml |
 | A3-80 | A same-cell consultation returns to the requester without launching an owner session. | Critical | Integration / c2j | publication-ref.test.yaml |
 | A3-81 | Successful merge and skipped publication complete from native results without further assessment. | Critical | Integration / c2j, Git | default-build.test.yaml |
 | A3-82 | Candidate verify-hook edits run before merge, with failures and diagnostics returned to the implementer for repair. | Critical | Integration / c2j, Git, Nix | `recipes/adaptive3/verify-candidate.yaml`, `recipe-tests/adaptive3/lifecycle.test.yaml` |

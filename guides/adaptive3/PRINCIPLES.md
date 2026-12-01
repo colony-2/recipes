@@ -81,7 +81,9 @@ For “how does this work?”, read the source for the version your project uses
 
 **Only the requester opens negotiation** when the available behavior falls short and they want a change. Name the needed outcome or bug. The receiver chooses what it can offer and how to implement it. It can decline. The requester can accept the offer, walk away, take an impasse to the delegate, or consult Root about a new cell. [Cell responsibilities](../../AGENTS.md#cells-purpose-and-parameters) · [Cell creation](../../recipes/create/README.md)
 
-**Delivery** starts once both sides agree. Record the accepted terms once. Pass the reference through handoffs, including nested consultations. The implementer checks that the work fits the agreement and the requester’s decision. A paraphrase keeps the same agreement. If the work changes materially, the requester reopens negotiation. Start the child from the recorded terms and reuse its job ID on retry. Delivery returns the job reference. The delegate can continue local work or explicitly wait when it needs that result. [Child jobs and waits](../ops/RUN_RECIPE.md)
+**Delivery** can start a distinct child in the same cell directly from the delegate’s assignment. Reuse its saved thread to rejoin the child.
+
+For work in another cell, delivery starts once both sides agree. Record the accepted terms once. Pass the reference through handoffs, including nested consultations. The implementer checks that the work fits the agreement and the requester’s decision. A paraphrase keeps the same agreement. If the work changes materially, the requester reopens negotiation. Start the child from the recorded terms and reuse its job ID on retry. Delivery returns the job reference. The delegate can continue local work or explicitly wait when it needs that result. [Child jobs and waits](../ops/RUN_RECIPE.md)
 
 Ask the owner of a defect for the caller-visible fix. The owner reviews, verifies and lands its change. The caller retries the work it owns. A patch can fulfill a patch request. When the fix must land, agree who will land it. Check the verify result, merge receipt and configured publication separately before declaring delivery.
 
