@@ -129,9 +129,9 @@ A captured recipe retains its declarations. Approval, retry or restart does not
 amend its grants. Prepare a corrected fresh submission for a still-affected job,
 reusing useful saved work rather than retrying the unchanged restriction.
 
-The reuse suite also runs this relative caller through the real build lifecycle
-with scripted model and review decisions, input materialization, saved workspace
-persistence and native local publication. A Git pre-push probe executes under a
+The reuse suite loads the relative build entrypoint from a disposable Git source.
+A short work fixture runs the author on the recovered workspace and lands the
+marker with a native merge. The public build suite exercises planning and review. A Git pre-push probe executes under a
 separate native merge task to check actual read/write helper resolution with
 distinct synthetic credentials. Its negative controls cover enclosing denials,
 the original incomplete list, unrelated secrets, foreign omission and explicit

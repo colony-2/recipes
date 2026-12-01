@@ -27,7 +27,7 @@ assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC', stamp), stamp
 assert before <= actual <= after, (before, actual, after)
 
 observed = {}
-for path in args.results.rglob('result.json'):
+for path in args.results.rglob('clock-boundary-*/result.json'):
     result = json.loads(path.read_text())
     case = result.get('case_id', '')
     if not case.startswith('clock-boundary-'):

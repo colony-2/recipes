@@ -26,6 +26,7 @@ import (
 	workerworkflow "github.com/colony-2/c2j/pkg/worker/workflow"
 	"github.com/colony-2/c2j/pkg/workflowctl"
 	"github.com/colony-2/jobdb/pkg/jobdb"
+	jobdbcelltest "github.com/colony-2/jobdb/pkg/jobdb/celltest"
 	"github.com/colony-2/jobdb/pkg/jobdb/runtime/sqlite"
 	jobworkflow "github.com/colony-2/jobdb/pkg/workflow"
 )
@@ -46,7 +47,7 @@ func main() {
 	}
 	must(json.NewDecoder(os.Stdin).Decode(&config))
 	repo := celltest.Repo(config.Consumer)
-	db, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: config.DB})
+	db, err := sqlite.NewFromConfig(ctx, sqlite.Config{DBPath: config.DB, Projects: jobdbcelltest.UnrestrictedProjects{}})
 	must(err)
 	defer func() { must(db.Close(ctx)) }()
 	c2jops.Register()

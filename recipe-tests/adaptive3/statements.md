@@ -51,7 +51,7 @@ Agent decisions are scripted unless a case is explicitly marked live.
 | A3-32 | Prepare failure diagnostics reach the working agent without replacing the current review documents. | hook-recovery.test.yaml | high | integration, c2j |
 
 | A3-33 | Existing active or successful attempts are awaited without another delivery submission. | adoption.test.yaml | critical | integration, c2j |
-| A3-34 | Corrective cancellation text reaches the requester without cancelling its parent or automatically replacing the child. | child-recovery.test.yaml | critical | integration, scripted terminal result |
+| A3-34 | Corrective cancellation text reaches the requester without cancelling its parent or automatically replacing the child. | dispatch-record.test.yaml | critical | integration, scripted terminal result |
 
 - **A3-35 · critical · integration · c2j:** Resume approved implementation without repeating direction review; changed scope returns to Direction. (`resume.test.yaml`)
 - **A3-36 · critical · integration · c2j:** Preserve recorded publication state and avoid another merge when only publication remains. (`resume.test.yaml`)
@@ -220,10 +220,10 @@ All filenames below are relative to `recipe-tests/adaptive3/`.
 | Phase changes and replayed human receipts cannot renew automatic allowances indefinitely. | `backstop-return.test.yaml`, `renewal.test.yaml` | critical | integration; c2j |
 | Escalation shows origin, progress, blocker, options and research; agent failure retains a readable stored report. | `backstop-instructions.test.yaml`, `consumer/browser-backstop.yaml` | high | integration; c2j, Cortex, Chromium |
 | Removing the phone criterion refreshes Direction, Preparation, verification and Outcome acceptance while browser validation remains required. | `backstop-scope-flow.test.yaml` | critical | integration; c2j |
-| Backstop checks run before the repository suite; early failures retain focused diagnostics. | `repository-verify.test.yaml`, `../repository-verify.test.yaml` | high | integration; c2j, Nix |
+| Backstop checks run first and retain failure diagnostics. Parallel verification reuses their completed native reports and waits for all scheduled suites. | `repository-verify.test.yaml`, `../repository-verify.test.yaml` | high | integration; c2j, Nix |
 | Provider failures retain a readable report and reject unavailable model-setting edits. | `models.test.yaml` | critical | integration; c2j |
 | Human cancellation stays terminal and cannot trigger automatic replacement. | `cancellation.test.yaml` | critical | integration; c2j |
-| Prior-job Configure recovery defaults omitted or null destinations to Direction without consuming another recovery attempt. | `backstop-configure-recovery.test.yaml` | critical | integration; c2j |
+| Prior-job recovery passes its original job, request and configuration result to the delegate once. | `backstop-configure-recovery.test.yaml` | critical | integration; c2j |
 
 ## Phase retries and Backstop
 

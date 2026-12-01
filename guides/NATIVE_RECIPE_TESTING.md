@@ -51,8 +51,7 @@ are text declarations; adding one does not require editing a manifest or runner.
 The result directory includes aggregate and per-suite/per-case reports. Any
 required failure returns nonzero; the runner attempts the remaining suites.
 
-[GitHub Actions](../.github/workflows/recipes.yml) runs this repository-wide
-`test run` command on Linux for pushes to `main` and pull requests. Existing
+[GitHub Actions](../.github/workflows/recipes.yml) runs the shared repository checks on Linux for pushes to `main` and pull requests. Existing
 setup actions provide Nix, the public `colony2` Cachix cache, Node.js, pnpm,
 Python, and uv. Ops provision their declared tools through Nix. No model
 credentials or cache upload credentials are required. The
@@ -71,8 +70,13 @@ repository root, including for assignments targeting a subdirectory. The hook re
 cases locally.
 The hook runs the shared script under the declared `tini` subreaper. Native fixture
 Git processes can outlive their parents; collecting those descendants prevents
-zombie accumulation when the worker container's PID 1 does not reap them. Suite
-selection, concurrency and per-case allowances are unchanged.
+zombie accumulation when the worker container's PID 1 does not reap them. The shared script uses c2j's validation manifest for suite selection. After the authored
+smoke suite passes, it runs three suites concurrently, with two native case workers
+per suite. Set `RECIPE_TEST_SUITE_JOBS` and `RECIPE_TEST_CASE_JOBS` to adjust
+the worker counts. Each suite writes its own log and native case reports under
+`results/suites/<suite path>/`. The aggregate summary reports every failed suite.
+The hook reuses the focused Backstop results from the same verification run.
+The package evidence check reads the native suite reports directly. The review declaration unit tests exercise all shared contract vectors. A native rejection case checks that invalid settings stop before the form opens.
 A verify-hook change follows this same candidate verification path.
 The shared script also runs the [question resumption check](../recipe-tests/checks/ask_resumption.py).
 It builds a bounded native client against the immutable c2j source pin using the

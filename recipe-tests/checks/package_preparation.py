@@ -15,12 +15,16 @@ ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = 'uv:pytest==8.3.5'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out-dir', required=True)
+parser.add_argument('--reports', type=Path, help='Read the two cases from an existing native suite run')
 args = parser.parse_args()
 destination = Path(args.out_dir).resolve()
-subprocess.run(['c2j', 'test', 'run', '--file', str(ROOT / 'recipe-tests/adaptive3/package-preparation.test.yaml'), '--case-timeout', '3m', '--out-dir', str(destination)], check=True, cwd=ROOT)
+destination.mkdir(parents=True, exist_ok=True)
+reports = args.reports or destination
+if not args.reports:
+    subprocess.run(['c2j', 'test', 'run', '--file', str(ROOT / 'recipe-tests/adaptive3/package-preparation.test.yaml'), '--case-timeout', '3m', '--out-dir', str(destination)], check=True, cwd=ROOT)
 evidence = {'scope': 'Successful native tasks only; not a complete preparation stream.', 'cases': {}}
 for case in ['staging-before-fresh-probe-setup', 'rejected-adoption-parent-setup']:
-    report = json.loads((destination / 'cases' / case / 'result.json').read_text())
+    report = json.loads((reports / 'cases' / case / 'result.json').read_text())
     assert report['status'] == 'passed', case
     run = report['run']
     controls = run['runtime']['controls']

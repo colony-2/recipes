@@ -67,6 +67,10 @@ def setup(scenario):
     root = Path(tempfile.mkdtemp(prefix='continuation-source-'))
     source = root / 'recipes-source'
     shutil.copytree('.test/library', source)
+    if scenario in ('relative-build', 'deny-submit', 'explicit-profile'):
+        # This job resolves a new source after submission. Supply its scoped
+        # work fixture in that source, keeping build, agent and merge real.
+        shutil.copy('.test/permission-work.yaml', source / 'recipes/adaptive3/loop.yaml')
     shutil.copy(__file__, root / 'probe.py')
     # This source checkout is separate from the recovered application workspace.
     git('-C', source, 'init', '-q', '-b', 'main')
