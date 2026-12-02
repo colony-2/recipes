@@ -420,6 +420,18 @@ class ExactCommitReceiptTest(unittest.TestCase):
         assembly["head"] = "d" * 40
         self.assertIsNone(self.select([self.append, second], assembly=assembly))
 
+    def test_provenance_is_optional_and_cannot_authorize_reuse(self):
+        receipt = self.append["content"]["verification"]
+        for reused in (True, False):
+            receipt["reused"] = reused
+            self.assertEqual(self.select(), receipt)
+        for invalid in (None, 1, "true"):
+            receipt["reused"] = invalid
+            self.assertIsNone(self.select())
+        receipt["reused"] = True
+        receipt["job_id"] = "foreign"
+        self.assertIsNone(self.select())
+
     def test_complete_original_identity_and_policy_are_required(self):
         receipt = self.append["content"]["verification"]
         for field in list(receipt["identity"]):

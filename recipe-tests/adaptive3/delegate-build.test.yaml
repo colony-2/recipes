@@ -580,3 +580,50 @@ cases:
   assertions:
   - type: cel_true
     expr: size(calls.filter(c,c.op=='extension_execution'))==3 && size(reviews)==0 && calls.exists(c,c.node_path.endsWith('/exhausted/command_execution'))
+- id: delegate-hands-a-child-cancellation-and-its-evidence-to-the-author
+  type: integration_case
+  runtime: {}
+  inputs: {prompt: Explain how to continue after the reader job.}
+  mocks:
+    includes:
+      root/configure/[1]:
+      - {mode: return, outputs: {result: {status: passed}, settings: {}}}
+    ops:
+    - *command_result
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: wait, job: reader-job, instruction: Collect the reader result., activity: checking reader, documents: [], presentation: question}}
+        effects: {objects: *checked_session}
+    - match: {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs:
+          job_id: reader-job
+          status: cancelled
+          failure_message: Use the existing reader instead.
+          artifacts:
+            error/check.log: {kind: value, name: error/check.log, format: text, value: Original reader diagnostic.}
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: direction
+            activity: reviewing reader evidence
+            instruction: Use the existing reader instead.
+            documents: [children/reader-job/errors/source/task-0/cause-0/error/check.log]
+            presentation: question
+        effects: {objects: *checked_session}
+    - *authored_answer
+    - *choose_finish
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/adaptive3-delegate/choose/') && c.inputs.inputs.prompt.contains('"status":"cancelled"') &&
+        c.inputs.inputs.prompt.contains('Use the existing reader instead.')) &&
+      calls.exists(c,c.node_path.contains('/adaptive3-execute/work/') && c.inputs.inputs.prompt.contains('Use the existing reader instead.') &&
+        c.artifacts.exists(k,k.startsWith('work/children/reader-job/') && c.artifacts[k].contains('Original reader diagnostic.'))) &&
+      !calls.exists(c,c.op=='recipes.run')

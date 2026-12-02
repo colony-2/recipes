@@ -56,7 +56,9 @@ def artifact_map(value):
 
 def receipt_key(receipt, contribution, policy):
     """Validate optional saved evidence before deduplication, preserving its producer."""
-    if type(receipt) is not dict or set(receipt) != {"job_id", "identity", "result", "artifacts"}:
+    if type(receipt) is not dict or receipt.keys() - {"reused"} != {"job_id", "identity", "result", "artifacts"}:
+        return None
+    if "reused" in receipt and type(receipt["reused"]) is not bool:
         return None
     identity, result = receipt["identity"], receipt["result"]
     if (not isinstance(receipt["job_id"], str) or
