@@ -8,6 +8,12 @@ input_schema:
   documents:
     type: artifact_map
     default_value: {}
+  retained_negotiations:
+    type: object
+    default_value: {}
+  ordinary_packet:
+    type: object
+    default_value: {}
   title:
     type: string
     default_value: ''
@@ -34,6 +40,15 @@ inputs:
   presentation: ${{ inputs.presentation }}
   check: ${{ inputs.check }}
   documents: ${{ inputs.documents }}
+  retained_negotiations: ${{ inputs.retained_negotiations }}
+  ordinary_details: >-
+    ${{ size(inputs.retained_negotiations) == 0 && size(inputs.ordinary_packet) == 0 ? [] :
+      (size(inputs.retained_negotiations) > 0 ? jq(null, '[range(1;22)]') :
+      jq(inputs.ordinary_packet, '[range(1; (.count // 0) + 1)]')).map(number,
+      {'document_id': 'review/ordinary-' + string(number) + '.md', 'title': 'Attachment ' + string(number),
+       'description': 'Read ordinary attachment ' + string(number) + '.' +
+         (size(inputs.ordinary_packet) == 0 ? '' : ' ' + jq(inputs.ordinary_packet.padding, '"x" * .')),
+       'role': number == 1 ? 'primary' : 'supporting', 'order': number}) }}
   title: ${{ inputs.title }}
   primary: ${{ inputs.primary }}
   document_details: ${{ inputs.document_details }}
@@ -41,15 +56,34 @@ inputs:
   write: ${{ inputs.write }}
   approved: ${{ inputs.approved }}
 sequence:
+- id: retain_same_cell
+  op: recipe.run_and_get_result
+  when: size(inputs.retained_negotiations) > 0
+  inputs:
+    name: retain-negotiation
+    cell_name: ${{ context.workflow.cell }}
+    inputs:
+      documents: ${{ inputs.retained_negotiations.same_cell }}
+- id: retain_cross_cell
+  op: recipe.run_and_get_result
+  when: size(inputs.retained_negotiations) > 0
+  inputs:
+    name: retain-negotiation
+    cell_name: ${{ context.workflow.cell }}
+    inputs:
+      documents: ${{ inputs.retained_negotiations.cross_cell }}
 - id: tools
   include: ../../recipes/adaptive3/tools.yaml
   inputs:
     presentation: ${{ inputs.presentation }}
     check: ${{ inputs.check }}
-    documents: ${{ inputs.documents }}
+    documents: >-
+      ${{ size(inputs.ordinary_details) == 0 ? inputs.documents : jq([inputs.documents,
+        size(inputs.retained_negotiations) == 0 ? {} : jq([sequence.retain_same_cell.outputs.outputs.documents, sequence.retain_cross_cell.outputs.outputs.documents], 'add'),
+        jq(inputs.ordinary_details, 'map({key:.document_id,value:{kind:"value",name:.document_id,format:"text",value:("# " + .title + "\\n")}}) | from_entries')], 'add') }}
     title: ${{ inputs.title }}
     primary: ${{ inputs.primary }}
-    document_details: ${{ inputs.document_details }}
+    document_details: ${{ inputs.document_details + inputs.ordinary_details }}
     requests: ${{ inputs.requests }}
     write: ${{ inputs.write }}
     approved: ${{ inputs.approved }}
@@ -57,3 +91,7 @@ outputs:
   result: ${{ sequence.tools.outputs.result }}
   artifacts: ${{ sequence.tools.outputs.artifacts }}
   document_metadata: ${{ sequence.tools.outputs.document_metadata }}
+  expected_bytes: >-
+    ${{ size(inputs.ordinary_details) == 0 ? {} : jq([inputs.documents, inputs.retained_negotiations.?same_cell.orValue({}),
+      inputs.retained_negotiations.?cross_cell.orValue({})], 'add | map_values(.value)') }}
+  ordinary_details: ${{ inputs.ordinary_details }}

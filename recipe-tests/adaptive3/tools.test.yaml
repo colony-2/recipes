@@ -3101,3 +3101,529 @@ cases:
   mocks: *run_files
   assertions:
   - {type: cel_true, expr: 'outputs.result.status=="changes" && outputs.result.summary.contains("Missing document_details")'}
+- id: retained-negotiations-get-complete-truthful-labels
+  type: integration_case
+  runtime:
+    cells:
+      root:
+        files:
+          .c2/recipes/retain-negotiation.yaml: |
+            schema_version: 2
+            id: retain-negotiation
+            input_schema:
+              documents: {type: artifact_map, required: true}
+            inputs:
+              documents: ${{ inputs.documents }}
+            sequence:
+            - id: retain
+              op: command_execution
+              const: true
+              artifacts:
+                ./: ${{ inputs.documents }}
+              inputs:
+                env:
+                  INBOX: ${{ context.environment.op.inbox }}
+                  OUTBOX: ${{ context.environment.op.outbox }}
+                run: cp -R "$INBOX/review" "$OUTBOX/"
+            outputs:
+              documents: ${{ jq(sequence.retain.artifacts, 'with_entries(select(.key | startswith("review/negotiations/")))') }}
+  inputs:
+    check: review_files
+    title: Inspect the retained review packet
+    primary: review/ordinary-1.md
+    document_details:
+    - document_id: review/negotiations/same/report.md
+      title: Author override should not survive
+      description: Not the generated description.
+      role: diagnostic
+      order: 99
+    retained_negotiations:
+      same_cell:
+        review/negotiations/same/report.md:
+          kind: value
+          name: review/negotiations/same/report.md
+          format: text
+          value: |
+            # Why this job was requested
+
+            [Parent job inventory-parent](https://example.org/jobs/inventory-parent)
+
+            [Read the negotiation transcript](transcript.md)
+
+            <!-- Recorded exchange -->
+
+            ## Requesting cell
+
+            inventory
+
+            ## Receiving cell
+
+            inventory
+
+            ## Parent objective
+
+            Make stock history easier to inspect.
+
+            ## Original request
+
+            Adopt the repair already proposed for stock adjustments and keep the measured candidate unchanged. Check that corrections made after a closing count appear against the right warehouse and that monthly summaries still reconcile to the adjustment ledger. Return evidence from the project's normal checks without expanding the delivery scope.
+
+            Keep the original repair and its evidence as the baseline.
+
+            ## Decision
+
+            Adopt the existing repair.
+        review/negotiations/same/transcript.md:
+          kind: value
+          name: review/negotiations/same/transcript.md
+          format: text
+          value: |
+            # Negotiation transcript
+
+            <!-- Recorded exchange -->
+
+            ## inventory
+
+            Adopt the repair already proposed for stock adjustments and keep the measured candidate unchanged. Check that corrections made after a closing count appear against the right warehouse and that monthly summaries still reconcile to the adjustment ledger. Return evidence from the project's normal checks without expanding the delivery scope.
+
+            Keep the original repair and its evidence as the baseline.
+      cross_cell:
+        review/negotiations/cross/report.md:
+          kind: value
+          name: review/negotiations/cross/report.md
+          format: text
+          value: |
+            # Why this job was requested
+
+            [Parent job inventory-parent](https://example.org/jobs/inventory-parent)
+
+            [Read the negotiation transcript](transcript.md)
+
+            <!-- Recorded exchange -->
+
+            ## Requesting cell
+
+            inventory
+
+            ## Receiving cell
+
+            fulfillment
+
+            ## Parent objective
+
+            Make stock history easier to inspect.
+
+            ## Original request
+
+            Amend the preparation agreement for the stock history delivery. Explain how fulfillment can describe outbound adjustments while preserving both existing exports and their audit trail. Please bring a focused proposal for review, including what must stay unchanged, without implementing the proposal or rerunning the inventory checks under this agreement.
+
+            Include the existing audit notes in the proposal.
+
+            ## Decision
+
+            Prepare a proposal without changing either export.
+
+            ## Agreed assignment
+
+            Bring the revised preparation proposal to review.
+        review/negotiations/cross/transcript.md:
+          kind: value
+          name: review/negotiations/cross/transcript.md
+          format: text
+          value: |
+            # Negotiation transcript
+
+            <!-- Recorded exchange -->
+
+            ## inventory
+
+            Amend the preparation agreement for the stock history delivery. Explain how fulfillment can describe outbound adjustments while preserving both existing exports and their audit trail. Please bring a focused proposal for review, including what must stay unchanged, without implementing the proposal or rerunning the inventory checks under this agreement.
+
+            Include the existing audit notes in the proposal.
+
+            ## fulfillment
+
+            We can prepare the proposal without changing either export.
+
+            ## inventory
+
+            Accepted for preparation only.
+    documents:
+      review/negotiations/control/report.md:
+        kind: value
+        name: review/negotiations/control/report.md
+        format: text
+        value: |
+          # Open negotiation
+
+          [Read the negotiation transcript](transcript.md)
+
+          <!-- Recorded exchange -->
+
+          ## Requesting cell
+
+          accounts
+
+          ## Receiving cell
+
+          billing
+
+          ## Parent objective
+
+          Prepare for annual reporting.
+
+          ## Original request
+
+          Enable audit
+          exports.
+
+          Keep this additional context in the attachment.
+
+          ## Exchange result
+
+          Pending.
+      review/negotiations/control/transcript.md:
+        kind: value
+        name: review/negotiations/control/transcript.md
+        format: text
+        value: |
+          # Negotiation transcript
+
+          <!-- Recorded exchange -->
+
+          ## accounts
+
+          Enable audit
+          exports.
+
+          Keep this additional context in the attachment.
+  mocks: *run_files
+  assertions:
+  - {type: output_equals, path: result.status, value: passed}
+  - {type: output_equals, path: result.count, value: 0}
+  - type: cel_true
+    expr: >-
+      calls.filter(c,c.node_path.endsWith('/review_files')).exists(c,
+        c.inputs.env.REVIEW_JOB == c.job_id &&
+        calls.filter(p,p.node_path == 'retain-negotiation/retain').size() == 2 &&
+        calls.filter(p,p.node_path == 'retain-negotiation/retain')[0].job_id !=
+        calls.filter(p,p.node_path == 'retain-negotiation/retain')[1].job_id &&
+        ['same','cross'].all(thread,calls.exists(p,p.node_path == 'retain-negotiation/retain' && p.job_id != c.job_id &&
+          ['report.md','transcript.md'].all(file,
+            'review/negotiations/' + thread + '/' + file in p.artifacts &&
+            c.inputs.env.PRODUCERS.contains('"review/negotiations/' + thread + '/' + file + '":"' + p.job_id + '"')))))
+  - type: cel_true
+    expr: >-
+      calls.filter(c,c.node_path.endsWith('/review_files')).exists(c,
+        c.inputs.env.PRIMARY == 'review/ordinary-1.md' &&
+        c.inputs.env.DOCUMENT_IDS.matches('^\\["[^"]+"(,"[^"]+"){26}\\]$') && size(c.artifacts) == 27 &&
+        outputs.expected_bytes.all(id,
+          c.inputs.env.DOCUMENT_IDS.contains('"' + id + '"') && c.artifacts[id] == outputs.expected_bytes[id]) &&
+        outputs.ordinary_details.all(d,
+          c.inputs.env.DOCUMENT_IDS.contains('"' + d.document_id + '"') && c.artifacts[d.document_id] == '# ' + d.title + '\n')) &&
+      !outputs.artifacts.exists(id,id.startsWith('review/'))
+  - type: cel_true
+    expr: >-
+      size(outputs.ordinary_details) == 21 && size(outputs.document_metadata) == 27 &&
+      outputs.ordinary_details.all(d, outputs.document_metadata[d.document_id] ==
+        {'title': d.title, 'description': d.description, 'role': d.role, 'order': d.order})
+  - type: cel_true
+    expr: >-
+      outputs.document_metadata['review/negotiations/same/report.md'].title == 'Why this job exists · inventory' &&
+      outputs.document_metadata['review/negotiations/cross/report.md'].title == 'Why this job exists · inventory → fulfillment'
+  - type: cel_true
+    expr: >-
+      outputs.document_metadata['review/negotiations/same/transcript.md'].description == 'Records the request within inventory.' &&
+      outputs.document_metadata['review/negotiations/cross/transcript.md'].description == 'Records the request from inventory to fulfillment.'
+  - type: cel_true
+    expr: >-
+      ['same','cross'].all(thread,
+        [outputs.document_metadata['review/negotiations/' + thread + '/report.md']].all(d,
+          d.description == 'Read the original request and the response.' && d.role == 'supporting' && d.order == 2) &&
+        [outputs.document_metadata['review/negotiations/' + thread + '/transcript.md']].all(d,
+          d.title == 'Negotiation transcript' && d.role == 'supporting' && d.order == 4))
+  - type: cel_true
+    expr: >-
+      outputs.document_metadata['review/negotiations/control/report.md'] == {
+        'title':'Open negotiation · Enable audit exports.',
+        'description':'Read the request and the issue the owners still need to resolve.', 'role':'supporting', 'order':3} &&
+      outputs.document_metadata['review/negotiations/control/transcript.md'] == {
+        'title':'Negotiation transcript', 'description':'Records the request from accounts to billing: Enable audit exports.',
+        'role':'supporting', 'order':4}
+- id: negotiations-without-trustworthy-context-get-neutral-labels
+  type: integration_case
+  runtime: {}
+  inputs:
+    check: review_files
+    title: Review negotiations without label context
+    primary: review/negotiations/ambiguous/report.md
+    documents:
+      review/negotiations/orphan/transcript.md:
+        kind: value
+        name: review/negotiations/orphan/transcript.md
+        format: text
+        value: |
+          # Negotiation transcript
+
+          <!-- Recorded exchange -->
+
+          ## inventory
+
+          Do not use transcript text as label context.
+      review/negotiations/ambiguous/report.md:
+        kind: value
+        name: review/negotiations/ambiguous/report.md
+        format: text
+        value: |
+          # Negotiation record
+
+          [Read the negotiation transcript](transcript.md)
+
+          <!-- Recorded exchange -->
+
+          ## Requesting cell
+
+          `not a cell`
+
+          ## Receiving cell
+
+          [not a cell](https://example.org)
+
+          ## Parent objective
+
+          Do not infer the request from the objective.
+
+          ## Original request
+
+          First possible request.
+
+          ## Original request
+
+          Second possible request.
+
+          ## Exchange result
+
+          Do not infer the request from the result.
+      review/negotiations/ambiguous/transcript.md:
+        kind: value
+        name: review/negotiations/ambiguous/transcript.md
+        format: text
+        value: '# Negotiation transcript'
+      review/negotiations/formatted/report.md:
+        kind: value
+        name: review/negotiations/formatted/report.md
+        format: text
+        value: |
+          # Negotiation record
+
+          [Read the negotiation transcript](transcript.md)
+
+          <!-- Recorded exchange -->
+
+          ## Requesting cell
+
+          inventory
+
+          ## Receiving cell
+
+          fulfillment
+
+          ## Parent objective
+
+          Explain the export changes.
+
+          ## Original request
+
+          Review the [audit exports](https://example.org/exports).
+
+          ## Exchange result
+
+          Pending.
+      review/negotiations/formatted/transcript.md:
+        kind: value
+        name: review/negotiations/formatted/transcript.md
+        format: text
+        value: '# Negotiation transcript'
+      review/negotiations/origin/report.md:
+        kind: value
+        name: review/negotiations/origin/report.md
+        format: text
+        value: |
+          # Open negotiation
+
+          <!-- Recorded exchange -->
+
+          ## Parent objective
+
+          No original request was recorded.
+  mocks: *run_files
+  assertions:
+  - {type: output_equals, path: result.status, value: passed}
+  - type: cel_true
+    expr: >-
+      ['orphan','ambiguous'].all(thread,
+        outputs.document_metadata['review/negotiations/' + thread + '/transcript.md'].description == 'Read the recorded negotiation.') &&
+      outputs.document_metadata['review/negotiations/ambiguous/report.md'].title == 'Request' &&
+      outputs.document_metadata['review/negotiations/ambiguous/report.md'].role == 'primary' &&
+      outputs.document_metadata['review/negotiations/formatted/report.md'].title == 'Request · inventory → fulfillment' &&
+      outputs.document_metadata['review/negotiations/formatted/transcript.md'].description == 'Records the request from inventory to fulfillment.' &&
+      outputs.document_metadata['review/negotiations/origin/report.md'].title == 'Open negotiation' &&
+      outputs.document_metadata['review/negotiations/origin/report.md'].order == 2
+- id: missing-negotiation-navigation-still-fails-file-validation
+  type: integration_case
+  runtime: {}
+  inputs:
+    check: review_files
+    title: Inspect the broken navigation link
+    primary: review/negotiations/broken/report.md
+    documents:
+      review/negotiations/broken/report.md:
+        kind: value
+        name: review/negotiations/broken/report.md
+        format: text
+        value: |
+          # Negotiation record
+
+          [Read the negotiation transcript](transcript.md)
+
+          <!-- Recorded exchange -->
+  mocks: *run_files
+  assertions:
+  - {type: output_equals, path: result.status, value: changes}
+  - {type: output_equals, path: result.count, value: 1}
+  - {type: output_equals, path: document_metadata, value: {}}
+  - {type: cel_true, expr: 'size(outputs.artifacts) == 1 && "error/review-files.log" in outputs.artifacts'}
+- id: later-link-definition-makes-the-first-request-paragraph-formatted
+  type: integration_case
+  runtime: {}
+  inputs:
+    check: review_files
+    title: Review a request with a reference link
+    primary: review/negotiations/reference/report.md
+    documents:
+      review/negotiations/reference/report.md:
+        kind: value
+        name: review/negotiations/reference/report.md
+        format: text
+        value: |
+          # Negotiation record
+
+          [Read the negotiation transcript](transcript.md)
+
+          <!-- Recorded exchange -->
+
+          ## Requesting cell
+
+          inventory
+
+          ## Receiving cell
+
+          fulfillment
+
+          ## Parent objective
+
+          Explain the export changes.
+
+          ## Original request
+
+          Review the [audit exports][exports].
+
+          Keep the audit trail intact.
+
+          [exports]: https://example.org/exports
+
+          ## Exchange result
+
+          Pending.
+      review/negotiations/reference/transcript.md:
+        kind: value
+        name: review/negotiations/reference/transcript.md
+        format: text
+        value: '# Negotiation transcript'
+  mocks: *run_files
+  assertions:
+  - {type: output_equals, path: result.status, value: passed}
+  - type: cel_true
+    expr: >-
+      outputs.document_metadata['review/negotiations/reference/report.md'].title == 'Request · inventory → fulfillment' &&
+      outputs.document_metadata['review/negotiations/reference/transcript.md'].description == 'Records the request from inventory to fulfillment.'
+- id: generated-labels-fit-a-near-limit-packet-without-changing-the-review
+  type: integration_case
+  runtime: {}
+  inputs: &near_limit_packet
+    check: review_files
+    title: Review a near-limit packet
+    primary: review/ordinary-1.md
+    ordinary_packet: {count: 170, padding: 254}
+    documents:
+      review/negotiations/budget/report.md:
+        kind: value
+        name: review/negotiations/budget/report.md
+        format: text
+        value: |
+          # Negotiation record
+
+          [Read the negotiation transcript](transcript.md)
+
+          <!-- Recorded exchange -->
+
+          ## Requesting cell
+
+          inventory
+
+          ## Receiving cell
+
+          inventory
+
+          ## Parent objective
+
+          Preserve export evidence.
+
+          ## Original request
+
+          Enable audit exports for warehouse transfers & keep the release checklist available to the operations team.
+
+          ## Exchange result
+
+          Pending.
+      review/negotiations/budget/transcript.md:
+        kind: value
+        name: review/negotiations/budget/transcript.md
+        format: text
+        value: '# Negotiation transcript'
+  mocks: *run_files
+  assertions:
+  - {type: output_equals, path: result.status, value: passed}
+  - {type: output_equals, path: result.count, value: 0}
+  - {type: output_equals, path: result.presentation_bytes, value: 65511}
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.endsWith('/review_files') && c.inputs.env.PRIMARY == 'review/ordinary-1.md' &&
+        size(c.artifacts) == 172 && outputs.expected_bytes.all(id,c.artifacts[id] == outputs.expected_bytes[id]) &&
+        outputs.ordinary_details.all(d,c.artifacts[d.document_id] == '# ' + d.title + '\n')) &&
+      !outputs.artifacts.exists(id,id.startsWith('review/'))
+  - type: cel_true
+    expr: >-
+      size(outputs.ordinary_details) == 170 && size(outputs.document_metadata) == 172 &&
+      outputs.ordinary_details.all(d, outputs.document_metadata[d.document_id] ==
+        {'title': d.title, 'description': d.description, 'role': d.role, 'order': d.order})
+  - type: cel_true
+    expr: >-
+      outputs.document_metadata['review/negotiations/budget/report.md'] == {
+        'title': 'Request · Enable audit exports for warehouse transfers & keep the release checklist available to the operations team.',
+        'description': 'Read the original request and the response.', 'role': 'supporting', 'order': 3} &&
+      outputs.document_metadata['review/negotiations/budget/transcript.md'] == {
+        'title': 'Negotiation transcript', 'description': 'Records the request within inventory.', 'role': 'supporting', 'order': 4}
+- id: the-presentation-limit-still-rejects-a-packet-after-shortening-generated-copy
+  type: integration_case
+  runtime: {}
+  inputs:
+    <<: *near_limit_packet
+    ordinary_packet: {count: 170, padding: 255}
+  mocks: *run_files
+  assertions:
+  - {type: output_equals, path: result.status, value: changes}
+  - {type: output_equals, path: result.presentation_bytes, value: 65558}
+  - {type: output_equals, path: document_metadata, value: {}}
+  - type: cel_true
+    expr: outputs.result.count == 1 && outputs.result.summary.contains('Document presentation exceeds 65536 native JSON bytes')
