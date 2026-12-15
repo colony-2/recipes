@@ -18,6 +18,8 @@ The helper validates declarations before opening input and generates closed
 request/response JSON schemas. Do not add native `kind`, ordinary `fields`, legacy
 `feedback_required`, or a global upload permission.
 
+The [dispatch recovery review](../recipes/adaptive3/progress-review.yaml) has three fixed directions and no uploads or settings. It declares the frozen request and response schemas directly so the native input remains available during a worker package outage. Its [native cases](../recipe-tests/adaptive3/progress-review.test.yaml) exercise the same human receipt contract.
+
 Each direction declares `id`, `label`, `feedback_mode` (`forbidden`, `optional`,
 `required`), `allow_attachments` and `continues_review`. Adaptive3 approvals allow
 an optional text comment. It stays with the approval and its revision. Required

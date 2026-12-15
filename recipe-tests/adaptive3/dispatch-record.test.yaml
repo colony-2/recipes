@@ -203,3 +203,38 @@ cases:
     record: {settings: {}, documents: {}}
   assertions:
   - {type: cel_true, expr: "size(calls)==0 && outputs.result.status=='changes' && outputs.record.jobs==[]"}
+
+- id: renewed-window-preserves-work-and-obligations
+  type: integration_case
+  inputs: &at_limit
+    visits: 65
+    budget: 64
+    action: {primitive: implement, instruction: Recheck without cgo., documents: [], presentation: question}
+    record: {documents: {}, settings: {}, jobs: [package-child], verified: true, final_review: true, consulted: 9, delegate_failures: 2}
+  runtime:
+    responses:
+    - &renew
+      node_path: dispatch-record/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+      actor: {kind: human, id: requester}
+      response: {direction: continue, feedback: Keep the final review., attachments: [], settings: {}}
+  mocks:
+    ops:
+    - &progress_report
+      match: {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {progress: advancing, message: The child returned the candidate.}}}
+  assertions:
+  - {type: cel_true, expr: "size(reviews)==1 && outputs.visits==0 && outputs.budget==64 && outputs.record.delegate_failures==0 && outputs.record.consulted==9"}
+  - {type: cel_true, expr: "outputs.record.verified && outputs.record.final_review && outputs.record.jobs==['package-child'] && outputs.record.human_instruction.message=='Keep the final review.' && !calls.exists(c,c.node_path.contains('/author/'))"}
+- id: redirect-after-invalid-choices-preserves-remaining-window
+  type: integration_case
+  inputs:
+    <<: *at_limit
+    visits: 12
+    action: {primitive: invalid, instruction: '', documents: [], presentation: question}
+  runtime:
+    responses:
+    - <<: *renew
+      response: {direction: redirect, feedback: Retry on the working runner., attachments: [], settings: {}}
+  mocks: {ops: [*progress_report]}
+  assertions:
+  - {type: cel_true, expr: "outputs.visits==12 && outputs.record.delegate_failures==0 && outputs.result.decision=='redirect' && outputs.record.human_instruction.message=='Retry on the working runner.'"}

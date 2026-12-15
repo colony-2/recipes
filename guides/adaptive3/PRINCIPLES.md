@@ -91,6 +91,12 @@ Each cell owns the behavior it promises callers. When several cells must change 
 
 ## Iteration and recovery
 
+A heuristic can stop an automatic attempt. The job stays open while the delegate works out what to do next. Counts, repeated choices, similarity and search limits are signals to inspect recent outcomes. Compare them with the assignment and the last human instruction. Cite what advanced, what remains owed and the next action that could change the outcome.
+
+At the dispatch limit, allow an already authorized finish or withdrawal. Otherwise the delegate reviews recent actions and asks the requester to renew the allowance. Show the proposed next step when progress is evident. When work has stalled, explain the blocker and offer a different approach, new direction or withdrawal. Keep saved work, verification evidence and outstanding approvals across renewal. If the delegate is unavailable, present the diagnostic and options without requiring another successful agent turn.
+
+For every new heuristic, exercise its exhaustion through the caller that owns the assignment. Require a test showing the recovery or human decision, what authorizes resumption, and what happens when permission is withheld. Preserve genuine operation failures as evidence and propagate cancellation. A requester deciding to stop produces a sourced withdrawal.
+
 Keep repairs with the author while checks show progress. Clearing one failing check and exposing the next is progress. Rephrasing the same failure is insufficient. Pilot one materially different repair for an unchanged blocker. Discussion and durable waits consume no repair attempts. After a new instruction or passing check, reassess what work remains.
 
 Bound rounds within a consultation separately from the number of distinct consultations in a phase. Allow four rounds by default and up to ten openings per phase. When either limit is reached and work remains, the delegate decides how to proceed. Ask the human only when their answer would change the work.

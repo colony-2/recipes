@@ -68,6 +68,7 @@ long list of identical symptoms. Group downstream failures from one prerequisite
 without presenting them as independent root causes. A job failure, open goal, open
 review, expected negative test, and cancelled attempt are different outcomes.
 Do not infer a failure cause from the name `stop_attempt` or a count of stderr lines.
+For a count, timeout chosen by a recipe, repeated-action check or search bound, trace what happened after it fired. Flag any heuristic that ended the owning job. Record the evidence the delegate received and the options the requester could actually exercise.
 
 For a repeated review or a surprising finish, follow the decisions in order. Record
 the request in the person's words, the delegate's choice, what the recipe actually

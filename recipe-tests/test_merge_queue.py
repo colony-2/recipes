@@ -120,8 +120,14 @@ class MergeQueuePolicyTest(unittest.TestCase):
             for group in itertools.combinations(ids, size)
             if group != ("a", "b")
         })
-        with self.assertRaisesRegex(RuntimeError, "subset search needs more evidence"):
-            plan_probes(ids, checked)
+        exhausted = plan_probes(ids, checked)
+        self.assertEqual(exhausted["probes"], [])
+        self.assertEqual(exhausted["selected"], ())
+        self.assertIn("allowance", exhausted["reason"])
+        for row in checked:
+            if row["ids"] == ["a"]:
+                row["passed"] = True
+        self.assertEqual(plan_probes(ids, checked)["selected"], ("a",))
 
     def test_record_rejects_missing_duplicate_or_mismatched_checks(self):
         check = {

@@ -226,7 +226,9 @@ def plan_probes(ids, evidence):
             return {"probes": [], "selected": best}
 
     if len(checks) + len(probes) > 4 * len(ids) + 1:
-        raise RuntimeError("Bounded merge queue subset search needs more evidence")
+        passing = (group for group, passed in checks.items() if passed)
+        return {"probes": [], "selected": max(passing, key=priority),
+                "reason": "The subset check allowance was reached. Only a previously passing group can proceed to final verification."}
     return {"probes": probes}
 
 
@@ -348,7 +350,7 @@ def publication_context(landing, branch, owner_job, contributions):
 
 
 
-def landing_results(outbox, landed, replay, replay_logs, evidence):
+def landing_results(outbox, landed, replay, replay_logs, evidence, selection_reason=""):
     """Collect per-change receipts and write any new short diagnostic logs."""
     results = list(landed)
     landed_ids = {row["changeid"] for row in landed}
@@ -370,6 +372,8 @@ def landing_results(outbox, landed, replay, replay_logs, evidence):
         if not failures:
             raise RuntimeError(f"Missing validation evidence for {change_id}")
         summaries = dict.fromkeys(probe["summary"] for probe in failures)
+        if selection_reason:
+            summaries[selection_reason] = None
         (outbox / name).write_text("\n".join(summaries) + "\n", encoding="utf-8")
         logs = [ref for probe in failures for key, ref in probe["logs"].items() if key != "assembled.bundle"]
         results.append({

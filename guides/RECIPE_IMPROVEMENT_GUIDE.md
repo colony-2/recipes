@@ -70,3 +70,5 @@ present defect. Keep routine changes scoped to their request.
 Recipes must not impose execution timeouts through metadata, operation inputs,
 command flags or embedded code. Use supported omission; runtime defaults, authority
 bounds and cancellation remain. See the [authoring policy](RECIPE_AUTHORING_GUIDE.md#execution-timeouts).
+
+For an iteration, retry or search heuristic, trace exhaustion through the public caller. Return evidence and remaining options to the delegate. Test the boundary, the authorized next attempt and the human decision when automatic recovery runs out. See [Adaptive3 iteration and recovery](adaptive3/PRINCIPLES.md#iteration-and-recovery).

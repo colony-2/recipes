@@ -24,7 +24,7 @@ require_verification: true
 ```
 
 Optional inputs are `documents` (selected artifact references), `resume_from`
-(a previous job to inspect) and `max_iterations` (rounds per exchange, default four). The delegate has a separate budget of 64 dispatches. A new job starts fresh sessions.
+(a previous job to inspect) and `max_iterations` (rounds per exchange, default four). After 64 dispatches the delegate reviews progress and asks the requester to renew the allowance, redirect work or withdraw. A new job starts fresh sessions.
 
 ## Reading a job
 

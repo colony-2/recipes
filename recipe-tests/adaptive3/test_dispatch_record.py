@@ -69,3 +69,18 @@ class DispatchRecord(unittest.TestCase):
         for stage, expected in [('direction', 10), ('preparation', 0), ('direction', 0)]:
             record.update(apply_update('record_work', record, stage, 'planning', {}, turn, {}))
             self.assertEqual(record['consulted'], expected)
+
+    def test_progress_review_retains_six_recent_outcomes_and_the_human_reply(self):
+        record = {'final_review': True, 'jobs': ['child']}
+        for step in range(6):
+            record = apply_update('update_record', record, {}, {'primitive': 'verify'},
+                                  {'status': 'stuck', 'summary': str(step)}, 0)
+        reply = {'question': 'May I add GCC?', 'submission': {
+            'receipt': {'submission_id': 'human'}, 'response': {'direction': 'reply', 'feedback': 'Why use cgo?'}}}
+        record = apply_update('update_record', record, {}, {'primitive': 'present'}, reply, 0)
+        recent = record['recent_dispatches']
+        self.assertEqual(len(recent), 6)
+        self.assertEqual(recent[0]['summary'], '1')
+        self.assertIn('Why use cgo?', recent[-1]['summary'])
+        self.assertTrue(record['final_review'])
+        self.assertEqual(record['jobs'], ['child'])

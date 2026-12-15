@@ -44,7 +44,10 @@ Agent decisions are scripted unless a case is explicitly marked live.
 | A3-27 | Job inspection follows pagination and retrieves exact output beyond previews. | inspection.test.yaml | high | integration, c2j |
 
 | A3-28 | Explicit model settings override worker defaults independently; absent settings stay omitted. | models.test.yaml | high | integration, c2j |
-| A3-29 | Three consecutive invalid delegate responses stop the job and retain the diagnostic. | models.test.yaml | critical | integration, c2j |
+| A3-29 | After three invalid choices, the requester can recover or withdraw with the original diagnostic, even when the delegate cannot run. | models.test.yaml | critical | integration, c2j |
+| Dispatch renewal | At the dispatch limit, the delegate assesses recent outcomes; work waits for human authorization and resumes with saved evidence and outstanding approvals. | loop.yaml, dispatch.yaml, progress-review.yaml | critical | integration, c2j |
+| Recovery decisions | A human can redirect work or withdraw it. Automated or replayed decisions cannot renew a window. An eligible completion still closes at the boundary. | progress-review.yaml, loop.yaml | critical | integration, c2j |
+| Queue limits | A busy branch or bounded subset search returns evidence to each caller. Only a verified, landed change can receive a successful receipt. | merge-queue-batch.yaml, policy.py | critical | integration, c2j, Git |
 
 | A3-30 | Successful and failed child outcomes reach their requester before resolution, including after invalid reports. | child-recovery.test.yaml | critical | integration, c2j |
 | A3-31 | Wrapped failures retain same-named logs with distinct producer paths and exact bytes. | diagnostics.test.yaml | critical | integration, c2j |

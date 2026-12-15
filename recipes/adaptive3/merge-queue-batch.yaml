@@ -39,6 +39,9 @@ state:
       - when: failure.kind=='task_error' && failure.code=='MERGE_UPSTREAM_ADVANCED' &&
           (!state_exists('chase') || states.chase.outputs.attempts<3)
         to: chase
+      - when: failure.kind=='task_error' && failure.code=='MERGE_UPSTREAM_ADVANCED'
+        to: busy_branch
+        payload: {reason: "${{ failure.message }}"}
       transitions:
       - to: publication_context
         when: 'true'
@@ -52,6 +55,15 @@ state:
       transitions:
       - to: intake
         when: 'true'
+    busy_branch:
+      sequence: []
+      inputs:
+        reason: ${{ 'The branch advanced again after three retries. The change is still unmerged. Retry integration against the new base. ' + transition.payload.reason }}
+        changes: ${{ states.intake.outputs.intake.pending }}
+      outputs:
+        results: ${{ inputs.changes.map(c,{'changeid':c.changeid,'status':'fail-conflict','summary':inputs.reason,'failure_logs':[]}) }}
+      transitions:
+      - {to: publication_context, when: 'true'}
     publication_context:
       op: ./recipes/merge-queue
       const: true
@@ -110,7 +122,7 @@ state:
           ${{ states.intake.outputs.intake.results.map(r,
             r.status=='fail-validation'
             ? jq([r,{'failure_logs':[states.intake.outputs.artifacts[r.changeid+'.log']]}],'add')
-            : r) + state_output('land','results',[]) }}
+            : r) + state_output('busy_branch','results',state_output('land','results',[])) }}
       outputs:
         results: ${{ inputs.results }}
 outputs:

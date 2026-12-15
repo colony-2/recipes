@@ -4,7 +4,7 @@ inputs:
   notice: ${{ inputs.?notice.orValue({}) }}
 vars:
   budget: >-
-    ${{ inputs.seed.?budget.orValue(64) }}
+    ${{ state_output('dispatch','budget',inputs.seed.?budget.orValue(64)) }}
 state:
   initial: delegate
   states:
@@ -16,7 +16,9 @@ state:
         record: &record ${{ state_output('dispatch','record',inputs.seed.record) }}
         last: ${{ state_output('dispatch','result',inputs.seed.last) }}
         settings: ${{ state_output('dispatch','record',inputs.seed.record).settings }}
-        session: ${{ transition.payload.?session.orValue(state_output('delegate','session',inputs.seed.session)) }}
+        session: >-
+          ${{ state_output('dispatch','record',inputs.seed.record).?delegate_failures.orValue(0)==2 ? {} :
+          transition.payload.?session.orValue(state_output('delegate','session',inputs.seed.session)) }}
         visits: ${{ transition.payload.?visits.orValue(inputs.seed.visits) }}
         budget: ${{ vars.budget }}
         notice: >-
@@ -33,6 +35,7 @@ state:
       inputs:
         action: ${{ states.delegate.outputs.action }}
         issue: ${{ states.delegate.outputs.issue }}
+        last: ${{ state_output('dispatch','result',inputs.seed.last) }}
         resume_from: ${{ inputs.seed.resume_from }}
         recovery_patch: ${{ states.delegate.outputs.?patch.orValue(null) }}
         request: ${{ inputs.seed.request }}
@@ -46,6 +49,10 @@ state:
         max_iterations: ${{ inputs.seed.max_iterations }}
         agent_settings: ${{ inputs.seed.agent_settings }}
       transitions:
+      - to: complete
+        when: outputs.?withdrew.orValue(false)
+        payload:
+          action: ${{ {'primitive':'withdraw','instruction':outputs.record.human_instruction.message} }}
       - to: delegate
         when: 'true'
         payload: {visits: "${{ outputs.visits }}"}
@@ -67,7 +74,7 @@ state:
       status: null
       inputs:
         record: *record
-        action: ${{ states.delegate.outputs.action }}
+        action: ${{ transition.payload.?action.orValue(states.delegate.outputs.action) }}
       sequence:
       - id: handoff
         when: inputs.action.primitive=='finish' && inputs.action.?return_patch.orValue(false)

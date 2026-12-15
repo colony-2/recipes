@@ -123,7 +123,11 @@ cases:
   - {type: cel_true, expr: "calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('Delegate dispatches remaining: 4'))"}
 - id: resumed-delegate-sees-repair-evidence-at-its-dispatch-limit
   type: integration_case
-  runtime: {}
+  runtime:
+    responses:
+    - node_path: saved-continuation/resume/adaptive3-continuation/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+      actor: {kind: human, id: requester}
+      response: {direction: withdraw, feedback: Stop this assignment., settings: {}, attachments: []}
   inputs:
     handoff:
       <<: *handoff
@@ -144,13 +148,41 @@ cases:
     - *saved
     - match: *codex
       behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: negotiate, coordination: {cell: runtime, request: Please land the tested launch fix.}, instruction: Ask the owner to finish the repair., activity: requesting repair, documents: [], presentation: question}}}
-    - match: {op: command_execution}
-      behavior: {mode: passthrough}
-  expect_error: Delegate dispatch stopped at its attempt limit.
+    - match: *codex
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {progress: stalled, message: Publication still needs a repair from the owner.}}}
+
   assertions:
+  - {type: output_equals, path: result.withdrawal.status, value: withdrawn}
   - {type: cel_true, expr: "!calls.exists(c,c.node_path.contains('/author/'))"}
   - type: cel_true
     expr: >-
       calls.exists(c,c.node_path.endsWith('/resume_read_only') &&
         ['"verified":true','"merged_hash":"b5f7344"','"publish_hook":"failed"',
          '"receiver_job":"queue-receiver"','"job_id":"owner-repair"','"returned_patch":true'].all(fact,c.inputs.inputs.prompt.contains(fact)))
+- id: eligible-finish-at-cap-needs-no-renewal
+  type: integration_case
+  runtime: {}
+  inputs: {handoff: {<<: *handoff, check_only: false, state: {<<: *seed, visits: 64}}}
+  mocks: {ops: [*saved, *finish]}
+  assertions:
+  - {type: output_equals, path: status, value: completed}
+  - {type: cel_true, expr: "size(reviews)==0 && outputs.result.withdrawal==null"}
+- id: renewal-resumes-the-saved-delegate-with-a-fresh-window
+  type: integration_case
+  inputs: {handoff: {<<: *handoff, check_only: false, state: {<<: *seed, visits: 2, budget: 2}}}
+  runtime:
+    responses:
+    - node_path: saved-continuation/resume/adaptive3-continuation/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+      actor: {kind: human, id: requester}
+      response: {direction: redirect, feedback: Return the answer already verified., settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *saved
+    - match: *codex
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: direction, instruction: Investigate., activity: checking answer, documents: [], presentation: question}}}
+    - match: *codex
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {progress: advancing, message: The lookup was verified. We can return it now.}}}
+    - *finish
+  assertions:
+  - {type: cel_true, expr: "size(reviews)==1 && outputs.status=='completed' && outputs.result.withdrawal==null && outputs.result.reviews[0].receipt.actor.kind=='human'"}
+  - {type: cel_true, expr: "calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.prompt.contains('Delegate dispatches remaining: 2') && c.inputs.inputs.prompt.contains('Return the answer already verified.'))"}

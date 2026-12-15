@@ -1,0 +1,61 @@
+recipe: ../../recipes/adaptive3/progress-review.yaml
+cases:
+- id: redirect-after-evidence-of-progress
+  type: integration_case
+  inputs: &inputs
+    request: Restore the package.
+    record: {documents: {}, reviews: [], recent_dispatches: [{action: verify, summary: ARM64 passed.}]}
+    last: {summary: ARM64 passed.}
+    next_action: {primitive: implement}
+    reason: All 64 delegate actions have been used.
+    budget: 64
+    renewal: true
+    agent_settings: {}
+  mocks:
+    includes:
+      root/assess:
+      - mode: return
+        outputs: {valid_response: true, response: {progress: advancing, message: ARM64 passed. The standalone check still needs a compiler decision.}}
+  runtime:
+    responses:
+    - &reply
+      node_path: adaptive3-progress-review/ask/ask
+      actor: {id: requester, kind: human}
+      response: {direction: redirect, feedback: Recheck without cgo., settings: {}, attachments: []}
+  assertions:
+  - {type: output_equals, path: decision, value: redirect}
+  - {type: output_equals, path: submission.response.feedback, value: Recheck without cgo.}
+  - {type: cel_true, expr: "size(reviews)==1 && outputs.form.question.contains('ARM64 passed.') && outputs.form.question.contains('64 more')"}
+- id: agent-cannot-renew-or-withdraw-for-the-human
+  type: integration_case
+  inputs: *inputs
+  mocks:
+    includes:
+      root/assess:
+      - mode: return
+        outputs: {valid_response: false, response: {summary: Worker setup failed.}}
+  runtime:
+    responses:
+    - <<: *reply
+      actor: {id: agent, kind: agent}
+      response: {direction: continue, feedback: '', settings: {}, attachments: []}
+    - <<: *reply
+      response: {direction: withdraw, feedback: Keep the evidence., settings: {}, attachments: []}
+  assertions:
+  - {type: output_equals, path: decision, value: withdraw}
+  - {type: cel_true, expr: "size(reviews)==2 && outputs.submission.receipt.actor.kind=='human' && outputs.form.question.contains('Worker setup failed.') && outputs.form.question.contains('ARM64 passed.')"}
+- id: stalled-work-offers-a-change-of-direction
+  type: integration_case
+  inputs: *inputs
+  mocks:
+    includes:
+      root/assess:
+      - mode: return
+        outputs: {valid_response: true, response: {progress: stalled, message: The same check failed twice. We can inspect the packaged binary before running it again.}}
+  runtime:
+    responses:
+    - <<: *reply
+      response: {direction: redirect, feedback: Inspect the binary first., settings: {}, attachments: []}
+  assertions:
+  - {type: cel_true, expr: "outputs.form.question.contains('Progress has stalled') && outputs.form.question.contains('inspect the packaged binary') && outputs.form.directions.map(d,d.id)==['continue','redirect','withdraw']"}
+  - {type: output_equals, path: submission.response.feedback, value: Inspect the binary first.}
