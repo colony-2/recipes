@@ -121,10 +121,10 @@ selective file delivery, and final outputs using task credentials.
 
 ## Choose a restart point
 
-The command contract below was reviewed at c2j source commit
-`11574b555465d1558754b436f68ef5c7ac0912ff`; it is not a claim that newer commands
-are deployed on your route. The pinned-version validation above covers task
-inspection and snapshot recovery.
+The restart example below was checked with c2j source commit
+`abefd77da9728d4178beb864600a119bab6c9107`. This does not establish that the CLI
+and helper are deployed on your route. The pinned-version validation above covers
+task inspection and snapshot recovery.
 
 Use native restart when rerunning an eligible scope with its recorded execution
 prefix addresses the problem. Use selective snapshot salvage (above) to recover
@@ -192,17 +192,15 @@ reads need no new approval ritual.
 Only with authority and compatible command/helper support:
 
 ```sh
-c2j restart "$JOB" --scope "$SCOPE" --request-id "$REQUEST" --goal continue
+c2j restart "$JOB" --scope "$SCOPE" --request-id "$REQUEST"
 ```
 
-Save the complete returned continuation identity and follow its status/result;
-submission alone is not recovery. It is an independent job: discover its own
-restart points before selecting a further restart. `continue` is the default
-and shares the source goal; `--goal new` creates a new goal. Neither cancels nor
-rewinds the source. Identical retries, including after a lost response, reuse
-one request ID for the same source, selection, goal and payload. A changed source,
-selection, goal or payload requires a fresh request ID; retries do not edit an
-existing continuation.
+Restart creates an independent job without cancelling or rewinding the source.
+Save the complete returned destination identity and follow its status/result;
+submission alone is not recovery. Discover the destination's own restart points
+before restarting it. For an identical retry, including after a lost response,
+reuse the same request ID. A changed source, scope (or chapter selection), or
+payload requires a fresh request ID; retries do not edit an existing destination.
 
 Explicit `--chapter ORDINAL` selection is version dependent: check actual help
 first. Where supported, select exactly one scope or chapter; chapter zero is
