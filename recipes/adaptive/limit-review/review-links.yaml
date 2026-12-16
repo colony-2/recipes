@@ -1,6 +1,8 @@
 id: adaptive2-review-links
 inputs:
   documents: ${{ inputs.documents }}
+  retained: ${{ inputs.?retained.orValue({}) }}
+  preparation: ${{ inputs.?preparation.orValue(false) }}
   message: ${{ inputs.?message.orValue('') }}
 sequence:
 - id: check_links
@@ -12,11 +14,14 @@ sequence:
     - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#cmark
   artifacts:
     documents/: ${{ inputs.documents }}
+    retained/: ${{ inputs.retained }}
   inputs:
     env:
       REVIEW_INBOX: ${{ context.environment.op.inbox }}
       REVIEW_MESSAGE: ${{ inputs.message }}
       REVIEW_NAMES: ${{ json_stringify(jq(inputs.documents,'keys')) }}
+      RETAINED_NAMES: ${{ json_stringify(jq(inputs.retained,'keys')) }}
+      PREPARATION: ${{ string(inputs.preparation) }}
     run: |
       python3 - <<'PY'
       import json, os, pathlib, posixpath, subprocess
@@ -41,31 +46,38 @@ sequence:
                   self.ignored = self.ignored[:self.ignored.index(tag)]
 
       root = (pathlib.Path(os.environ['REVIEW_INBOX']) / 'documents').resolve()
+      retained_root = root.parent / 'retained'
       names = set(json.loads(os.environ['REVIEW_NAMES']))
-      issues, graph, total, count = [], {}, 0, 0
+      preparation = os.environ['PREPARATION'] == 'true'
+      retained = set(json.loads(os.environ['RETAINED_NAMES'])) - names if preparation else set()
+      issues, total, count = [], 0, 0
       def issue(message):
           if len(issues) < 100:
               issues.append(message)
           elif len(issues) == 100:
               issues.append('Review validation incomplete: more than 100 issues. Repair these links and validate again.')
       message = os.environ.get("REVIEW_MESSAGE", "")
-      for name in sorted(names) + ([""] if message else []):
+      def read_links(name):
+          global total, count
           label = name or "Review message"
-          path = (root / name).resolve()
+          base = retained_root if name in retained else root
+          path = (base / name).resolve()
           try:
               if name:
-                  if not path.is_relative_to(root) or not path.is_file():
+                  if not path.is_relative_to(base) or not path.is_file():
                       raise ValueError('not a readable attachment file')
                   with path.open('rb') as f:
                       f.read(1)
                   if path.suffix.lower() not in ('.md', '.markdown', '.html', '.htm'):
-                      continue
+                      return []
                   size = path.stat().st_size
                   total += size
                   if size > 5*1024*1024 or total > 32*1024*1024:
                       issue(label + ': review validation incomplete; document parsing allowance exceeded.')
-                      continue
+                      return []
                   text = path.read_text(encoding='utf-8')
+                  if preparation and name.startswith('review/negotiations/') and path.name in ('report.md', 'transcript.md'):
+                      text = text.partition('\n<!-- Recorded exchange -->\n')[0]
               else:
                   text = message
               if not name or path.suffix.lower() in ('.md', '.markdown'):
@@ -95,23 +107,29 @@ sequence:
                           targets.append((link,target))
                   except (ValueError, UnicodeError) as e:
                       issue(label + ' → ' + link + ': invalid attachment link: ' + str(e))
-              graph[name] = targets
+              return targets
           except (OSError, ValueError, UnicodeError, subprocess.SubprocessError) as e:
               issue(label + ': cannot validate/read selected attachment: ' + str(e))
+              return []
       visited = set()
+      graph = {name: read_links(name) for name in sorted(names) + ([""] if message else [])}
       def visit(name, chain):
           if name in visited:
               return
           visited.add(name)
-          for original,target in graph.get(name, []):
-              if target not in names:
+          for original,target in (read_links(name) if name in retained else graph.get(name, [])):
+              retained_edge = target in retained and (
+                  (name == 'review/one-pager.md' and target.endswith('/report.md')) or
+                  (name in retained and name.endswith('/report.md') and
+                   target == name.removesuffix('report.md') + 'transcript.md'))
+              if target not in names and not retained_edge:
                   issue(' → '.join(chain + [target]) + ': missing from review attachments (link ' + repr(original) + '). Select the exact retained artifact or repair this link; required evidence must remain.')
               elif target not in visited:
                   if len(chain) >= 128:
                       issue(' → '.join(chain) + ': review validation incomplete; link depth exceeded.')
                   else:
                       visit(target, chain + [target])
-      for name in sorted(graph, key=lambda n: (n != 'merge-review.md', n)):
+      for name in sorted(graph, key=lambda name: (name != 'merge-review.md', name)):
           visit(name, [name or "Review message"])
       print(json.dumps({'issues': issues}))
       PY

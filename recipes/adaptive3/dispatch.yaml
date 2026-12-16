@@ -36,7 +36,9 @@ vars:
     {result:{status:"accepted",receipt:$s.receipt,human:$s,review_id:$form.review_id,revision:$form.revision,
       reviewed_documents:$form.documents},patch:$r.outcome_patch,
       contribution:($r.verification.contribution // {})} as $approval |
-    ($form + {packet_request_id:(if ($form.documents | length)>0 then $s.receipt.request_id else $prior.packet_request_id end),
+    ($form + {packet_metadata:(if ($form.documents | length)>0 then $form.document_metadata else ($prior.packet_metadata // $prior.document_metadata // {}) end),
+      packet_overview:(if ($form.documents | length)>0 then $form.overview_document_id else ($prior.packet_overview // $prior.overview_document_id) end),
+      packet_request_id:(if ($form.documents | length)>0 then $s.receipt.request_id else $prior.packet_request_id end),
       packet_documents:(if ($form.documents | length)>0 then $form.documents else ($prior.packet_documents // $prior.documents // {}) end)}) as $thread |
     {threads:(($r.threads // {} | with_entries(select(.value.review_id!=$form.review_id))) + {($form.review_id):$thread}),reply:$shown.reply,
      reviews:(($r.reviews // []) + [{question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
@@ -47,14 +49,14 @@ vars:
     + (if $kind=="interview" then {planner_reply_due:true,interview:[],rounds:(($r.rounds // []) + [{
        sources:$r.interview_sources,questions:$r.interview,shown:$form.settings,submission:$s}])} else {} end)
     + (if $kind=="plan" and $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully")
-       then {plan:($approval.result + {documents:$r.packet}),final_review:($s.response.direction=="accept"),accepted:{}}
+       then {plan:($approval.result + ($form | {documents,overview_document_id,document_metadata})),final_review:($s.response.direction=="accept"),accepted:{}}
        elif $kind=="plan" then {plan:{},accepted:{}}
        elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {accepted:$approval}
        elif $kind=="packages" and $s.response.direction=="accept" then {approved_package:$r.package_proposal}
        elif $kind=="packages" then {approved_package:{}}
        elif $kind=="result" then {accepted:{}} else {} end)
   record_validation: |-
-    . as [$stage,$old,$v,$proof] |
+    . as [$stage,$old,$v,$proof,$packet] |
     (($old.accepted.contribution // {}) == ($v.verification.contribution // {})
      and ($old.verification.identity.candidate // "") != "" and $old.verification.identity == $v.verification.identity) as $same_verified_contribution |
     {assessment:$v.result,assessed_stage:(if $v.result.status=="approved_rebase" then $old.assessed_stage else $stage end),documents:($old.documents + $v.artifacts),
@@ -65,6 +67,8 @@ vars:
        elif $stage=="outcome" then {candidate:$v.candidate,outcome_patch:$v.patch,
          accepted:(if $v.result.status=="covered" and $old.verified and $old.plan.human.response.direction=="accept_fully"
           then {result:($old.plan + ($proof|fromjson|{source_job,source_task}) + {status:"accepted",authorization:"preparation"}),patch:$v.patch,contribution:$old.verification.contribution} elif $v.candidate.equivalent and $v.result.status=="passed" then ($old.accepted // {}) else {} end)}
+       elif $stage=="preparation" then {packet:$packet,preparation_presentation:
+         (if $v.result.status=="passed" then {documents:$packet,primary:$old.work.primary,document_metadata:$v.document_metadata} else {} end)}
        else {} end)
   record_work: |-
     . as [$old,$stage,$role,$sessions,$turn,$candidate] |
@@ -72,7 +76,7 @@ vars:
      sessions:($sessions + {($role):$turn.session}),roles:(($old.roles // {}) + {($role):$stage}), jobs:(($old.jobs // []) + $turn.jobs | unique),
      documents:($old.documents + $turn.documents + ($turn.artifacts | with_entries(select(.key|startswith("error/"))))),
      assessment:{},consulted:(if $stage==$old.source then ($old.consulted // 0) else 0 end)}
-    + (if ($stage=="preparation" or $stage=="direction") then {planner_reply_due:false,interview:[]} else {} end)
+    + (if ($stage=="preparation" or $stage=="direction") then {planner_reply_due:false,interview:[],preparation_presentation:{}} else {} end)
     + (if $stage=="implementation" then {implementation:$turn.response,implementation_documents:$turn.documents,verified:false,candidate:{},measured:{}}
        elif $stage=="outcome" then {measured:$candidate,candidate:$candidate.result,accepted:(if $candidate.result.equivalent then ($old.accepted // {}) else {} end)}
        else {} end)
@@ -101,6 +105,11 @@ vars:
   reply: ${{ inputs.record.?reply.orValue({}) }}
   plan: ${{ inputs.record.?plan.orValue({}) }}
   presentation: ${{ inputs.action.presentation }}
+  preparation_presentation: ${{ inputs.record.?preparation_presentation.orValue({}) }}
+  plan_binding_check: |-
+    .packet as $packet | .preparation_presentation |
+    .documents != null and .documents == $packet and (.primary as $primary | $packet[$primary] != null) and
+    ((.document_metadata | keys) == ($packet | keys))
   consult: >-
     ${{ has(inputs.action.coordination) ? jq([inputs.action.coordination,inputs.action.primitive], '.[0] + {mode:({consult:"advice",negotiate:"negotiate",deliver:"delivery"}[.[1]])}') : inputs.record.?work.orValue({}).?consultation.orValue({}) }}
 state:
@@ -249,6 +258,17 @@ state:
         require_verification: ${{ inputs.require_verification }}
         agent_settings: ${{ inputs.agent_settings }}
       sequence:
+      - id: evidence
+        when: inputs.stage=='preparation'
+        include: ./preparation-evidence.yaml
+        inputs:
+          agreements: ${{ inputs.previous.?agreements.orValue([]) }}
+      - id: packet
+        when: inputs.stage=='preparation'
+        include: ./stored-documents.yaml
+        inputs:
+          documents: >-
+            ${{ jq(inputs.documents, 'with_entries(select(.key | test("^review/negotiations/[0-9a-f]{32}/(report|transcript)[.]md$") | not))') }}
       - id: validate
         include: ./validate.yaml
         inputs:
@@ -258,7 +278,10 @@ state:
           request: ${{ inputs.request }}
           target_directory: ${{ inputs.target_directory }}
           work: ${{ inputs.work }}
-          documents: ${{ inputs.documents }}
+          documents: >-
+            ${{ inputs.stage=='preparation' ? sequence.packet.outputs.documents : inputs.documents }}
+          retained: >-
+            ${{ inputs.stage=='preparation' ? sequence.evidence.outputs.documents : {} }}
           measured: ${{ inputs.previous.?measured.orValue({}) }}
           verification: ${{ inputs.previous.?verification.orValue({}) }}
           approval: >-
@@ -291,7 +314,8 @@ state:
           ${{ inputs.stage=='implementation' && has(sequence.validate.outputs.verification.reused)
             ? jq([sequence.validate.outputs.result,sequence.validate.outputs.verification.reused], '.[0] + {verification_reused:.[1]}') : sequence.validate.outputs.result }}
         patch: >-
-          ${{ jq([inputs.stage,inputs.previous,sequence.validate.outputs,sequence.?confirm_coverage.orValue({}).?outputs.orValue({}).?stdout.orValue('{}')], vars.record_validation) }}
+          ${{ jq([inputs.stage,inputs.previous,sequence.validate.outputs,sequence.?confirm_coverage.orValue({}).?outputs.orValue({}).?stdout.orValue('{}'),
+            inputs.stage=='preparation' ? sequence.packet.outputs.documents : inputs.documents], vars.record_validation) }}
     coordination:
       inputs:
         call: ${{ vars.consult }}
@@ -387,34 +411,46 @@ state:
           ${{ jq([inputs.record.?threads.orValue({}),inputs.action.?review_id.orValue('')],
             '.[1] as $id | [.[0][] | select(.review_id==$id)] | first // {}') }}
         record: ${{ inputs.record }}
+        assessed: ${{ vars.preparation_presentation }}
         message: >-
           ${{ inputs.action.instruction + (vars.presentation=='packages' && nonempty(inputs.record.package_proposal.?terms.orValue('')) ? '\n\n' + inputs.record.package_proposal.terms : '') }}
         documents: >-
           ${{ vars.presentation=='packages' ? inputs.record.package_proposal.documents : vars.presentation=='plan' ?
-          jq([vars.selected,inputs.record.?packet.orValue({})], '.[0] + (.[1] | with_entries(select(.key=="review/one-pager.md" or .key=="review/design.md" or .key=="review/acceptance.md")))') : vars.selected }}
+          vars.preparation_presentation.?documents.orValue({}) : vars.selected }}
         primary: >-
-          ${{ vars.presentation=='packages' ? 'review/README.md' : vars.presentation=='plan' && 'review/one-pager.md' in inputs.record.?packet.orValue({}) ? 'review/one-pager.md' : size(inputs.action.documents)>0 ? inputs.action.documents[0] : '' }}
+          ${{ vars.presentation=='packages' ? 'review/README.md' : vars.presentation=='plan' ? vars.preparation_presentation.?primary.orValue('') : size(inputs.action.documents)>0 ? inputs.action.documents[0] : '' }}
       sequence:
+      - id: evidence
+        when: inputs.kind=='plan' && jq(inputs.record,vars.plan_binding_check)
+        include: ./preparation-evidence.yaml
+        inputs:
+          agreements: ${{ inputs.record.?agreements.orValue([]) }}
       - id: links
-        when: size(inputs.documents)>0 || inputs.message.contains(']') || inputs.message.contains('<')
+        when: (inputs.kind!='plan' || jq(inputs.record,vars.plan_binding_check)) && (size(inputs.documents)>0 || inputs.message.contains(']') || inputs.message.contains('<'))
         include: ../adaptive/limit-review/review-links.yaml
         inputs:
           documents: ${{ inputs.documents }}
           message: ${{ inputs.message }}
+          retained: >-
+            ${{ inputs.kind=='plan' ? sequence.evidence.outputs.documents : {} }}
+          preparation: ${{ inputs.kind=='plan' }}
       - id: show
-        when: size(sequence.?links.orValue({}).?outputs.orValue({}).?issues.orValue([]))==0
+        when: (inputs.kind!='plan' || jq(inputs.record,vars.plan_binding_check)) && size(sequence.?links.orValue({}).?outputs.orValue({}).?issues.orValue([]))==0
         include: ./delegate-present.yaml
         inputs:
           kind: ${{ inputs.kind }}
           message: ${{ inputs.message }}
           documents: ${{ inputs.documents }}
           primary: ${{ inputs.primary }}
+          document_metadata: >-
+            ${{ inputs.kind=='plan' ? inputs.assessed.document_metadata : {} }}
           interview: ${{ inputs.record.?interview.orValue([]) }}
           previous: ${{ inputs.previous }}
       outputs:
         result: >-
           ${{ has(sequence.show) ? {'question':sequence.show.outputs.request.question,'submission':sequence.show.outputs.reply.submission}
-          : {'status':'needs_correction','summary':'Repair the review before presenting it.','issues':sequence.links.outputs.issues} }}
+          : {'status':'needs_correction','summary':'Repair the review before presenting it.','issues':
+            inputs.kind=='plan' && !jq(inputs.record,vars.plan_binding_check) ? ['Assess the current Preparation packet before presenting a Plan.'] : sequence.links.outputs.issues} }}
         patch: >-
           ${{ has(sequence.show) ? jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs], vars.record_reply) : {} }}
     recover_publication:
