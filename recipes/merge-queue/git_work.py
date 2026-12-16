@@ -74,7 +74,7 @@ def prepare_candidate(repo, base, previous):
     return result
 
 
-def identify_submission(repo, base, expected_head, expected_base, ref, target_directory, submitted_at):
+def identify_submission(repo, base, expected_head, expected_base, ref, target_directory, submitted_at, check_changeid=""):
     if repo.head() != expected_head or base != expected_base:
         return {"verified": False}
 
@@ -88,7 +88,25 @@ def identify_submission(repo, base, expected_head, expected_base, ref, target_di
     if not submitted_at:
         seconds, nanos = divmod(time.time_ns(), 1000000000)
         submitted_at = f"{time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(seconds))}.{nanos:09d}Z"
-    return {"verified": True, "branch": branch, "directory": directory, "age": submitted_at}
+    result = {"verified": True, "branch": branch, "directory": directory, "age": submitted_at}
+    if check_changeid:
+        result["landing"] = check_submission_landing(repo, branch, expected_head, check_changeid)
+    return result
+
+
+def check_submission_landing(repo, branch, head, change_id):
+    if not is_hash(head) or not is_change_id(change_id):
+        return "unknown"
+    try:
+        repo.run("fetch", "--no-tags", "origin", branch)
+        tip = repo.read("rev-parse", "FETCH_HEAD^{commit}").decode().strip()
+        landed = landed_hashes(repo, {change_id}, tip, branch)
+        ancestor = repo.run("merge-base", "--is-ancestor", head, tip, check=False).returncode
+    except GitError:
+        return "unknown"
+    if landed or ancestor == 0:
+        return "landed"
+    return "clear" if ancestor == 1 else "unknown"
 
 
 def landed_hashes(repo, ids, base, branch):

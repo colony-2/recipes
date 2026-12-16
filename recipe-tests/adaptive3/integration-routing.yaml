@@ -1,0 +1,69 @@
+schema_version: 2
+id: integration-routing-test
+input_schema:
+  choice: {type: string, default_value: submit}
+  accepted: {type: boolean, default_value: true}
+  landed: {type: boolean, default_value: false}
+inputs:
+  choice: ${{ inputs.choice }}
+  accepted: ${{ inputs.accepted }}
+  landed: ${{ inputs.landed }}
+  prior:
+    status: stuck
+    receiver: {job_id: receiver-A, tenant_id: fixture}
+    repair_job: repair-A
+    branch: refs/heads/main
+    changeid: '000000000000000000000000001'
+    initial_submitted_at: '2026-01-01T00:00:00.000000000Z'
+sequence:
+- id: edit
+  op: command_execution
+  inputs:
+    run: printf 'change B\n' > contribution.txt
+- id: prepare
+  include: ../../recipes/adaptive3/merge-queue-prepare.yaml
+  inputs:
+    commit: {title: Prepare change B, body: Record the current contribution.}
+- id: land_fixture
+  when: inputs.landed
+  op: command_execution
+  const: true
+  inputs:
+    run: git push origin HEAD:refs/heads/main
+- id: check
+  include: ../../recipes/adaptive3/dispatch-check.yaml
+  inputs:
+    action: &action >-
+      ${{ jq(inputs.choice, '''{primitive:"integrate",documents:[],presentation:"result"} +
+        (if .=="" then {} else {integration_action:.} end)''') }}
+    valid: true
+    record: &record >-
+      ${{ jq([inputs.prior,sequence.prepare.outputs.candidate,inputs.accepted],
+        '''.[1] as $candidate | {source:"outcome",assessed_stage:"outcome",assessment:{status:"passed"},candidate:{changed:true},
+          verified:true,documents:{},integration:.[0],merge_state:{prior:"A receipt"},
+          verification:{contribution:$candidate,result:{status:"passed"},identity:{candidate:$candidate.head_hash,base:$candidate.base_hash}},
+          accepted:{result:{status:"accepted"},contribution:(if .[2] then $candidate else ($candidate | .changeid="mismatch") end)}}''') }}
+    settings: {}
+- id: dispatch
+  include: ../../recipes/adaptive3/dispatch.yaml
+  inputs:
+    action: *action
+    record: *record
+    issue: ${{ sequence.check.outputs.issue }}
+    resume_from: ''
+    recovery_patch: null
+    request: Route the current integration choice without changing it.
+    visits: 1
+    budget: 12
+    max_iterations: 12
+    target_directory: .
+    require_verification: true
+    merge_queue: true
+    settings: {}
+    agent_settings: {}
+outputs:
+  issue: ${{ sequence.check.outputs.issue }}
+  candidate: ${{ sequence.prepare.outputs.candidate }}
+  prior: ${{ inputs.prior }}
+  result: ${{ sequence.dispatch.outputs.result }}
+  record: ${{ sequence.dispatch.outputs.record }}

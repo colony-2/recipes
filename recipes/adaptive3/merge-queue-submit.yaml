@@ -6,6 +6,7 @@ inputs:
   queue_history: ${{ inputs.?queue_history.orValue({}) }}
   recovery: ${{ inputs.?recovery.orValue({}) }}
   recovering: ${{ inputs.?recovering.orValue(false) }}
+  integration_action: ${{ inputs.?integration_action.orValue('') }}
   initial_submitted_at: ${{ inputs.?initial_submitted_at.orValue(inputs.?queue_history.orValue({}).?initial_submitted_at.orValue('')) }}
   require_verification: ${{ inputs.require_verification }}
   target_directory: ${{ inputs.target_directory }}
@@ -15,7 +16,10 @@ inputs:
 state:
   initial:
   - to: recover
-    when: inputs.recovering || size(inputs.recovery)>0 || (inputs.queue_history.?status.orValue('')=='stuck' && inputs.queue_history.?receiver.orValue(null)!=null)
+    when: >-
+      inputs.integration_action=='recover' || (inputs.integration_action=='' &&
+        (inputs.recovering || size(inputs.recovery)>0 ||
+          (inputs.queue_history.?status.orValue('')=='stuck' && inputs.queue_history.?receiver.orValue(null)!=null)))
   - to: unchanged_rejection
     when: nonempty(inputs.contribution.?changeid.orValue('')) &&
       inputs.contribution.changeid==inputs.queue_history.?rejected_changeid.orValue('')
@@ -25,7 +29,8 @@ state:
     recover:
       inputs:
         receiver: ${{ inputs.queue_history.?receiver.orValue(inputs.recovery.?receiver.orValue({})) }}
-        repair_job: ${{ inputs.recovery.?repair_job.orValue(inputs.queue_history.?repair_job.orValue('')) }}
+        repair_job: >-
+          ${{ inputs.recovery.?repair_job.orValue(inputs.integration_action=='recover' ? '' : inputs.queue_history.?repair_job.orValue('')) }}
         branch: ${{ inputs.queue_history.?branch.orValue(inputs.recovery.?branch.orValue('')) }}
         changeid: ${{ inputs.queue_history.?changeid.orValue(inputs.recovery.?changeid.orValue('')) }}
       sequence: []
@@ -106,8 +111,24 @@ state:
           base: ${{ context.git.execution.base_hash }}
           ref: ${{ context.git.ref }}
           target_directory: ${{ inputs.target_directory }}
-          submitted_at: ${{ inputs.initial_submitted_at }}
+          submitted_at: >-
+            ${{ inputs.integration_action=='submit' ? '' : inputs.initial_submitted_at }}
+          check_changeid: >-
+            ${{ inputs.integration_action=='submit' ? inputs.contribution.changeid : '' }}
       transitions:
+      - to: done
+        when: inputs.integration_action=='submit' && outputs.result.verified
+        payload:
+          result:
+            status: stuck
+            summary: >-
+              ${{ inputs.contribution.changeid + ' on ' + outputs.result.branch + ': ' +
+                (outputs.result.?landing.orValue('unknown')=='landed' ? 'already on the target branch.' :
+                  (inputs.queue_history.?changeid.orValue('')==inputs.contribution.changeid && inputs.queue_history.?receiver.orValue(null)!=null
+                    ? 'a queue receiver is already recorded; inspect its exact receipt.' :
+                    (outputs.result.?landing.orValue('unknown')=='clear' ? 'not found in current target history, but ' : 'target landing could not be established, and ') +
+                    'the queue cannot establish whether this contribution was already submitted, including pending grouped appends.')) +
+                ' No entry was submitted and no prior receiver was recovered.' }}
       - to: submit
         when: outputs.result.verified
       - to: done

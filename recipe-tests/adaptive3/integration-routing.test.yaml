@@ -1,0 +1,134 @@
+recipe: integration-routing.yaml
+cases:
+- id: submit-checks-B-not-repair-A
+  type: integration_case
+  runtime: &runtime
+    cells:
+      root:
+        file_sources:
+          recipes/merge-queue: ../../recipes/merge-queue
+        files: {README.md: Integration routing fixture.}
+  mocks: &native
+    ops:
+    - &command
+      match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &queue
+      match: {selector: ./recipes/merge-queue}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &squash
+      match: {op: squash}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.issue=='' && calls.filter(call,call.node_path.contains('adaptive3-merge-queue-submit/identify/')).exists(call,
+        call.inputs.inputs.request.expected_head==outputs.candidate.head_hash && call.inputs.inputs.request.expected_base==outputs.candidate.base_hash &&
+        call.inputs.inputs.request.check_changeid==outputs.candidate.changeid && call.inputs.inputs.request.submitted_at=='')
+  - &no_effect
+    type: cel_true
+    expr: '!calls.exists(call,call.op in ["sub_job","recipes.run","recipe.await_result_soft","merge"])'
+  - type: cel_true
+    expr: >-
+      outputs.result.status=='stuck' && outputs.result.summary.contains(outputs.candidate.changeid+' on refs/heads/main') &&
+      outputs.result.summary.contains('not found in current target history') && outputs.result.summary.contains('pending grouped appends') &&
+      outputs.record.integration==outputs.prior && outputs.record.merge_state.prior=='A receipt'
+- id: mismatched-acceptance-does-not-submit-B
+  type: integration_case
+  inputs: {accepted: false}
+  runtime: *runtime
+  mocks: *native
+  assertions:
+  - type: cel_true
+    expr: outputs.issue.contains('same prepared contribution') && !calls.exists(call,call.node_path.contains('adaptive3-merge-queue-submit/identify/'))
+  - *no_effect
+- id: landed-B-does-not-submit-or-recover
+  type: integration_case
+  inputs: {landed: true}
+  runtime: *runtime
+  mocks: *native
+  assertions:
+  - type: cel_true
+    expr: outputs.result.status=='stuck' && outputs.result.summary.contains('already on the target branch') && outputs.record.integration==outputs.prior
+  - *no_effect
+- id: unknown-landing-keeps-B-open
+  type: integration_case
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: {selector: ./recipes/merge-queue}
+      behavior: {mode: passthrough}
+    - match: {selector: ./recipes/merge-queue}
+      behavior: {mode: return, outputs: {result: {verified: true, branch: refs/heads/main, landing: unknown}}}
+    - *command
+    - *squash
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.status=='stuck' && outputs.result.summary.contains('target landing could not be established') &&
+      outputs.result.summary.contains('already submitted') && outputs.record.integration==outputs.prior
+  - *no_effect
+- id: recover-follows-receiver-A-not-B-or-stale-repair
+  type: integration_case
+  runtime: *runtime
+  inputs: {choice: recover}
+  mocks: &recover
+    ops:
+    - *command
+    - *queue
+    - *squash
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {status: pending}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.status=='stuck' && outputs.result.receiver.job_id=='receiver-A' &&
+      calls.filter(call,call.op=='recipe.await_result_soft').map(call,call.inputs.target.job)==['receiver-A'] &&
+      outputs.record.integration.repair_job=='repair-A'
+  - &no_submit
+    type: cel_true
+    expr: '!calls.exists(call,call.op in ["sub_job","recipes.run","merge"] || call.node_path.contains("adaptive3-merge-queue-submit/identify/"))'
+- id: successful-recovery-of-A-does-not-complete-B
+  type: integration_case
+  runtime: *runtime
+  inputs: {choice: recover}
+  mocks:
+    ops:
+    - *command
+    - *squash
+    - match: {selector: ./recipes/merge-queue}
+      behavior: {mode: passthrough}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {status: completed, result: {job: receiver-A}, outputs: {fixture: receipt-A}}}
+    - match: {selector: ./recipes/merge-queue}
+      behavior:
+        mode: return
+        outputs:
+          result:
+            own: {status: success, changeid: '000000000000000000000000001', hash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+            queue_publication:
+              owner_job: receiver-A
+              source: null
+              result: {status: skipped, summary: No publication necessary.}
+    - match: {selector: ./recipes/merge-queue}
+      behavior: {mode: return, outputs: {result: {confirmed: true}}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.status=='stuck' && outputs.result.summary.contains('not the current contribution') &&
+      outputs.record.integration.queue_publication.owner_job=='receiver-A' && outputs.record.integration.repair_job=='repair-A'
+  - *no_submit
+- id: legacy-recovery-still-follows-retained-repair
+  type: integration_case
+  runtime: *runtime
+  inputs: {choice: ''}
+  mocks: *recover
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.status=='stuck' && outputs.result.repair_job=='repair-A' &&
+      calls.filter(call,call.op=='recipe.await_result_soft').map(call,call.inputs.target.job)==['repair-A']
+  - *no_submit

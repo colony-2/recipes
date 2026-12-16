@@ -14,6 +14,7 @@ inputs:
   contribution: ${{ inputs.?contribution.orValue({}) }}
   verification: ${{ inputs.?verification.orValue({}) }}
   queue_history: ${{ inputs.?queue_history.orValue({}) }}
+  integration_action: ${{ inputs.?integration_action.orValue('') }}
   request: ${{ inputs.request }}
   target_directory: ${{ inputs.?target_directory.orValue('.') }}
   documents: ${{ inputs.?documents.orValue({}) }}
@@ -77,7 +78,10 @@ state:
             + (size(inputs.withdrawal_sources)>0 ? '\nIf the person explicitly withdrew this entire assignment, return withdrawn and cite their words. A cancelled child alone leaves the assignment open. Cite the review or child result in this turn.' : '') }}
       transitions:
       - to: queue
-        when: inputs.purpose == 'integration' && (has(inputs.finding.queue_recovery) || (inputs.queue_history.?status.orValue('')=='stuck' && inputs.queue_history.?receiver.orValue(null)!=null))
+        when: >-
+          inputs.purpose=='integration' && (inputs.integration_action=='recover' ||
+            (inputs.integration_action=='' && (has(inputs.finding.queue_recovery) ||
+              (inputs.queue_history.?status.orValue('')=='stuck' && inputs.queue_history.?receiver.orValue(null)!=null))))
       - to: receipt
         when: inputs.purpose == 'integration'
       - to: refresh
@@ -99,6 +103,12 @@ state:
         when: outputs.result.status == 'stuck'
         payload:
           result: ${{ outputs.result }}
+      - to: done
+        when: inputs.integration_action=='submit' && size(outputs.merge_state)>0
+        payload:
+          result:
+            status: stuck
+            summary: A matching merge receipt is already recorded for this contribution. Inspect it without submitting again.
       - to: inline_retry
         when: outputs.merge_state.?queue_result.orValue({}).?publish.orValue({}).?status.orValue('')=='failed' &&
           size(outputs.merge_state.queue_result.?inline_publication.orValue({}))>0
@@ -178,6 +188,12 @@ state:
           result: ${{ outputs.result }}
       - to: queue
         when: inputs.merge_queue
+      - to: done
+        when: inputs.integration_action=='submit'
+        payload:
+          result:
+            status: stuck
+            summary: The merge queue is disabled. Explicit queue submission cannot fall back to a direct merge.
       - to: merge
         when: nonempty(inputs.verification.?commit_message.orValue(''))
       - to: done
@@ -194,6 +210,7 @@ state:
         contribution: ${{ inputs.contribution }}
         verification: ${{ inputs.verification }}
         queue_history: ${{ inputs.queue_history }}
+        integration_action: ${{ inputs.integration_action }}
         recovery: ${{ inputs.finding.?queue_recovery.orValue({}) }}
         recovering: ${{ has(inputs.finding.queue_recovery) }}
         documents: ${{ inputs.documents }}
@@ -201,6 +218,14 @@ state:
         target_directory: ${{ inputs.target_directory }}
         settings: ${{ inputs.settings }}
       transitions:
+      - to: done
+        when: >-
+          inputs.integration_action=='recover' && outputs.result.status=='passed' &&
+          outputs.result.?changeid.orValue('')!=inputs.contribution.?changeid.orValue('')
+        payload:
+          result: >-
+            ${{ jq([outputs.result,{'status':'stuck','summary':
+              'The recorded queue entry was recovered. It is not the current contribution; nothing was submitted for that contribution.'}],'add') }}
       - to: queue_completed
         when: outputs.result.status == 'passed' || size(outputs.result.?inline_publication.orValue({}))>0
       - to: done
