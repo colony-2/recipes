@@ -9,3 +9,7 @@ Recipes commit `8014649` restored explicit queue submission. After the requester
 The initial fix incorporated work recovered from two pending Recipes jobs. The follow-up removes the JobDB reconstruction. The queue-routing change addresses the independent stop that remained even with a valid receipt. The changes are local commits. Running jobs retain their recipe pins and their existing queue state. [Producer repair](https://jobs.colony2.com/c2/jobs/NLohefEmD02ezCYgp6XMLopmeOq) · [Saved-receipt repair](https://jobs.colony2.com/c2/jobs/WNCJG6RBGRgkRnhMXptQ5jvSjqX) · [Verification](test-results.md)
 
 The replacement-completion and conversation issues in the cohort are separate observations. The [review of the introducing job](merge-admission-review.md) covers the validation change made here.
+
+## Queue verification by submitted hash
+
+Commit `381282e` implements the requester's simpler queue contract. The submitting build owns verification of its submitted commit. The receiver compares its assembled tip with the Git hash of each successfully applied submission. A match skips the queue hook. A different tip goes through the configured hook before landing. This supersedes the earlier receiver-side receipt matching described above. [Receiver](../../../recipes/adaptive3/merge-queue-check.yaml) · [Test results](test-results.md) · [Other heuristic findings](heuristic-overreach.md)
