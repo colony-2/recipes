@@ -93,6 +93,8 @@ Each cell owns the behavior it promises callers. When several cells must change 
 
 A heuristic can stop an automatic attempt. The job stays open while the delegate works out what to do next. Counts, repeated choices, similarity and search limits are signals to inspect recent outcomes. Compare them with the assignment and the last human instruction. Cite what advanced, what remains owed and the next action that could change the outcome.
 
+When a recipe can refuse a delegate’s choice, tie the refusal to an instruction, a contract, or evidence about this particular attempt. In review, follow an authorized choice from its normal caller to the effect the requester expects. Compare it with a case where the reason to stop actually exists. For a queue, a first submission and a retry after a lost start response have different evidence.
+
 At the dispatch limit, allow an already authorized finish or withdrawal. Otherwise the delegate reviews recent actions and asks the requester to renew the allowance. Show the proposed next step when progress is evident. When work has stalled, explain the blocker and offer a different approach, new direction or withdrawal. Keep saved work, verification evidence and outstanding approvals across renewal. If the delegate is unavailable, present the diagnostic and options without requiring another successful agent turn.
 
 For every new heuristic, exercise its exhaustion through the caller that owns the assignment. Require a test showing the recovery or human decision, what authorizes resumption, and what happens when permission is withheld. Preserve genuine operation failures as evidence and propagate cancellation. A requester deciding to stop produces a sourced withdrawal.

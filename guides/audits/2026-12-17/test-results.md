@@ -1,0 +1,15 @@
+# Verification of the queue and review changes
+
+| Focused suite | Result | Boundary exercised |
+|---|---:|---|
+| `integration-routing` | 19 passed | Explicit Submit with empty or unrelated history, saved proof, lost response, known receiver, actual landing, explicit and ordinary recovery |
+| `candidate-flow` | 6 passed | Real Verify identity, reuse, fresh checks and mismatch on base |
+| `merge-queue-caller` | 26 passed | Existing grouped receiver, rejection, duplicate detection and publication behavior |
+| `confirmed-integration` | 11 passed | Retained merge state and failure handling |
+| `change-count-scope` | 6 passed | Review guidance delivered to the intended assessment phases |
+
+In the first-submit fixture the prepared and landed hash were both `61ce4624fcbcb803f290fefa77c9c64a7636a286`. The native grouped receiver returned that hash and the publication fixture checked the worktree and file content. The case observed one grouped start and one publication. The lost-response cases separately simulated an unacknowledged start and observed one start across two submissions. [Executable cases](../../../recipe-tests/adaptive3/integration-routing.test.yaml)
+
+Runs used the repository’s pinned c2j `4633d0e1395ceb8a9b865057964adce5498a77c2` and disposable repositories. This host lacks the required mounted Nix store. The focused runs used installed executables for package declarations, and the prompt suite used local metadata for its already-mocked agent. The positive routing cases ran the real receipt producer, grouped receiver and Git merge. The unchanged assertions for the five suites and the new assertions ran in this environment. The complete Nix-backed repository Verify hook remains unverified here.
+
+The 74 Python tests passed across Adaptive3, merge-queue and review contracts. The timeout policy checked 161 files, the repository build check passed and the changed native suite declarations validated with their original dependency declarations.
