@@ -7,7 +7,7 @@ input_schema:
   first: {type: boolean, default_value: false}
   retry_submit: {type: boolean, default_value: false}
   retry_after_other_change: {type: boolean, default_value: false}
-  legacy: {type: string, default_value: ''}
+  legacy_receipt: {type: boolean, default_value: false}
 inputs:
   choice: ${{ inputs.choice }}
   accepted: ${{ inputs.accepted }}
@@ -15,7 +15,7 @@ inputs:
   retry_after_other_change: ${{ inputs.retry_after_other_change }}
   first: ${{ inputs.first }}
   retry_submit: ${{ inputs.retry_submit }}
-  legacy: ${{ inputs.legacy }}
+  legacy_receipt: ${{ inputs.legacy_receipt }}
   prior:
     status: stuck
     receiver: {job_id: receiver-A, tenant_id: fixture}
@@ -38,11 +38,6 @@ sequence:
   const: true
   inputs:
     run: git push origin HEAD:refs/heads/main
-- id: change_verification_head
-  when: inputs.legacy=='wrong-workspace'
-  op: command_execution
-  inputs:
-    run: printf 'different candidate\n' > contribution.txt
 - id: verify
   include: ../../recipes/adaptive3/verify-candidate.yaml
   inputs:
@@ -50,13 +45,13 @@ sequence:
     target_directory: .
     documents: {}
     require_verification: true
-    settings: {fail: "${{ inputs.legacy=='failed-command' }}"}
+    settings: {}
 - id: bind_record
   sequence: []
   inputs:
     record: >-
-      ${{ jq([(inputs.first ? {} : inputs.prior),sequence.prepare.outputs.candidate,inputs.accepted,inputs.legacy,
-              sequence.?verify.orValue({}).?outputs.orValue({}).?receipt.orValue({})],vars.record) }}
+      ${{ jq([(inputs.first ? {} : inputs.prior),sequence.prepare.outputs.candidate,inputs.accepted,inputs.legacy_receipt,
+              sequence.verify.outputs.receipt],vars.record) }}
   outputs:
     record: ${{ inputs.record }}
 - id: check
@@ -103,15 +98,9 @@ outputs:
   retry: ${{ sequence.?retry.orValue({}).?outputs.orValue({}).?result.orValue({}) }}
 vars:
   record: |
-    . as [$prior,$prepared,$accepted,$legacy,$receipt] |
-    ($prepared | if $legacy=="wrong-preparation-base" then .base_hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" else . end) as $candidate |
+    . as [$prior,$candidate,$accepted,$legacy,$receipt] |
     {source:"outcome",assessed_stage:"outcome",assessment:{status:"passed"},candidate:{changed:true},
-     verified:true,documents:{},integration:$prior,merge_state:{prior:"A receipt"},
-     verification:($receipt + {contribution:$candidate,
-       result:(($receipt.result // {status:"passed"}) |
-          if $legacy=="missing-proof" then del(.artifact_refs)
-          elif $legacy=="failed-command" then .status="passed" | .artifact_refs=.failure.attrs.command.diagnostics else . end),
-       identity:($receipt.identity + {candidate:(if $legacy=="wrong-identity-head" then "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" elif $legacy=="wrong-workspace" then $candidate.head_hash else $receipt.identity.candidate end),
-                 base:(if $legacy=="" then $receipt.identity.base elif $legacy=="wrong-identity-base" then "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-                       else "__C2_SENTINEL_GIT_EXECUTION_BASE__" end)})}),
-     accepted:{result:{status:"accepted"},contribution:(if $accepted then $candidate else ($candidate | .changeid="mismatch") end)}}
+     verified:($receipt.result.status=="passed"),documents:{},integration:$prior,merge_state:{prior:"A receipt"},
+     verification:($receipt + {contribution:$candidate} |
+       if $legacy then .identity.base="__C2_SENTINEL_GIT_EXECUTION_BASE__" | .result.artifact_refs={} | .artifacts={} else . end),
+     accepted:{result:{status:"accepted"},contribution:($candidate | if $accepted then . else .changeid="mismatch" end)}}

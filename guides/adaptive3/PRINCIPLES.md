@@ -95,6 +95,8 @@ A heuristic can stop an automatic attempt. The job stays open while the delegate
 
 When a recipe can refuse a delegate’s choice, tie the refusal to an instruction, a contract, or evidence about this particular attempt. In review, follow an authorized choice from its normal caller to the effect the requester expects. Compare it with a case where the reason to stop actually exists. For a queue, a first submission and a retry after a lost start response have different evidence.
 
+When the receiving operation can run a required check, send it the authorized work. A matching saved result can save that operation a repeat check. An unusable saved result is a reason to run the check there.
+
 At the dispatch limit, allow an already authorized finish or withdrawal. Otherwise the delegate reviews recent actions and asks the requester to renew the allowance. Show the proposed next step when progress is evident. When work has stalled, explain the blocker and offer a different approach, new direction or withdrawal. Keep saved work, verification evidence and outstanding approvals across renewal. If the delegate is unavailable, present the diagnostic and options without requiring another successful agent turn.
 
 For every new heuristic, exercise its exhaustion through the caller that owns the assignment. Require a test showing the recovery or human decision, what authorizes resumption, and what happens when permission is withheld. Preserve genuine operation failures as evidence and propagate cancellation. A requester deciding to stop produces a sourced withdrawal.

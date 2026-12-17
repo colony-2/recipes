@@ -10,7 +10,7 @@ cases:
           merge-batch.yaml: ../../merge-batch.yaml
           merge-check.yaml: ../../merge-check.yaml
           recipes/adaptive3: ../../recipes/adaptive3
-          .c2/recipes/hooks/build/verify.yaml: fixtures/legacy-submit-verify.yaml
+          .c2/recipes/hooks/build/verify.yaml: fixtures/routing-verify.yaml
         files:
           README.md: Integration routing fixture.
           .c2/recipes/hooks/build/publish.yaml: |
@@ -60,17 +60,20 @@ cases:
   runtime: *runtime
   mocks: *queue_run
   assertions: *submitted
-- id: saved-legacy-verification-submits-the-proven-contribution
+- id: old-receipt-is-checked-by-queue-and-lands
   type: integration_case
   runtime: *runtime
-  inputs: {legacy: matching}
+  inputs: {legacy_receipt: true}
   mocks: *queue_run
   assertions:
   - type: cel_true
-    expr: outputs.issue=='' && outputs.result.status=='ready' && outputs.result.publication.merged_hash==outputs.candidate.head_hash && calls.filter(c,c.op=='recipes.run').size()==1 &&
-      calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].grouping.content.verification.identity.base==outputs.candidate.base_hash
+    expr: >-
+      outputs.issue=='' && outputs.result.status=='ready' && outputs.result.publication.merged_hash==outputs.candidate.head_hash &&
+      calls.filter(c,c.op=='recipes.run').size()==1 && calls.filter(c,c.node_path.endsWith('/publish_source')).size()==1
   - type: cel_true
-    expr: calls.exists(call,call.node_path.endsWith('/legacy_verification') && call.outputs.stdout=='matched')
+    expr: >-
+      calls.exists(c,c.op=='recipes.run' && !has(c.inputs.recipes[0].grouping.content.verification)) &&
+      calls.exists(c,c.node_path.endsWith('/check_candidate') && c.job_id==outputs.result.receiver.job_id)
 - &lost_start
   id: lost-start-response-is-not-submitted-again
   type: integration_case
@@ -107,70 +110,18 @@ cases:
   assertions:
   - type: cel_true
     expr: outputs.retry.summary.contains('already recorded') && calls.filter(c,c.op=='recipes.run').size()==1
-- &legacy_rejected
-  id: legacy-submit-rejects-different-verified-workspace-head
-  type: integration_case
-  runtime: *runtime
-  inputs: {legacy: wrong-workspace}
-  mocks: &native
-    ops: [*command, *queue, *squash]
-  assertions:
-  - &rejected_at_gate
-    type: cel_true
-    expr: outputs.issue.contains('same prepared contribution') && !calls.exists(call,call.node_path.contains('adaptive3-merge-queue-submit/identify/'))
-  - &no_effect
-    type: cel_true
-    expr: '!calls.exists(call,call.op in ["sub_job","recipes.run","recipe.await_result_soft","merge"])'
-  - type: cel_true
-    expr: calls.exists(call,call.node_path.endsWith('/legacy_verification') && call.outputs.stderr.contains('Saved verification workspace does not match'))
-- <<: *legacy_rejected
-  id: legacy-submit-rejects-different-identity-head
-  inputs: {legacy: wrong-identity-head}
-  assertions: &early_rejection
-  - *rejected_at_gate
-  - *no_effect
-  - type: cel_true
-    expr: '!calls.exists(call,call.node_path.endsWith("/legacy_verification"))'
-- <<: *legacy_rejected
-  id: legacy-submit-rejects-different-preparation-base
-  inputs: {legacy: wrong-preparation-base}
-  assertions:
-  - *rejected_at_gate
-  - *no_effect
-  - type: cel_true
-    expr: calls.exists(call,call.node_path.endsWith('/legacy_verification') && call.outputs.stderr.contains('Saved preparation has a different Git base or head'))
-- <<: *legacy_rejected
-  id: submit-does-not-fallback-for-a-genuine-identity-base-mismatch
-  inputs: {legacy: wrong-identity-base}
-  assertions: *early_rejection
-- <<: *legacy_rejected
-  id: legacy-submit-rejects-different-contribution
-  inputs: {legacy: matching, accepted: false}
-  assertions: *early_rejection
-- <<: *legacy_rejected
-  id: legacy-submit-rejects-acceptance-without-saved-proof
-  inputs: {legacy: missing-proof}
-  assertions: *early_rejection
-- <<: *legacy_rejected
-  id: legacy-submit-rejects-a-failed-saved-command
-  inputs: {legacy: failed-command}
-  assertions:
-  - *rejected_at_gate
-  - *no_effect
-  - type: cel_true
-    expr: >-
-      outputs.record.verification.result.failure.attrs.command.exit_code==1 &&
-      calls.exists(call,call.node_path.endsWith('/legacy_verification') &&
-        call.outputs.stderr.contains('Missing or ambiguous prepared or verified task'))
 - id: mismatched-acceptance-does-not-submit-B
   type: integration_case
   inputs: {accepted: false}
   runtime: *runtime
-  mocks: *native
+  mocks: &native
+    ops: [*command, *queue, *squash]
   assertions:
   - type: cel_true
-    expr: outputs.issue.contains('same prepared contribution') && !calls.exists(call,call.node_path.contains('adaptive3-merge-queue-submit/identify/'))
-  - *no_effect
+    expr: outputs.issue.contains('approval names a different contribution') && !calls.exists(call,call.node_path.contains('adaptive3-merge-queue-submit/identify/'))
+  - &no_effect
+    type: cel_true
+    expr: '!calls.exists(call,call.op in ["sub_job","recipes.run","recipe.await_result_soft","merge"])'
 - id: landed-B-does-not-submit-or-recover
   type: integration_case
   inputs: {landed: true}
