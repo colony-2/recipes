@@ -61,7 +61,7 @@ sequence:
   inputs:
     scenario: ordinary
 - id: advance
-  when: inputs.scenario=='rebase'
+  when: inputs.scenario in ['rebase','fallback-fails']
   workspace:
     cell: ${{ context.workflow.cell }}
     ref: main
@@ -80,7 +80,6 @@ sequence:
     receipt: >-
       ${{ jq([sequence.original.outputs.receipt, {'job_id':context.workflow.job_id}], 'add | del(.contribution)') }}
   outputs:
-    receipt: ${{ inputs.receipt }}
     content: >-
       ${{ jq([inputs.candidate, {
         'version':2, 'repository':context.git.repo, 'branch':'refs/heads/main',
@@ -124,25 +123,6 @@ sequence:
     branch: refs/heads/main
     contributions: ${{ sequence.appends.outputs.values.map(a,a.content).filter(c,c.changeid!= '000000000000000000000000001' || inputs.scenario=='combined') }}
     policy: ${{ sequence.content.outputs.content.verification_policy }}
-- id: evidence
-  when: inputs.scenario in ['exact','optional','unreadable']
-  op: command_execution
-  const: true
-  artifacts:
-    ./: ${{ sequence.probe.outputs.artifacts }}
-  inputs:
-    env:
-      INBOX: ${{ context.environment.op.inbox }}
-    run: |
-      set -eu
-      test -s "$INBOX/assembled.bundle"
-      reused_log=$(find "$INBOX/verification" -type f -name assembled.bundle)
-      test "$(cat "$reused_log")" = original-hook-evidence
-      conflict_log=$(find "$INBOX/verification" -type f -name 000000000000000000000000001.log)
-      test "$(cat "$conflict_log")" = original-conflict-name
-      repair_log=$(find "$INBOX/verification" -type f -name repair.txt)
-      test "$(cat "$repair_log")" = original-repair-name
-      test "$(find "$INBOX/verification" -type f | wc -l | tr -d ' ')" = 3
 - id: race_advance
   when: inputs.scenario=='race'
   workspace:
@@ -225,10 +205,6 @@ vars:
   mutate: |-
     .scenario as $s | .content |
     if $s == "missing" then del(.verification)
-    elif $s == "malformed" or $s == "fallback-fails" then .verification = {result:{status:"passed"}}
-    elif $s == "foreign" then .verification.job_id = "foreign"
-    elif $s == "failed" then .verification.result.status = "failed"
-    elif $s == "policy" then .verification.identity.settings = {changed:true}
     elif $s == "unreadable" then .verification.artifacts |= with_entries(.value.stored.key.taskOrdinal = 999999)
     elif $s == "invalid-source" then .changeid = "000000000000000000000000099"
     else . end

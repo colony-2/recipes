@@ -12,6 +12,7 @@ cases:
           merge-batch.yaml: ../../merge-batch.yaml
           merge-check.yaml: ../../merge-check.yaml
           recipe-tests/adaptive3/publisher-merge.yaml: publisher-merge.yaml
+          recipe-tests/adaptive3/moving-branch-writer.yaml: moving-branch-writer.yaml
         files:
           .c2/recipes/hooks/build/publish.yaml: |
             id: publish
@@ -41,15 +42,6 @@ cases:
                   set -eu
                   case "$CELL_REPO" in https://example.test/fixture-*) ;; *) exit 1 ;; esac
                   hook=.c2/recipes/hooks/build/publish.yaml
-                  if test -f "$hook" && grep -q 'revised publisher' "$hook" && ! test -f concurrent.txt; then
-                    work=$(mktemp -d)
-                    trap 'rm -r "$work"' EXIT
-                    git clone --quiet --branch main "$(git remote get-url origin)" "$work"
-                    echo 'earlier landing' > "$work/concurrent.txt"
-                    git -C "$work" add concurrent.txt
-                    git -C "$work" -c user.name=Test -c user.email=test@example.test commit -qm 'Land product change'
-                    git -C "$work" push --quiet origin HEAD:refs/heads/main
-                  fi
                   if test -f "$hook" && grep -q 'invalid publisher' "$hook"; then
                     printf failed
                   else
@@ -81,9 +73,9 @@ cases:
   - type: cel_true
     expr: outputs.result.status=='ready' && outputs.result.publish.summary==outputs.result.publication.merged_hash && outputs.result.publication.merged_hash!=outputs.candidate.head_hash
   - type: cel_true
-    expr: repositories.root.files['concurrent.txt']=='earlier landing\n' && repositories.root.files['.c2/recipes/hooks/build/publish.yaml'].contains('revised publisher')
+    expr: repositories.root.files['concurrent.txt']=='concurrent change\n' && repositories.root.files['.c2/recipes/hooks/build/publish.yaml'].contains('revised publisher')
   - type: cel_true
-    expr: calls.filter(c,c.node_path.contains('/inline_batch/') && c.node_path.endsWith('/verify/verify/root/check')).size()==2 && !calls.exists(c,c.op=='recipes.run')
+    expr: calls.filter(c,c.node_path.contains('/inline_batch/') && c.node_path.endsWith('/verify/verify/root/check')).size()==1 && !calls.exists(c,c.op=='recipes.run')
 - id: publisher-helper-merges-inline
   type: integration_case
   inputs: {change: helper}
@@ -137,4 +129,4 @@ cases:
   - type: cel_true
     expr: outputs.result.status=='changes' && outputs.result.stage=='implementation' && outputs.result.rejected_changeid==outputs.candidate.changeid && size(outputs.result.errors)>0
   - type: cel_true
-    expr: repositories.root.new_commits==0 && !calls.exists(c,c.op in ['merge','recipes.run'])
+    expr: repositories.root.new_commits==1 && !calls.exists(c,c.op in ['merge','recipes.run'] && !c.node_path.contains('/competing_change/'))

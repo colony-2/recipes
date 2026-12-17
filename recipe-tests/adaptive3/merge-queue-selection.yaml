@@ -1,15 +1,21 @@
 schema_version: 2
 id: merge-queue-selection-test
 input_schema:
+  advance_before_batch: {type: boolean, default_value: false}
   scenario:
     type: string
 inputs:
+  advance_before_batch: ${{ inputs.advance_before_batch }}
   scenario: ${{ inputs.scenario }}
 sequence:
 - id: seed
   include: ./merge-queue-source.yaml
   inputs:
     scenario: "${{ inputs.scenario=='repair' || inputs.scenario=='uncertain' ? 'conflict' : (inputs.scenario=='mixed-policy' ? 'ordinary' : inputs.scenario) }}"
+- id: competing_change
+  when: inputs.advance_before_batch
+  workspace: {cell: "${{ context.workflow.cell }}", ref: main}
+  include: ./moving-branch-writer.yaml
 - id: batch
   include: ../../recipes/adaptive3/merge-queue-batch.yaml
   inputs:
@@ -41,7 +47,7 @@ sequence:
     ref: main
   inputs:
     env:
-      BASE: ${{ sequence.seed.outputs.hashes[3] }}
+      BASE: "${{ inputs.advance_before_batch ? sequence.competing_change.outputs.head : sequence.seed.outputs.hashes[3] }}"
       SCENARIO: ${{ inputs.scenario }}
     run: |
       if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --unshallow origin main; fi

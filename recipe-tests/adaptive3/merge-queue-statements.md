@@ -141,7 +141,7 @@ Suite: `recipe-tests/adaptive3/merge-queue-check.test.yaml`.
 | MQ-44 | The saved authoritative policy requires passing hooks when verification is required and rejects failed or skipped checks. | `merge-check.yaml`, `hooks.yaml` | Critical | Integration / c2j, explicit policy and hook fixtures |
 | MQ-45 | Optional verification skips remain visible and retain the existing cell policy. | `merge-check.yaml`, `hooks.yaml` | High | Integration / c2j, optional hook |
 | MQ-46 | Broken baselines, unavailable credentials and infrastructure failures cannot become candidate validation rejections. | `merge-batch.yaml`, `merge-check.yaml` | Critical | Integration / c2j, operational faults |
-| MQ-47 | Changed base, HEAD, ordered content or verification configuration prevents reuse of prior passing evidence. | `merge-batch.yaml` | Critical | Integration / c2j, candidate variants |
+| MQ-47 | The receiver runs its hook on a proposed tip that differs from every applied submission. | `merge-batch.yaml` | Critical | Integration / c2j, candidate variants |
 | MQ-48 | Check roots invoke authorized cell hooks without target-write grants; caller-bound grants cannot authorize a combined commit. | `merge-check.yaml`, `hooks.yaml` | Critical | Integration / c2j, permission fixtures |
 | MQ-49 | Candidate hook changes are verified against their exact candidate; unavailable selector sources fail visibly. | `merge-check.yaml` | High | Integration / c2j, hook and selector fixtures |
 | MQ-50 | Final merge uses the exact verified sequence with no intervening squash, rebase or unverified write. | `merge-batch.yaml` | Critical | Integration / c2j, Git |

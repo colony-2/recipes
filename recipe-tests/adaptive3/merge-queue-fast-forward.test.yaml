@@ -1,6 +1,6 @@
 recipe: merge-queue-fast-forward.yaml
 cases:
-- id: exact-head-reuses-original-context-and-readable-collision-safe-evidence
+- id: exact-submitted-head-skips-the-queue-hook
   type: integration_case
   runtime: &cell
     backend: sqlite
@@ -61,10 +61,7 @@ cases:
   - type: cel_true
     expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==1
   - type: cel_true
-    expr: outputs.probe.reused_receipt.identity.base==outputs.candidate.base_hash && outputs.probe.reused_receipt.identity.request=='Original caller request with its own documents' && outputs.probe.reused_receipt.identity.documents['original.md'].value=='Original document context' && outputs.probe.verified_head==outputs.candidate.head_hash && outputs.probe.verification.status=='passed'
-  - type: cel_true
-    expr: calls.exists(c,c.node_path.endsWith('/evidence') && c.outputs.success) &&
-      outputs.probe.artifacts.size()>=4 && outputs.probe.verification.summary.contains('Reused verification from job ')
+    expr: outputs.probe.verified_head==outputs.candidate.head_hash && outputs.probe.verification.status=='skipped'
 - id: duplicate-appends-still-publish-the-exact-head
   type: integration_case
   inputs: {scenario: duplicate}
@@ -75,41 +72,20 @@ cases:
     expr: outputs.confirmed && outputs.results.size()==1 && outputs.results[0].hash==outputs.candidate.head_hash
   - type: cel_true
     expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==1
-- id: missing-evidence-runs-the-receiving-hook
+- id: missing-receipt-lands-the-exact-submitted-head
   type: integration_case
   inputs: {scenario: missing}
   runtime: *cell
   mocks: *native
-  assertions: &fallback
+  assertions: &exact
   - type: cel_true
-    expr: outputs.confirmed && outputs.results[0].hash==outputs.candidate.head_hash
-  - type: cel_true
-    expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==2 &&
-      calls.exists(c,c.node_path.endsWith('/verify_marker') && c.inputs.env.REQUEST=='Verify the combined merge queue candidate.')
-- id: malformed-evidence-runs-the-receiving-hook
+    expr: outputs.confirmed && outputs.results[0].hash==outputs.candidate.head_hash && calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==1
+- id: unreadable-legacy-logs-cannot-block-an-exact-head
   type: integration_case
-  inputs: {scenario: malformed}
+  inputs: {scenario: unreadable}
   runtime: *cell
   mocks: *native
-  assertions: *fallback
-- id: foreign-producer-runs-the-receiving-hook
-  type: integration_case
-  inputs: {scenario: foreign}
-  runtime: *cell
-  mocks: *native
-  assertions: *fallback
-- id: failed-original-result-runs-the-receiving-hook
-  type: integration_case
-  inputs: {scenario: failed}
-  runtime: *cell
-  mocks: *native
-  assertions: *fallback
-- id: changed-policy-runs-the-receiving-hook
-  type: integration_case
-  inputs: {scenario: policy}
-  runtime: *cell
-  mocks: *native
-  assertions: *fallback
+  assertions: *exact
 - id: rewritten-head-receives-fresh-verification
   type: integration_case
   inputs: {scenario: rebase}
@@ -134,7 +110,7 @@ cases:
   - type: cel_true
     expr: '!outputs.confirmed && outputs.results[0].status=="fail-validation" && outputs.results[0].failure_logs.size()>0'
   - type: cel_true
-    expr: calls.exists(c,c.node_path.endsWith('/verify_marker') && c.outputs.stdout=='failed') && !calls.exists(c,c.op=='merge')
+    expr: calls.exists(c,c.node_path.endsWith('/verify_marker') && c.outputs.stdout=='failed') && !calls.exists(c,c.op=='merge' && !c.node_path.contains('/advance/'))
 - id: combined-stack-cannot-use-an-individual-receipt
   type: integration_case
   inputs: {scenario: combined}
@@ -144,7 +120,7 @@ cases:
   - type: cel_true
     expr: outputs.confirmed && outputs.results.size()==2 && outputs.results.all(r,r.status=='success') && outputs.results[1].hash!=outputs.candidate.head_hash
   - type: cel_true
-    expr: outputs.probe.reused_receipt=={} && calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==3
+    expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==3
 - id: optional-skipped-result-remains-visibly-skipped
   type: integration_case
   inputs: {scenario: optional, required: false}
@@ -154,7 +130,7 @@ cases:
   - type: cel_true
     expr: outputs.confirmed && outputs.results[0].hash==outputs.candidate.head_hash && outputs.probe.verification.status=='skipped'
   - type: cel_true
-    expr: outputs.probe.reused_receipt.identity.base==outputs.candidate.base_hash && outputs.probe.reused_receipt.identity.request=='Original caller request with its own documents' && outputs.probe.reused_receipt.identity.documents['original.md'].value=='Original document context' && calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==1
+    expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==1
 - id: subset-and-final-checks-reuse-the-selected-exact-head
   type: integration_case
   inputs: {scenario: selection}
@@ -164,7 +140,7 @@ cases:
   - type: cel_true
     expr: outputs.confirmed && outputs.results[0].status=='success' && outputs.results[0].hash==outputs.candidate.head_hash && outputs.results[1].status=='fail-validation'
   - type: cel_true
-    expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==4
+    expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).map(c,c.outputs.stdout)==['passed','failed','passed']
   - type: cel_true
     expr: calls.exists(c,c.node_path.startsWith('adaptive3-merge-check/') && has(c.outputs.result) && has(c.outputs.result.reused) && c.outputs.result.reused) &&
       calls.exists(c,c.node_path.contains('/final/') && has(c.outputs.result) && has(c.outputs.result.reused) && c.outputs.result.reused)
@@ -175,7 +151,7 @@ cases:
   mocks: *native
   assertions:
   - type: cel_true
-    expr: outputs.race_rejected && outputs.confirmed && outputs.results[0].hash!=outputs.candidate.head_hash && outputs.probe.reused_receipt.identity.base==outputs.candidate.base_hash && outputs.probe.reused_receipt.identity.request=='Original caller request with its own documents' && outputs.probe.reused_receipt.identity.documents['original.md'].value=='Original document context'
+    expr: outputs.race_rejected && outputs.confirmed && outputs.results[0].hash!=outputs.candidate.head_hash && outputs.probe.verified_head==outputs.candidate.head_hash
   - type: cel_true
     expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==2 &&
       calls.exists(c,c.node_path.endsWith('/verify_marker') && c.inputs.env.CANDIDATE==outputs.results[0].hash)
@@ -186,25 +162,9 @@ cases:
   mocks: *without_merge
   assertions:
   - type: cel_true
-    expr: '!outputs.confirmed && outputs.results[0].status=="fail-validation" && outputs.probe.reused_receipt=={} && !calls.exists(c,c.op=="merge")'
+    expr: '!outputs.confirmed && outputs.results[0].status=="fail-validation" && !calls.exists(c,c.op=="merge")'
   - type: cel_true
     expr: calls.filter(c,c.node_path.endsWith('/verify_marker')).size()==1
-- id: unreadable-reused-logs-fail-when-materialized
-  type: integration_case
-  inputs: {scenario: unreadable}
-  runtime: *cell
-  mocks: *without_merge
-  expect_error: 'save failed: chapter not found'
-  assertions:
-  - type: cel_true
-    expr: calls.exists(c,c.node_path.endsWith('/reuse') && has(c.outputs.result) && has(c.outputs.result.reused) && c.outputs.result.reused) && !calls.exists(c,c.op=='merge')
-- id: native-reuse-action-retains-the-entire-resolved-receipt
-  type: integration_case
-  runtime: *cell
-  mocks: *native
-  assertions:
-  - type: cel_true
-    expr: calls.exists(c,c.node_path.contains('/probe/') && has(c.outputs.result) && has(c.outputs.result.reused) && c.outputs.result.reused && c.outputs.result.receipt==c.inputs.inputs.request.contributions[0].verification)
 - id: already-landed-append-does-not-block-an-exact-pending-head
   type: integration_case
   inputs: {scenario: landed}

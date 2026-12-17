@@ -329,7 +329,9 @@ new hook work; cancellation does not undo completed effects.
 
 ### Queue receipt and upgrade
 
-Queue contributions, verification policy and receipts use version 2 together.
+Submit a commit after it satisfies the build’s verification requirements. This applies to every queue producer. The receiver skips its hook when the proposed tip is the exact commit from an applied submission. A different tip runs the configured hook. The submitting job retains its original result and logs. Older appends may carry a verification receipt, which the receiver ignores.
+
+Queue contributions, verification policy and landing receipts use version 2 together.
 The grouping namespace ends in `/merge-publish-v2`. Receipt fields are `version`,
 `branch`, sorted unique `requested`, per-contribution `results`, and `publication`:
 
