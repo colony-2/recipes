@@ -5,16 +5,24 @@ cases:
   runtime: &runtime
     cells:
       root:
+        file_sources:
+          recipes/merge-queue: ../../recipes/merge-queue
         files:
           README.md: A small project.
           .c2/recipes/hooks/build/verify.yaml: |
             id: candidate-verification
+            inputs:
+              base: ${{ inputs.base }}
             sequence:
             - id: verify_latest
               op: command_execution
               inputs:
+                env:
+                  BASE: ${{ inputs.base }}
+                  ACTUAL_BASE: ${{ context.git.execution.base_hash }}
                 run: |
                   set -eu
+                  test "$BASE" = "$ACTUAL_BASE"
                   test ! -f "$(git remote get-url origin)/.git/fail-check"
                   test "$(cat upstream.txt)" = 'latest upstream'
                   head -1 candidate.txt | grep -Fx implementation
@@ -25,12 +33,14 @@ cases:
               artifact_refs: {}
   mocks: &mocks
     ops:
-    - match:
+    - &command
+      match:
         op: command_execution
       repeat: true
       behavior:
         mode: passthrough
-    - match:
+    - &rebase
+      match:
         op: rebase
       repeat: true
       behavior:
@@ -68,3 +78,33 @@ cases:
   mocks: *mocks
   assertions:
   - {type: cel_true, expr: "outputs.first.identity==outputs.second.identity && outputs.first.result.status=='passed' && outputs.second.result.status=='failed' && !outputs.second.reused"}
+- id: submit-admits-the-receipt-for-the-prepared-base
+  type: integration_case
+  runtime: *runtime
+  inputs: {check_submit: true}
+  mocks: &queue_mocks
+    ops:
+    - *command
+    - *rebase
+    - match: {op: squash}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {selector: ./recipes/merge-queue}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - &actual_receipt
+    type: cel_true
+    expr: >-
+      outputs.first.result.status=='passed' && outputs.first.identity.candidate==outputs.contribution.head_hash &&
+      outputs.first.identity.base==outputs.contribution.base_hash && outputs.previous_base.matches('^[0-9a-f]{40}$') &&
+      outputs.contribution.base_hash.matches('^[0-9a-f]{40}$') && outputs.previous_base!=outputs.contribution.base_hash
+  - {type: cel_true, expr: "outputs.submit_issue==''"}
+- id: submit-rejects-a-receipt-for-a-different-base
+  type: integration_case
+  runtime: *runtime
+  inputs: {check_submit: true, wrong_base: true}
+  mocks: *queue_mocks
+  assertions:
+  - *actual_receipt
+  - {type: cel_true, expr: "outputs.submit_issue.contains('Verified base ' + outputs.first.identity.base) && outputs.submit_issue.contains('prepared base ' + outputs.previous_base)"}

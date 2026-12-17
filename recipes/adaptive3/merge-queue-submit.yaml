@@ -20,6 +20,10 @@ state:
       inputs.integration_action=='recover' || (inputs.integration_action=='' &&
         (inputs.recovering || size(inputs.recovery)>0 ||
           (inputs.queue_history.?status.orValue('')=='stuck' && inputs.queue_history.?receiver.orValue(null)!=null)))
+  - to: uncertain_start
+    when: >-
+      (inputs.queue_history.?submission_uncertain.orValue(false) && inputs.queue_history.?changeid.orValue('')==inputs.contribution.?changeid.orValue('')) ||
+      (inputs.queue_history.?changeid.orValue('')=='' && inputs.queue_history.?failure.orValue({}).?node.orValue({}).?op.orValue('')=='recipes.run')
   - to: unchanged_rejection
     when: nonempty(inputs.contribution.?changeid.orValue('')) &&
       inputs.contribution.changeid==inputs.queue_history.?rejected_changeid.orValue('')
@@ -89,6 +93,15 @@ state:
         payload:
           summary: ${{ outputs.result.summary }}
           failure: ${{ outputs.result }}
+    uncertain_start:
+      sequence: []
+      transitions:
+      - to: done
+        when: 'true'
+        payload:
+          result:
+            status: stuck
+            summary: A previous queue start returned no confirmed receiver. Reconcile that attempt before resubmitting.
     unchanged_rejection:
       sequence: []
       transitions:
@@ -117,18 +130,19 @@ state:
             ${{ inputs.integration_action=='submit' ? inputs.contribution.changeid : '' }}
       transitions:
       - to: done
-        when: inputs.integration_action=='submit' && outputs.result.verified
+        when: >-
+          inputs.integration_action=='submit' && outputs.result.verified &&
+          (outputs.result.?landing.orValue('unknown')!='clear' ||
+           (inputs.queue_history.?changeid.orValue('')==inputs.contribution.changeid &&
+            inputs.queue_history.?receiver.orValue(null)!=null))
         payload:
           result:
             status: stuck
             summary: >-
               ${{ inputs.contribution.changeid + ' on ' + outputs.result.branch + ': ' +
                 (outputs.result.?landing.orValue('unknown')=='landed' ? 'already on the target branch.' :
-                  (inputs.queue_history.?changeid.orValue('')==inputs.contribution.changeid && inputs.queue_history.?receiver.orValue(null)!=null
-                    ? 'a queue receiver is already recorded; inspect its exact receipt.' :
-                    (outputs.result.?landing.orValue('unknown')=='clear' ? 'not found in current target history, but ' : 'target landing could not be established, and ') +
-                    'the queue cannot establish whether this contribution was already submitted, including pending grouped appends.')) +
-                ' No entry was submitted and no prior receiver was recovered.' }}
+                 outputs.result.?landing.orValue('unknown')!='clear' ? 'target landing could not be established.' :
+                 'a queue receiver is already recorded; inspect its exact receipt.') }}
       - to: submit
         when: outputs.result.verified
       - to: done
@@ -176,6 +190,11 @@ state:
               max_items: 50
               content: ${{ jq([inputs.content,{'verification_policy':inputs.policy,'documents':inputs.documents}], 'add') }}
               artifacts: ${{ [inputs.content.thinpack_ref] + inputs.documents.map(k,inputs.documents[k]) }}
+        catch:
+        - when: failure.kind!='cancellation'
+          continue:
+            outputs:
+              submission_failure: ${{ json_parse(json_stringify(failure)) }}
       inputs:
         inline: ${{ inputs.inline }}
         receiver: >-
@@ -203,7 +222,8 @@ state:
       outputs:
         inline: ${{ inputs.inline }}
         receipt: "${{ inputs.inline ? sequence.inline_batch.outputs : {} }}"
-        receiver: "${{ inputs.inline ? {} : sequence.batch.outputs.items[0] }}"
+        receiver: "${{ inputs.inline || size(sequence.batch.outputs.?items.orValue([]))==0 ? {} : sequence.batch.outputs.items[0] }}"
+        submission_failure: ${{ sequence.?batch.orValue({}).?outputs.orValue({}).?submission_failure.orValue({}) }}
         inline_publication: >-
           ${{ inputs.inline ? {'context':sequence.inline_batch.outputs.publication_context,'policy':inputs.policy} : {} }}
       catch:
@@ -215,6 +235,17 @@ state:
             summary: ${{ failure.message }}
             failure: ${{ json_parse(json_stringify(failure)) }}
       transitions:
+      - to: done
+        when: >-
+          !outputs.inline && !nonempty(outputs.receiver.?job_id.orValue(''))
+        payload:
+          result:
+            status: stuck
+            submission_uncertain: true
+            changeid: ${{ inputs.contribution.changeid }}
+            branch: ${{ states.identify.outputs.result.branch }}
+            failure: ${{ outputs.submission_failure }}
+            summary: ${{ 'Queue start for ' + inputs.contribution.changeid + ' returned no confirmed receiver. ' + outputs.submission_failure.?message.orValue('Missing receiver identity.') }}
       - to: receipt
         when: outputs.inline
         payload:
@@ -229,6 +260,12 @@ state:
           job: ${{ states.submit.outputs.receiver.job_id }}
         wait: {on: job, condition: complete}
         return_when: terminal
+      catch:
+      - when: failure.kind!='cancellation'
+        to: unavailable
+        payload:
+          summary: ${{ 'The queue receiver was submitted. Inspect its receipt. ' + failure.message }}
+          failure: ${{ json_parse(json_stringify(failure)) }}
       transitions:
       - to: receipt
         when: outputs.status=='completed' && outputs.result.job==states.submit.outputs.receiver.job_id

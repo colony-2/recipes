@@ -7,8 +7,30 @@ cases:
       root:
         file_sources:
           recipes/merge-queue: ../../recipes/merge-queue
-        files: {README.md: Integration routing fixture.}
-  mocks: &native
+          merge-batch.yaml: ../../merge-batch.yaml
+          merge-check.yaml: ../../merge-check.yaml
+          recipes/adaptive3: ../../recipes/adaptive3
+          .c2/recipes/hooks/build/verify.yaml: fixtures/legacy-submit-verify.yaml
+        files:
+          README.md: Integration routing fixture.
+          .c2/recipes/hooks/build/publish.yaml: |
+            id: publish
+            inputs:
+              merged: ${{ inputs.merged_hash }}
+            sequence:
+            - id: publish_source
+              op: command_execution
+              const: true
+              inputs:
+                env:
+                  MERGED: ${{ inputs.merged }}
+                run: test "$(git rev-parse HEAD)" = "$MERGED" && test "$(cat contribution.txt)" = 'change B'
+            outputs:
+              api_version: c2.build-hook/v1
+              status: passed
+              summary: Published the merged contribution in the fixture.
+              artifact_refs: {}
+  mocks: &queue_run
     ops:
     - &command
       match: {op: command_execution}
@@ -22,20 +44,124 @@ cases:
       match: {op: squash}
       repeat: true
       behavior: {mode: passthrough}
+    - match: {op: merge}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions: &submitted
+  - type: cel_true
+    expr: >-
+      outputs.issue=='' && calls.filter(c,c.op=='recipes.run').size()==1 &&
+      calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].grouping.content.changeid==outputs.candidate.changeid &&
+      outputs.result.status=='ready' && outputs.result.publication.merged_hash==outputs.candidate.head_hash &&
+      outputs.result.publish.status=='passed' && calls.filter(c,c.node_path.endsWith('/publish_source')).size()==1
+- id: first-submit-enqueues-once
+  type: integration_case
+  inputs: {first: true}
+  runtime: *runtime
+  mocks: *queue_run
+  assertions: *submitted
+- id: saved-legacy-verification-submits-the-proven-contribution
+  type: integration_case
+  runtime: *runtime
+  inputs: {legacy: matching}
+  mocks: *queue_run
+  assertions:
+  - type: cel_true
+    expr: outputs.issue=='' && outputs.result.status=='ready' && outputs.result.publication.merged_hash==outputs.candidate.head_hash && calls.filter(c,c.op=='recipes.run').size()==1 &&
+      calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].grouping.content.verification.identity.base==outputs.candidate.base_hash
+  - type: cel_true
+    expr: calls.exists(call,call.node_path.endsWith('/legacy_verification') && call.outputs.stdout=='matched')
+- &lost_start
+  id: lost-start-response-is-not-submitted-again
+  type: integration_case
+  inputs: {retry_submit: true}
+  runtime: *runtime
+  mocks:
+    ops:
+    - *command
+    - *queue
+    - *squash
+    - match: {op: recipes.run}
+      behavior: {mode: fail, error: {message: Lost grouped start response.}}
   assertions:
   - type: cel_true
     expr: >-
-      outputs.issue=='' && calls.filter(call,call.node_path.contains('adaptive3-merge-queue-submit/identify/')).exists(call,
-        call.inputs.inputs.request.expected_head==outputs.candidate.head_hash && call.inputs.inputs.request.expected_base==outputs.candidate.base_hash &&
-        call.inputs.inputs.request.check_changeid==outputs.candidate.changeid && call.inputs.inputs.request.submitted_at=='')
+      outputs.record.integration.submission_uncertain && outputs.record.integration.changeid==outputs.candidate.changeid &&
+      outputs.retry.status=='stuck' && outputs.retry.summary.contains('previous queue start') && calls.filter(c,c.op=='recipes.run').size()==1
+- <<: *lost_start
+  id: lost-start-remains-uncertain-after-another-change
+  inputs: {retry_submit: true, retry_after_other_change: true}
+- id: recorded-receiver-prevents-duplicate-submit
+  type: integration_case
+  inputs: {retry_submit: true}
+  runtime: *runtime
+  mocks:
+    ops:
+    - *command
+    - *queue
+    - *squash
+    - match: {op: recipes.run}
+      behavior: {mode: return, outputs: {items: [{job_id: receiver-B, tenant_id: fixture}]}}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {status: pending}}
+  assertions:
+  - type: cel_true
+    expr: outputs.retry.summary.contains('already recorded') && calls.filter(c,c.op=='recipes.run').size()==1
+- &legacy_rejected
+  id: legacy-submit-rejects-different-verified-workspace-head
+  type: integration_case
+  runtime: *runtime
+  inputs: {legacy: wrong-workspace}
+  mocks: &native
+    ops: [*command, *queue, *squash]
+  assertions:
+  - &rejected_at_gate
+    type: cel_true
+    expr: outputs.issue.contains('same prepared contribution') && !calls.exists(call,call.node_path.contains('adaptive3-merge-queue-submit/identify/'))
   - &no_effect
     type: cel_true
     expr: '!calls.exists(call,call.op in ["sub_job","recipes.run","recipe.await_result_soft","merge"])'
   - type: cel_true
+    expr: calls.exists(call,call.node_path.endsWith('/legacy_verification') && call.outputs.stderr.contains('Saved verification workspace does not match'))
+- <<: *legacy_rejected
+  id: legacy-submit-rejects-different-identity-head
+  inputs: {legacy: wrong-identity-head}
+  assertions: &early_rejection
+  - *rejected_at_gate
+  - *no_effect
+  - type: cel_true
+    expr: '!calls.exists(call,call.node_path.endsWith("/legacy_verification"))'
+- <<: *legacy_rejected
+  id: legacy-submit-rejects-different-preparation-base
+  inputs: {legacy: wrong-preparation-base}
+  assertions:
+  - *rejected_at_gate
+  - *no_effect
+  - type: cel_true
+    expr: calls.exists(call,call.node_path.endsWith('/legacy_verification') && call.outputs.stderr.contains('Saved preparation has a different Git base or head'))
+- <<: *legacy_rejected
+  id: submit-does-not-fallback-for-a-genuine-identity-base-mismatch
+  inputs: {legacy: wrong-identity-base}
+  assertions: *early_rejection
+- <<: *legacy_rejected
+  id: legacy-submit-rejects-different-contribution
+  inputs: {legacy: matching, accepted: false}
+  assertions: *early_rejection
+- <<: *legacy_rejected
+  id: legacy-submit-rejects-acceptance-without-saved-proof
+  inputs: {legacy: missing-proof}
+  assertions: *early_rejection
+- <<: *legacy_rejected
+  id: legacy-submit-rejects-a-failed-saved-command
+  inputs: {legacy: failed-command}
+  assertions:
+  - *rejected_at_gate
+  - *no_effect
+  - type: cel_true
     expr: >-
-      outputs.result.status=='stuck' && outputs.result.summary.contains(outputs.candidate.changeid+' on refs/heads/main') &&
-      outputs.result.summary.contains('not found in current target history') && outputs.result.summary.contains('pending grouped appends') &&
-      outputs.record.integration==outputs.prior && outputs.record.merge_state.prior=='A receipt'
+      outputs.record.verification.result.failure.attrs.command.exit_code==1 &&
+      calls.exists(call,call.node_path.endsWith('/legacy_verification') &&
+        call.outputs.stderr.contains('Missing or ambiguous prepared or verified task'))
 - id: mismatched-acceptance-does-not-submit-B
   type: integration_case
   inputs: {accepted: false}
@@ -69,7 +195,7 @@ cases:
   - type: cel_true
     expr: >-
       outputs.result.status=='stuck' && outputs.result.summary.contains('target landing could not be established') &&
-      outputs.result.summary.contains('already submitted') && outputs.record.integration==outputs.prior
+      outputs.record.integration==outputs.prior
   - *no_effect
 - id: recover-follows-receiver-A-not-B-or-stale-repair
   type: integration_case

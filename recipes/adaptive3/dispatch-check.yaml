@@ -9,6 +9,16 @@ sequence:
   when: inputs.action.?primitive.orValue('')=='finish'
   include: ./completion-check.yaml
   inputs: {record: "${{ inputs.record }}", return_patch: "${{ inputs.action.?return_patch.orValue(false) }}"}
+- id: legacy_verification
+  when: >-
+    inputs.valid && vars.submit && vars.accepted && vars.verified && vars.changed && vars.assessed && vars.source=='outcome' &&
+    vars.matches_contribution && vars.legacy_base &&
+    vars.verification.?result.orValue({}).?status.orValue('')=='passed' &&
+    size(vars.verification.result.?artifact_refs.orValue({}))>0
+  include: ./legacy-submit-verification.yaml
+  inputs:
+    contribution: ${{ vars.contribution }}
+    artifacts: ${{ vars.verification.result.artifact_refs }}
 vars:
   name: ${{ inputs.action.?primitive.orValue('invalid') }}
   record: ${{ inputs.record }}
@@ -23,6 +33,15 @@ vars:
     ${{ inputs.record.?plan.orValue({}).?status.orValue('')=='accepted' && inputs.record.plan.?receipt.orValue({}).?actor.orValue({}).?kind.orValue('')=='human' }}
   screenshots: ${{ inputs.record.?work.orValue({}).?ui_screenshots.orValue(null) }}
   package: ${{ inputs.record.?package_proposal.orValue({}) }}
+  submit: ${{ inputs.action.?primitive.orValue('')=='integrate' && inputs.action.?integration_action.orValue('')=='submit' }}
+  contribution: ${{ inputs.record.?accepted.orValue({}).?contribution.orValue({}) }}
+  verification: ${{ inputs.record.?verification.orValue({}) }}
+  identity: ${{ inputs.record.?verification.orValue({}).?identity.orValue({}) }}
+  matches_contribution: >-
+    ${{ [inputs.record.?accepted.orValue({}).?contribution.orValue({})].exists(contribution,
+        size(contribution)>0 && contribution==inputs.record.?verification.orValue({}).?contribution.orValue({}) &&
+        contribution.?head_hash.orValue(null)==inputs.record.?verification.orValue({}).?identity.orValue({}).?candidate.orValue('')) }}
+  legacy_base: ${{ inputs.record.?verification.orValue({}).?identity.orValue({}).?base.orValue('')=='__C2_SENTINEL_GIT_EXECUTION_BASE__' }}
 outputs:
   issue: >-
     ${{ !inputs.valid ? 'The delegate returned an invalid action. Try again.'
@@ -49,10 +68,10 @@ outputs:
       (vars.screenshots.desktop==vars.screenshots.mobile || ![vars.screenshots.desktop,vars.screenshots.mobile].all(k,k in inputs.action.documents && k.matches('(?i)[.](png|jpe?g|webp)$'))) ? 'Select the two distinct desktop and mobile feature screenshots from the outcome. Return to the author if either is missing.'
     : vars.name=='present' && vars.present=='packages' && size(vars.package)==0 ? 'Prepare the exact package proposal first.'
     : vars.name=='integrate' && (!vars.accepted || !vars.verified || !vars.changed || !vars.assessed || vars.source!='outcome') ? 'Integration needs the accepted outcome and the matching verified change.'
-    : vars.name=='integrate' && inputs.action.?integration_action.orValue('')=='submit' &&
-      (!has(vars.record.accepted.contribution) || vars.record.accepted.contribution!=vars.record.verification.?contribution.orValue({}) ||
-       vars.record.verification.?identity.orValue({}).?candidate.orValue('')!=vars.record.accepted.contribution.?head_hash.orValue(null) ||
-       vars.record.verification.?identity.orValue({}).?base.orValue('')!=vars.record.accepted.contribution.?base_hash.orValue(null)) ? 'Submit needs the acceptance and successful verification for the same prepared contribution.'
+    : vars.submit && !vars.matches_contribution ? 'Submit needs the same prepared contribution in acceptance and verification, including the verified head. Inspect both saved records.'
+    : vars.submit && vars.legacy_base && !sequence.?legacy_verification.orValue({}).?outputs.orValue({}).?matched.orValue(false) ? 'The saved verification has a placeholder base and its original check could not be matched to the same prepared contribution. Run fresh Verify on the saved candidate.'
+    : vars.submit && !vars.legacy_base && vars.identity.?base.orValue('')!=vars.contribution.?base_hash.orValue(null) ?
+      'Verify and Submit need the same prepared contribution. Verified base ' + vars.identity.?base.orValue('(missing)') + ', prepared base ' + vars.contribution.?base_hash.orValue('(missing)') + '.'
     : vars.name=='check_delivery' && (!vars.landed || !nonempty(inputs.action.?instruction.orValue(''))) ? 'Name the consumer check for the landed candidate.'
     : vars.name=='finish' ? sequence.completion.outputs.issue
     : '' }}

@@ -505,17 +505,31 @@ state:
           require_verification: ${{ inputs.require_verification }}
           documents: ${{ sequence.publication_documents.outputs.documents }}
           accepted: ${{ inputs.record.accepted }}
-          verification: ${{ inputs.record.verification }}
+          verification: >-
+            ${{ inputs.integration_action=='submit' && inputs.record.verification.?identity.orValue({}).?base.orValue('')=='__C2_SENTINEL_GIT_EXECUTION_BASE__'
+              ? jq(inputs.record.verification,'.identity.base=.contribution.base_hash') : inputs.record.verification }}
           contribution: ${{ inputs.record.verification.?contribution.orValue({}) }}
           merge_state: ${{ inputs.record.?merge_state.orValue({}) }}
-          queue_history: ${{ inputs.record.?integration.orValue({}) }}
+          queue_history: >-
+            ${{ inputs.integration_action!='recover' && nonempty(inputs.record.verification.?contribution.orValue({}).?changeid.orValue('')) &&
+                 inputs.record.verification.contribution.changeid!=inputs.record.?integration.orValue({}).?changeid.orValue('')
+              ? inputs.record.?queue_attempts.orValue({})[?inputs.record.verification.contribution.changeid].orValue(inputs.record.?integration.orValue({}))
+              : inputs.record.?integration.orValue({}) }}
       outputs:
         result: ${{ sequence.land.outputs.response }}
         patch: >-
-          ${{ {'integration':inputs.integration_action=='submit' && sequence.land.outputs.response.status!='ready'
-                ? inputs.record.?integration.orValue({}) : (inputs.integration_action=='recover'
-                  ? jq([inputs.record.?integration.orValue({}),sequence.land.outputs.response],'add') : sequence.land.outputs.response),
-              'merge_state':sequence.land.outputs.merge_state,'documents':jq([inputs.record.documents,sequence.land.outputs.artifacts],'add')} }}
+          ${{ jq([inputs.record,inputs.integration_action,sequence.land.outputs],
+            '''def attempt:
+              if .changeid and (.receiver or .submission_uncertain) then
+                {(.changeid): ({changeid,status,receiver,branch,repair_job,initial_submitted_at,submission_uncertain,rejected_changeid}
+                               | with_entries(select(.value != null)))}
+              else {} end;
+            . as [$old,$choice,$land] | $land.response as $r |
+            (if $choice=="recover" then (($old.integration // {}) + $r)
+             elif $choice=="submit" and $r.status!="ready" and ($r.receiver // $r.submission_uncertain)==null then ($old.integration // {})
+             else $r end) as $current |
+            {integration:$current,merge_state:$land.merge_state,documents:($old.documents + $land.artifacts),
+             queue_attempts:(($old.queue_attempts // {}) + ($old.integration | attempt) + ($current | attempt))}''') }}
     check_delivery:
       inputs:
         record: ${{ inputs.record }}

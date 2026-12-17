@@ -1,0 +1,110 @@
+id: adaptive3-legacy-submit-verification
+inputs:
+  contribution: ${{ inputs.contribution }}
+  artifacts: ${{ inputs.artifacts }}
+sequence:
+- id: legacy_verification
+  op: command_execution
+  const: true
+  execution_needs:
+    packages:
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3
+  inputs:
+    env:
+      SUBMIT_PROOF: >-
+        ${{ json_stringify({'cell':context.workflow.cell,'contribution':inputs.contribution,
+          'artifacts':inputs.artifacts}) }}
+    run: |
+      python3 - <<'PY'
+      import json
+      import os
+      from pathlib import Path
+      import re
+      import subprocess
+      import sys
+      import tempfile
+
+      def require(condition, message):
+          if not condition:
+              raise ValueError(message)
+
+      def stored_key(reference):
+          return reference['stored']['key'] if reference.get('kind') == 'stored' else {}
+
+      def prove(request, read):
+          contribution = request['contribution']
+          base, head = contribution['base_hash'], contribution['head_hash']
+          require(all(re.fullmatch('[0-9a-f]{40}', value) for value in (base, head)), 'Missing actual contribution hashes')
+          pack = stored_key(contribution['thinpack_ref'])
+          job = pack['jobId']
+          require(pack['name'] == '__git_state_thin_pack__', 'Missing prepared Git evidence')
+          checks = [stored_key(ref) for ref in request['artifacts'].values()]
+          checks = [key for key in checks if key.get('jobId') == job and key.get('taskOrdinal', 0) > pack['taskOrdinal']]
+          require(checks, 'No saved verification from the preparation job')
+
+          preparation, verification = [], []
+          cursor, seen = None, set()
+          while True:
+              args = ['--cursor', cursor] if cursor else []
+              page = read('log', job, '--json', '--limit', '100', *args)
+              require(page['job']['id'] == job and page['job']['cell'] == request['cell'], 'Wrong evidence job or cell')
+              for task in page.get('tasks', []):
+                  if task.get('status') != 'succeeded' or task.get('cell') != request['cell']:
+                      continue
+                  path = task.get('path', '')
+                  keys = [stored_key(artifact['reference']) for artifact in task.get('artifacts', []) if artifact.get('availability') == 'stored']
+                  if task['type'] == 'squash:squash' and path.endswith('/adaptive3-merge-queue-prepare/squash') and pack in keys:
+                      preparation.append(task)
+                  if (task['type'] == 'command_execution:command_execution'
+                      and '/adaptive3-verify-candidate/run/run/adaptive3-hooks/verify/verify/' in path
+                      and any(key in checks for key in keys)):
+                      verification.append(task)
+              cursor = page.get('next_cursor')
+              if not cursor:
+                  break
+              require(cursor not in seen, 'Repeated evidence cursor')
+              seen.add(cursor)
+
+          require(len(preparation) == len(verification) == 1, 'Missing or ambiguous prepared or verified task')
+
+          def occurrence(task):
+              return ['--task', task['id'], '--attempt', str(task['attempt'])]
+
+          prepared = read('log', job, *occurrence(preparation[0]), '--field', '')
+          require((prepared['squashed_commits']['base_hash'], prepared['squashed_hash']) == (base, head),
+                  'Saved preparation has a different Git base or head')
+          task = verification[0]
+          command = read('log', job, *occurrence(task), '--field', '')
+          require(command['success'] is True and command['exit_code'] == 0 and command['timed_out'] is False,
+                  'Saved verification command did not pass')
+          snapshot = read('snapshot', job, *occurrence(task), '--boundary', 'before', '--json')['snapshot']
+          require((snapshot['job_id'], snapshot['task'], snapshot['attempt']) == (job, task['id'], task['attempt']),
+                  'Wrong verification snapshot')
+          workspaces = [workspace for workspace in snapshot['workspaces']
+                        if workspace['cell'] == request['cell'] and workspace['task'] == task['id']
+                        and workspace['attempt'] == task['attempt'] and workspace['boundary'] == 'before']
+          require(len(workspaces) == 1 and workspaces[0]['availability'] == 'available' and
+                  (workspaces[0]['base_commit'], workspaces[0]['head_commit']) == (base, head),
+                  'Saved verification workspace does not match the prepared Git base and head')
+
+      with tempfile.TemporaryDirectory() as scratch:
+          output = Path(scratch) / 'result.json'
+
+          def read(*args):
+              output.unlink(missing_ok=True)
+              subprocess.run(['c2j', 'job', *args, '--output', str(output)], check=True, stdout=subprocess.DEVNULL)
+              return json.loads(output.read_bytes())
+
+          try:
+              prove(json.loads(os.environ['SUBMIT_PROOF']), read)
+          except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as error:
+              print(f'Legacy Submit verification not established: {error}', file=sys.stderr)
+          else:
+              print('matched')
+      PY
+  catch:
+  - when: failure.kind != 'cancellation'
+    continue:
+      outputs: {}
+outputs:
+  matched: ${{ sequence.legacy_verification.outputs.?stdout.orValue('')=='matched' }}
