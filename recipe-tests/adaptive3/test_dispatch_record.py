@@ -63,11 +63,39 @@ class DispatchRecord(unittest.TestCase):
                 updated = apply_update('record_validation', 'implementation', old, result, '{}')
                 self.assertEqual(updated['accepted'], accepted if settings['publish'] else {})
 
+    def test_open_finding_survives_repair_and_unrelated_checks(self):
+        finding = {'status': 'changes', 'summary': 'Stale writes still succeed.'}
+        failed = {'result': finding, 'source': 'independent review'}
+        record = apply_update('record_validation', 'outcome', {}, failed, '{}')
+        turn = {'response': {}, 'artifacts': {}, 'documents': {}, 'jobs': []}
+        record.update(apply_update('record_work', record, 'implementation', turn, {}))
+        checked = {'result': {'status': 'checked'}, 'source': 'candidate verification'}
+        record.update(apply_update('record_validation', 'implementation', record, checked, '{}'))
+        self.assertTrue(record['verified'])
+        self.assertEqual(record['review_due'], {'outcome': finding})
+        passed = {'source': 'independent review', 'result': {'status': 'passed'}}
+        record.update(apply_update('record_validation', 'outcome', record, passed, '{}'))
+        self.assertEqual(record['review_due'], {})
+
+    def test_checks_do_not_create_coverage_or_restore_a_different_approval(self):
+        old = {'verified': True, 'plan': {'human': {'response': {'direction': 'accept_fully'}}},
+               'accepted': {'result': {'status': 'accepted'}}}
+        checked = {'result': {'status': 'checked'}, 'candidate': {'equivalent': False}}
+        result = apply_update('record_validation', 'outcome', old, checked, '{}')
+        self.assertEqual(result['accepted'], {})
+
+    def test_owner_notes_survive_unrelated_actions_without_granting_authority(self):
+        action = {'primitive': 'wait', 'handoff': 'Inventory succeeded. Apply still needs approval.'}
+        record = apply_update('update_record', {}, {}, action, {}, 0)
+        record = apply_update('update_record', record, {}, {'primitive': 'direction'}, {}, 0)
+        self.assertEqual(record['handoff'], action['handoff'])
+        self.assertNotIn('accepted', record)
+
     def test_only_changing_authored_phase_reopens_the_distinct_allowance(self):
         record = {'source': 'direction', 'consulted': 10, 'documents': {}}
         turn = {'response': {}, 'artifacts': {}, 'documents': {}, 'jobs': []}
         for stage, expected in [('direction', 10), ('preparation', 0), ('direction', 0)]:
-            record.update(apply_update('record_work', record, stage, 'planning', {}, turn, {}))
+            record.update(apply_update('record_work', record, stage, turn, {}))
             self.assertEqual(record['consulted'], expected)
 
     def test_progress_review_retains_six_recent_outcomes_and_the_human_reply(self):

@@ -44,6 +44,8 @@ state:
         feedback: ${{ transition.payload.?feedback.orValue(inputs.feedback) }}
         turns: ${{ transition.payload.?turns.orValue(null) }}
         requester_session: ${{ transition.payload.?requester_session.orValue(inputs.requester) }}
+        # Preserve the outer checkpoint even if a nested exchange exhausts its allowance.
+        owner_session: ${{ state_output('call','owner_session',inputs.requester) }}
         sender: ${{ transition.payload.?sender.orValue(context.workspace.cell) }}
         mode: ${{ transition.payload.?mode.orValue(inputs.mode) }}
         parents: ${{ transition.payload.?parents.orValue([]) }}
@@ -77,6 +79,8 @@ state:
           ${{ inputs.turns!=null ? inputs.turns : jq([inputs.agreements,inputs.cell,inputs.thread],vars.open_exchange).?turns.orValue([]) }}
         sender: ${{ inputs.sender }}
         requester_session: ${{ inputs.requester_session }}
+        owner_session: >-
+          ${{ size(inputs.parents)==0 ? inputs.requester_session : inputs.owner_session }}
       transitions:
       - to: exhausted
         when: outputs.used >= vars.limit || outputs.started > inputs.remaining || size(outputs.parents) >= 4
@@ -159,7 +163,7 @@ state:
           repairs: ${{ states.call.outputs.repairs+1 }}
           used: ${{ states.call.outputs.used }}
           session: ${{ outputs.session }}
-      - to: record
+      - to: resolution
         when: outputs.result.status != 'accepted' && states.call.outputs.mode != 'advice' && size(states.call.outputs.parents)==0
         payload:
           turns: ${{ states.call.outputs.turns + [{'cell':states.call.outputs.sender,'text':states.call.outputs.request},{'cell':inputs.cell,'text':outputs.result.summary}] }}
@@ -203,7 +207,7 @@ state:
       transitions:
       - to: respond
         when: states.advice.outputs.work.?negotiation_reply.orValue('') in ['question','alternative'] || nonempty(states.advice.outputs.work.?assignment.orValue(''))
-      - to: record
+      - to: resolution
         when: 'true'
         payload:
           turns: ${{ outputs.turns }}
@@ -215,13 +219,13 @@ state:
         cell: ${{ states.call.outputs.sender }}
       inputs:
         prompt: |-
-          You represent the requesting cell. Parent objective: {{ inputs.objective }}
+          You represent the requesting cell. Prefer a supported existing route. Agree only if a real gap justifies the offer. Parent objective: {{ inputs.objective }}
           ${{ size(inputs.shared_review)>0 && size(states.call.outputs.parents)==0 ? vars.review_context : '' }}
           Distinguish the owner's proposed conditions from the requester's authorization. Quote and cite the relevant exchange when scope is disputed. Challenge a restriction that no person or cell contract imposed. Read the receiving owner's actual reply and proposed terms below. Answer its question,
           give concrete evidence of any remaining gap, agree to the exact offered assignment,
           or close this request with the reason. If someone must land an offered patch, establish
           who will do so before agreeing. If the offer changes the assigned scope, close with the
-          open choice for the delegate. Return reply, agree, or close with your words in summary.
+          open choice for the job owner. Return reply, agree, or close with your words in summary.
           ${{ json_stringify(states.owner_reply.outputs.turns) }}
         session: ${{ states.call.outputs.requester_session }}
         read_only: true
@@ -254,32 +258,46 @@ state:
         payload:
           turns: ${{ states.owner_reply.outputs.turns + [{'cell':states.call.outputs.sender,'text':outputs.response.summary}] }}
           used: ${{ states.call.outputs.used+1 }}
+          requester_session: ${{ outputs.session }}
           terms: ${{ states.advice.outputs.work.?assignment.orValue('') }}
           issue: ${{ outputs.response.summary }}
           summary: ${{ 'After ' + string(vars.limit) + ' rounds with ' + states.call.outputs.cell + ', the requester still needs an answer. ' + outputs.response.summary }}
-      - to: record
+      - to: resolution
         when: 'true'
         payload:
           turns: ${{ states.owner_reply.outputs.turns + [{'cell':states.call.outputs.sender,'text':outputs.response.summary}] }}
+          requester_session: ${{ outputs.session }}
           resolution: ${{ states.advice.outputs.work.summary + '\n\n' + outputs.response.summary }}
           assignment: >-
             ${{ outputs.response.status == 'agree' ? states.advice.outputs.work.?assignment.orValue('') : '' }}
-          unresolved: ${{ !(outputs.response.status in ['agree','close']) }}
+          unresolved: ${{ outputs.response.status!='close' && !(outputs.response.status=='agree' && nonempty(states.advice.outputs.work.?assignment.orValue(''))) }}
+    resolution:
+      sequence: []
+      inputs:
+        decision: ${{ transition.payload }}
+        requester: ${{ transition.payload.?requester_session.orValue(states.call.outputs.requester_session) }}
+      outputs:
+        requester: ${{ inputs.requester }}
+        decision: ${{ inputs.decision }}
+      transitions:
+      - to: record
+        when: 'true'
     record:
       include: ./negotiation-report.yaml
       inputs:
         owner: ${{ states.call.outputs.cell }}
         objective: ${{ inputs.objective }}
-        turns: ${{ transition.payload.turns }}
-        resolution: ${{ transition.payload.resolution }}
-        assignment: ${{ transition.payload.assignment }}
-        unresolved: ${{ transition.payload.?unresolved.orValue(false) }}
+        turns: ${{ states.resolution.outputs.decision.turns }}
+        resolution: ${{ states.resolution.outputs.decision.resolution }}
+        assignment: ${{ states.resolution.outputs.decision.assignment }}
+        unresolved: ${{ states.resolution.outputs.decision.?unresolved.orValue(false) }}
       transitions:
       - to: negotiated
         when: 'true'
     negotiated:
       sequence: []
       inputs:
+        requester_session: ${{ states.resolution.outputs.requester }}
         agreement:
           cell: ${{ states.call.outputs.cell }}
           work: ${{ jq(states.advice.outputs.work,'{title,delivery_recipe}|with_entries(select(.value != null))') }}
@@ -295,10 +313,12 @@ state:
             ${{ states.record.outputs.unresolved ? {'rounds':states.call.outputs.used+1,'turns':states.record.outputs.turns} : {} }}
       outputs:
         agreement: ${{ inputs.agreement }}
+        requester_session: ${{ inputs.requester_session }}
       transitions:
       - to: return_to_owner
         when: size(states.call.outputs.parents)>0
         payload:
+          requester_session: ${{ outputs.requester_session }}
           result: >-
             ${{ jq([states.advice.outputs.work,{'thread':outputs.agreement.thread,'assignment':outputs.agreement.assignment,'summary':states.record.outputs.resolution}],'add') }}
           agreements: ${{ jq([states.call.outputs.agreements,outputs.agreement,states.call.outputs.thread],vars.update_agreements) }}
@@ -307,6 +327,7 @@ state:
         when: 'true'
         payload:
           agreement: ${{ outputs.agreement }}
+          requester_session: ${{ outputs.requester_session }}
           result: >-
             ${{ jq([states.advice.outputs.work,{'thread':outputs.agreement.thread,'assignment':outputs.agreement.assignment,'summary':states.record.outputs.resolution,'status':states.record.outputs.unresolved ? 'stuck' : 'ready'}],'add') }}
           documents: ${{ states.advice.outputs.documents }}
@@ -314,6 +335,7 @@ state:
       sequence: []
       outputs:
         parent: ${{ inputs.parent }}
+        session: ${{ inputs.session }}
         agreements: ${{ inputs.agreements }}
         reply: ${{ inputs.reply }}
         documents: ${{ inputs.documents }}
@@ -333,14 +355,17 @@ state:
           sender: ${{ outputs.parent.sender }}
           requester_session: ${{ outputs.parent.requester_session }}
           used: ${{ outputs.parent.used }}
-          session: ${{ outputs.parent.session }}
+          session: ${{ outputs.session }}
       inputs:
         agreements: ${{ transition.payload.?agreements.orValue(states.call.outputs.agreements) }}
+        session: ${{ transition.payload.?requester_session.orValue(states.call.outputs.requester_session) }}
         parent: ${{ states.call.outputs.parents[size(states.call.outputs.parents)-1] }}
         reply: ${{ transition.payload.?result.orValue(states.advice.outputs.work) }}
         documents: ${{ transition.payload.?documents.orValue(states.advice.outputs.documents) }}
     exhausted:
       inputs:
+        requester: >-
+          ${{ size(states.call.outputs.parents)==0 ? transition.payload.?requester_session.orValue(states.call.outputs.requester_session) : states.call.outputs.owner_session }}
         agreements: ${{ states.call.outputs.agreements }}
         parents: ${{ states.call.outputs.parents }}
         used: ${{ transition.payload.?used.orValue(states.call.outputs.used) }}
@@ -356,6 +381,7 @@ state:
           enclosing: ${{ jq(states.call.outputs.parents,'map({cell,thread,request,turns})') }}
       sequence: []
       outputs:
+        requester: ${{ inputs.requester }}
         result: ${{ inputs.result }}
         agreements: >-
           ${{ jq([inputs.agreements,inputs.parents +
@@ -365,6 +391,7 @@ state:
       - to: done
         when: 'true'
         payload:
+          requester_session: ${{ outputs.requester }}
           result: ${{ outputs.result }}
           documents: ${{ states.call.outputs.documents }}
     stuck:
@@ -386,7 +413,7 @@ state:
       - to: done
         when: inputs.mode == 'advice'
         payload: *answer
-      - to: record
+      - to: resolution
         when: 'true'
         payload:
           turns: ${{ states.call.outputs.turns + [{'cell':states.call.outputs.sender,'text':states.call.outputs.request},{'cell':states.call.outputs.cell,'text':outputs.result.summary}] }}
@@ -405,14 +432,17 @@ state:
           documents: {}
     done:
       inputs:
+        requester: ${{ transition.payload.?requester_session.orValue(state_output('call','owner_session',inputs.requester)) }}
         agreement: ${{ transition.payload.?agreement.orValue({}) }}
       sequence: []
       outputs:
         agreement: ${{ inputs.agreement }}
+        requester: ${{ inputs.requester }}
         result: ${{ transition.payload.result }}
         documents: ${{ transition.payload.documents }}
 
 outputs:
+  requester: ${{ states.done.outputs.requester }}
   agreement: ${{ states.done.outputs.agreement }}
   agreements: >-
     ${{ jq([state_output('exhausted','agreements',state_output('call','agreements',inputs.agreements)),states.done.outputs.agreement,inputs.thread],

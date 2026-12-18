@@ -14,11 +14,15 @@ vars:
   record: ${{ inputs.record }}
   source: ${{ inputs.record.?source.orValue('') }}
   present: ${{ inputs.action.?presentation.orValue('question') }}
-  assessed: ${{ inputs.record.?assessed_stage.orValue('')==inputs.record.?source.orValue('') && inputs.record.?assessment.orValue({}).?status.orValue('') in ['passed','covered','approved_rebase'] }}
+  assessed: ${{ inputs.record.?assessed_stage.orValue('')==inputs.record.?source.orValue('') && inputs.record.?assessment.orValue({}).?status.orValue('') in ['passed','covered','approved_rebase','checked'] && !(inputs.record.?source.orValue('') in inputs.record.?review_due.orValue({})) }}
   verified: ${{ inputs.record.?verified.orValue(false) }}
   changed: ${{ inputs.record.?candidate.orValue({}).?changed.orValue(false) }}
   accepted: ${{ size(inputs.record.?accepted.orValue({}))>0 }}
   landed: ${{ inputs.record.?integration.orValue({}).?status.orValue('')=='ready' }}
+  publication_failed: >-
+    ${{ nonempty(inputs.record.?integration.orValue({}).?publication.orValue({}).?merged_hash.orValue('')) &&
+        inputs.record.?integration.orValue({}).?publish.orValue({}).?status.orValue('')=='failed' }}
+  child_target: ${{ inputs.action.?primitive.orValue('') in ['check_delivery','finish'] && nonempty(inputs.action.?job.orValue('')) }}
   plan_accepted: >-
     ${{ inputs.record.?plan.orValue({}).?status.orValue('')=='accepted' && inputs.record.plan.?receipt.orValue({}).?actor.orValue({}).?kind.orValue('')=='human' }}
   screenshots: ${{ inputs.record.?work.orValue({}).?ui_screenshots.orValue(null) }}
@@ -29,28 +33,30 @@ vars:
   prepared_change: ${{ inputs.record.?verification.orValue({}).?contribution.orValue({}) }}
 outputs:
   issue: >-
-    ${{ !inputs.valid ? 'The delegate returned an invalid action. Try again.'
+    ${{ !inputs.valid ? 'Choose a valid operation and provide its required inputs.'
     : has(inputs.record.configuration) && !(inputs.record.configuration in ['passed','skipped']) && !vars.inspect && !(vars.name in ['configure','present','upgrade_recipe','withdraw']) ? 'The configuration hook failed. Inspect its diagnostic and retry Configure.'
     : !inputs.action.documents.all(k,k in vars.record.documents) ? 'Select existing document names.'
     : vars.name=='present' && nonempty(inputs.action.?review_id.orValue('')) && !vars.record.?threads.orValue({}).exists(k,vars.record.threads[k].review_id==inputs.action.review_id) ? 'Select a review from this job or open a new subject.'
     : vars.name=='present' && vars.present=='interview' && size(vars.record.?interview.orValue([]))==0 ? 'Prepare the interview questions first.'
     : vars.name=='present' && vars.present=='document' && size(inputs.action.documents)==0 ? 'Select the document the person is being asked to review.'
     : vars.name=='withdraw' && (vars.record.?human_instruction.orValue({}).?receipt.orValue({}).?actor.orValue({}).?kind.orValue('')!='human' || (!nonempty(vars.record.human_instruction.?message.orValue('')) && vars.record.human_instruction.?direction.orValue('')!='withdraw')) ? 'Withdrawal needs the actual human instruction.'
-    : vars.name in ['implement','integrate','recover_publication'] && !vars.inspect && vars.landed ? 'This candidate has already landed. Inspect its receipt.'
+    : (vars.name=='implement' && vars.publication_failed) || (vars.name in ['implement','integrate','recover_publication'] && !vars.inspect && vars.landed) ? 'This job has already landed its contribution. Inspect its merge and publication receipts. For a new change, use Deliver and let its child own review and landing. Rejoin existing work by thread.'
     : vars.name=='recover_publication' && has(inputs.record.implementation) ? 'Use the current job’s candidate and receipt for integration.'
     : vars.name=='implement' && inputs.settings.?require_design.orValue(false) && !vars.plan_accepted ? 'The prepared plan still needs a decision to start work.'
     : vars.name=='verify' && size(vars.record.?implementation.orValue({}))==0 ? 'Obtain an implementation candidate to verify.'
-    : vars.name=='assess' && !(vars.source in ['direction','preparation','outcome']) ? 'Assess needs an authored proposal or outcome. Use Verify for an implementation.'
-    : vars.name in ['consult','negotiate','deliver'] && inputs.action.?coordination.orValue(null)==null && vars.record.?work.orValue({}).?consultation.orValue({}).?mode.orValue('') != {'consult':'advice','negotiate':'negotiate','deliver':'delivery'}[vars.name] ? 'Supply the cell and request or reuse a matching request from the author.'
+    : vars.name=='assess' && !(vars.source in ['direction','preparation','outcome']) ? 'Assess needs a proposal or outcome. Use Verify for an implementation.'
+    : vars.name in ['consult','negotiate','deliver'] && inputs.action.?coordination.orValue(null)==null && vars.record.?work.orValue({}).?consultation.orValue({}).?mode.orValue('') != {'consult':'advice','negotiate':'negotiate','deliver':'delivery'}[vars.name] ? 'Supply the cell and request or reuse a matching request from the current work.'
     : vars.name=='wait' && !nonempty(inputs.action.?job.orValue('')) ? 'Select the exact job to wait for.'
-    : vars.name=='packages' && size(vars.record.?work.orValue({}).?packages.orValue([]))==0 ? 'The author has not requested packages.'
+    : vars.name=='packages' && size(vars.record.?work.orValue({}).?packages.orValue([]))==0 ? 'Record the package request in the work result first.'
     : vars.name=='present' && vars.present=='result' && (vars.source!='outcome' || !vars.assessed || (vars.changed && !vars.verified)) ? 'Assess the outcome and verify its changed candidate before asking for a final decision.'
     : vars.name=='present' && vars.present=='result' && vars.screenshots!=null &&
-      (vars.screenshots.desktop==vars.screenshots.mobile || ![vars.screenshots.desktop,vars.screenshots.mobile].all(k,k in inputs.action.documents && k.matches('(?i)[.](png|jpe?g|webp)$'))) ? 'Select the two distinct desktop and mobile feature screenshots from the outcome. Return to the author if either is missing.'
+      (vars.screenshots.desktop==vars.screenshots.mobile || ![vars.screenshots.desktop,vars.screenshots.mobile].all(k,k in inputs.action.documents && k.matches('(?i)[.](png|jpe?g|webp)$'))) ? 'Select the two distinct desktop and mobile feature screenshots from the outcome. Capture any missing view and update the outcome.'
     : vars.name=='present' && vars.present=='packages' && size(vars.package)==0 ? 'Prepare the exact package proposal first.'
     : vars.name=='integrate' && !vars.inspect && (!vars.accepted || !vars.verified || !vars.changed || !vars.assessed || vars.source!='outcome') ? 'Integration needs the accepted outcome and the matching verified change.'
     : vars.submit && ['changeid','head_hash','base_hash'].exists(k,k in vars.approved_change && k in vars.prepared_change && vars.approved_change[k]!=vars.prepared_change[k]) ?
       'The recorded approval names a different contribution from the one selected for Submit. Inspect the approval and the selected change.'
-    : vars.name=='check_delivery' && (!vars.landed || !nonempty(inputs.action.?instruction.orValue(''))) ? 'Name the consumer check for the landed candidate.'
-    : vars.name=='finish' ? sequence.completion.outputs.issue
+    : vars.name=='finish' && nonempty(sequence.completion.outputs.issue) ? sequence.completion.outputs.issue
+    : vars.child_target && !vars.record.?children.orValue([]).exists(c,c.job_id==inputs.action.job && c.status=='completed' && nonempty(c.?integration.orValue({}).?publication.orValue({}).?merged_hash.orValue(''))) ?
+      'No collected landing for that job. Use Wait for an outstanding child, select a completed delivery, or use null for this job.'
+    : vars.name=='check_delivery' && ((!vars.child_target && !vars.landed) || !nonempty(inputs.action.?instruction.orValue(''))) ? 'Name the consumer check for the landed candidate.'
     : '' }}

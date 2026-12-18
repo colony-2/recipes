@@ -4,14 +4,14 @@
 
 | Task | First step |
 |---|---|
-| Understand who decides what in Adaptive3 | Read the [design principles](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/PRINCIPLES.md) or look up a [delegate operation](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/DELEGATE_ORCHESTRATION.md). |
+| Understand who decides what in Adaptive3 | Read the [design principles](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/PRINCIPLES.md) or look up an [owner operation](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/DELEGATE_ORCHESTRATION.md). |
 | Find your cell and permissions | Run `c2j self --json`. Read the assignment. Look in root PURPOSE.md for ownership and AGENTS.md for local practice. |
 | Find edits or attachments | Code goes in the managed worktree. Inspect inbox/work/. Put selected review files in outbox/review/. |
 | Use Docker or KVM | Run `c2j execution bases` to see declared worker configurations. For a Docker check use `execution_needs: {base: 'ubuntu*', capabilities: [docker]}`. An authorized diagnostic submission can use `--require-base 'ubuntu*' --require-capability docker`. |
 | Obtain a missing package | Return `packages` with its reference and check. Use the configured package review. A different base alone does not grant a capability. |
 | Find a decision | Read the producer’s exact task and receipt. Follow subsequent pages even when a preview ends. If a read fails, retain the diagnostic. |
 | Coordinate across cells | Read accessible code or try the interface. Only the requester opens negotiation for a change. Both cells agree before delivery. Wait on the exact prerequisite. Publish a producer before its adopter needs it. |
-| Merge, deploy or get help | The recipe owns Git integration. Check the actual release environment when deployment is required. Either author can take a genuine impasse to the delegate. |
+| Merge, deploy or get help | The recipe owns Git integration. Check the actual release environment when deployment is required. The owner brings unresolved decisions to the requester. |
 
 [C2 guide index](https://github.com/colony-2/recipes/blob/main/guides/README.md) · [Task workspace](https://github.com/colony-2/recipes/blob/main/guides/TASK_EXECUTION_CONTEXT_REFERENCE.md) · [Job inspection](https://github.com/colony-2/recipes/blob/main/guides/JOB_INSPECTION_PLAYBOOK.md) · [Worker and hook setup](https://github.com/colony-2/recipes/blob/main/guides/BUILD_HOOKS_USER_GUIDE.md)
 
@@ -31,12 +31,27 @@ Check response_source and actor.provenance. A reported or automated receipt can 
 Use the recorded source when attributing their words. Check the decision and its scope. Ask for approval when a complete read finds
 a missing decision. If inspection failed, resolve that read first.
 
+## Jobs, tasks and sessions
+
+A **job** is one durable run of a recipe in a cell. A **task** runs one operation in a workspace. A **session** is the conversation an agent can resume across tasks. In Adaptive3 the same owner chooses the next operation, works on it and reads the result. Restarting the conversation leaves the job’s work, decisions and merge history intact.
+
+| When | The owner | The framework |
+| --- | --- | --- |
+| Working on a change | Edits during Implement, runs focused checks and decides what to fix | Restores the managed worktree and saves edits between tasks |
+| Asking for a decision | Chooses the question, relevant files and review subject. Reads the answer in context | Presents the form, waits and records the submission and its source |
+| Verifying and landing | Chooses Verify and Integrate when ready. Checks the actual effect against the request | Checks prerequisites, runs configured hooks and returns verification, merge and publication receipts |
+| Assigning work | Specifies the outcome, decisions and evidence. Chooses when to collect it and what remains | Starts or rejoins a job on Deliver. Wait collects the named job’s result |
+
+A job can answer a question without merging anything. An Adaptive3 build can revise one local contribution many times before merging it. For a second merge, give a separate job that work **before** opening its plan review. The job that presents a plan owes any final review the person chooses there.
+
+For example, inventory can land and publish successfully while the requested VM still does not exist. After authorization, assign the activation change to a same-cell child. Collect its result. If login proof is missing, use Check_delivery with the child’s job ID and the exact check. Report the deployment with that ID on Finish. The original owner remains responsible for the complete answer.
+
 ## Workspaces and saved work
 
 You act for the named cell in this c2 job. You own its repository and local design
 choices. Use your judgment for local work.
 c2j persists repository changes after each writable task and stores outbox files.
-For a change, the implementer runs focused checks. The recipe runs the configured verify hook against the candidate before merge. Check the merge receipt for the landed commit and the publish hook result for what happened afterward.
+A task’s shell state and manually installed tools may disappear. A publisher can have access the worker lacks. Check the configured hook and its receipts before concluding that the job needs more access.
 
 ## Dependencies and publication
 
@@ -55,7 +70,7 @@ If the caller needs a published artifact, check the configured publication resul
 A merge can succeed before publication fails. For example, if a package build never
 started, ask the owner of the failing launch to fix it. Retry the build once that fix
 is available. Bring the requester a specific choice when their answer changes what can
-happen next. In a delegated task, send that question to the delegate.
+happen next. Use Present for that decision in Adaptive3.
 
 For workflows using the standalone question recipe, find its inputs and examples here:
 https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/ASK_RECIPE.md
@@ -104,7 +119,7 @@ A person can withdraw an assignment in a child review. Check which work their wo
 actually withdraw. Report it to the coordinator with its source and any checks left
 undone. Continue unrelated sibling work.
 
-Consultation asks the owner a question. Cite a relevant job in the question. Deliver returns a job reference for an accepted agreement. The delegate chooses Wait with one exact job when the result is needed.
+Consultation asks the owner a question. Cite a relevant job in the question. Deliver returns a job reference for an accepted agreement. The job owner chooses Wait with one exact job when the result is needed.
 
 ## Inspect a job
 
@@ -134,7 +149,7 @@ For an ordinary question, read available source or docs, or try the interface. C
 - “Saving the note returned success, but reopening the review lost it. Can you investigate?”
 - “Your implementation is private. If I retry with the same request ID, will I get the original result?”
 
-An answer can finish the consultation. Only the requester opens negotiation when they want a change. The receiver chooses what it can deliver. Both sides agree before delivery. Use the thread ID in the accepted report’s folder to request the recorded work. If the terms change, reopen that thread. Take a genuine impasse to the delegate.
+An answer can finish the consultation. Only the requester opens negotiation when they want a change. The receiver chooses what it can deliver. Both sides agree before delivery. Use the thread ID in the accepted report’s folder to request the recorded work. If the terms change, reopen that thread. Return unresolved terms to the requesting job so its owner can decide how to proceed.
 
 ## Run a diagnostic job
 

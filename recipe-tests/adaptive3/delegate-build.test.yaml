@@ -1,6 +1,6 @@
 recipe: ../../adaptive3.yaml
 cases:
-- id: delegate-owns-next-action
+- id: owner-resumes-after-work-and-independent-review
   type: integration_case
   runtime:
     cells: &review_cell
@@ -95,7 +95,8 @@ cases:
             status: passed
             summary: Checked the assignment.
         effects:
-          objects: *checked_session
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Independent reviewer}}
     - &choose_finish
       match: *codex
       behavior:
@@ -139,6 +140,12 @@ cases:
   - type: cel_true
     expr: size(reviews)==0 && calls.exists(c,c.op=='extension_execution' && has(c.inputs.inputs.session) && has(c.inputs.inputs.prompt)
       && c.inputs.inputs.prompt.contains('Choose what this job should do next.'))
+  - type: cel_true
+    expr: >-
+      [calls.filter(c,c.op=='extension_execution')].all(t,size(t)==5 &&
+        t[1].inputs.inputs.session==t[0].outputs.session && t[2].inputs.inputs.session==t[1].outputs.session &&
+        !has(t[3].inputs.inputs.session) && t[4].inputs.inputs.session==t[2].outputs.session &&
+        t[4].inputs.inputs.session!=t[3].outputs.session)
 - id: batch-answers-return-to-the-planner
   type: integration_case
   runtime:
@@ -631,3 +638,68 @@ cases:
       calls.exists(c,c.node_path.contains('/adaptive3-execute/work/') && c.inputs.inputs.prompt.contains('Use the existing reader instead.') &&
         c.artifacts.exists(k,k.startsWith('work/children/reader-job/') && c.artifacts[k].contains('Original reader diagnostic.'))) &&
       !calls.exists(c,c.op=='recipes.run')
+
+- id: inventory-keeps-deployment-open-and-publisher-denial-grants-no-apply
+  type: integration_case
+  runtime:
+    cells: *review_cell
+    responses:
+    - node_path: adaptive3/work/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/present/sequence/show/delegate-present/ask
+      actor: {kind: human, id: requester}
+      response: {direction: reply, feedback: Withdraw this whole deployment request., settings: {}, attachments: []}
+  inputs: {prompt: Deploy the VM. Inspect the existing worker and publisher results. Ask me before applying anything.}
+  mocks:
+    includes:
+      root/configure/[1]:
+      - {mode: return, outputs: {result: {status: passed}, settings: {}}}
+    ops:
+    - *command_result
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: wait, job: worker, instruction: Inspect worker access., activity: inspecting worker, documents: [], presentation: question}}
+        effects: {objects: *checked_session}
+    - match: {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs: {job_id: worker, status: cancelled, failure_message: Worker denied. Use the publisher for inventory.}
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: wait, job: inventory, instruction: Check publisher inventory., handoff: Worker denied. Check publisher. Apply decision reserved., activity: checking inventory, documents: [], presentation: question}}
+        effects: {objects: *author_session}
+    - match: {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs: {job_id: inventory, status: completed, outputs: {summary: Publisher inventory succeeded. VM absent.}}
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: wait, job: permission, instruction: Inspect the publisher permission check., handoff: Inventory done. Deployment outstanding. Apply decision reserved., activity: checking permissions, documents: [], presentation: question}}
+        effects: {objects: *checked_session}
+    - match: {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs: {job_id: permission, status: completed, outputs: {summary: Publisher denied write access.}}
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: present, instruction: 'The publisher lacks write access. Can you grant that access? Apply still needs your decision.', activity: requesting access, documents: [], presentation: question}}
+        effects: {objects: *author_session}
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: withdraw, instruction: Deployment withdrawn before apply., activity: closing request, documents: [], presentation: question}}
+    - *native_review
+  assertions:
+  - type: cel_true
+    expr: >-
+      [calls.filter(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt))].all(t,size(t)==5 &&
+        t[1].inputs.inputs.prompt.contains('Worker denied') && t[2].inputs.inputs.prompt.contains('VM absent') &&
+        t[3].inputs.inputs.prompt.contains('Publisher denied write access') &&
+        t[3].inputs.inputs.prompt.contains('Deployment outstanding. Apply decision reserved.') &&
+        t[3].inputs.inputs.session==t[2].outputs.session)
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && outputs.withdrawal.source.receipt.actor.kind=='human' &&
+      !calls.exists(c,c.op in ['merge','recipes.run'] || c.node_path.contains('/integrate/'))

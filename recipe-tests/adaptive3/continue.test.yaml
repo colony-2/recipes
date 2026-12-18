@@ -8,6 +8,7 @@ cases:
       check_only: true
       decision: {selected: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
       state: &seed
+        owner_session: true
         request: Explain the lookup.
         agent_settings: {}
         last: {status: ready, summary: Found the answer.}
@@ -41,7 +42,7 @@ cases:
   assertions:
   - {type: output_equals, path: status, value: declined}
   - {type: cel_true, expr: "outputs.reason.contains('session') && size(calls)==0"}
-- id: compatible-receiver-resumes-delegate-and-finishes
+- id: compatible-receiver-resumes-owner-and-finishes
   type: integration_case
   runtime: {}
   inputs:
@@ -82,11 +83,11 @@ cases:
     expr: >-
       size(outputs.carried)==5 && outputs.carried.exists(s,s.path==['record','sessions','implementation'] && s.session==calls[0].outputs.implementer) &&
       outputs.carried.exists(s,s.path==['record','sessions','specialists','new_role'] && s.session==calls[0].outputs.specialist)
-- id: resumed-planner-and-assessor-use-their-own-checkpoints
+- id: legacy-upgrade-restarts-owner-and-isolates-review
   type: integration_case
   runtime: {}
   inputs:
-    handoff: {<<: *handoff, check_only: false, state: {<<: *seed, max_iterations: 1, visits: 60}}
+    handoff: {<<: *handoff, check_only: false, state: {<<: *seed, owner_session: false, max_iterations: 1, visits: 60}}
   mocks:
     ops:
     - *saved
@@ -118,8 +119,8 @@ cases:
   - {type: output_equals, path: status, value: completed}
   - type: cel_true
     expr: >-
-      [calls[0].outputs.planner,calls[0].outputs.assessor].all(session,
-        calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.session==session))
+      calls.filter(c,c.op=='extension_execution').all(c,!has(c.inputs.inputs.session)) &&
+      calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('You are the job owner'))
   - {type: cel_true, expr: "calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('Delegate dispatches remaining: 4'))"}
 - id: resumed-delegate-sees-repair-evidence-at-its-dispatch-limit
   type: integration_case
@@ -140,6 +141,15 @@ cases:
         record:
           settings: {}
           documents: {}
+          reviews:
+          - receipt: {actor: {kind: human}, submission_id: access-1}
+            question: Where can we check inventory?
+            human: {response: {feedback: Use the publisher for inventory.}}
+          - receipt: {actor: {kind: human}, submission_id: apply-2}
+            question: Should we deploy?
+            human: {response: {feedback: Ask me before apply.}}
+          - receipt: {actor: {kind: human}, submission_id: unrelated}
+            human: {response: {feedback: Use a shorter title.}}
           verified: true
           integration: {status: stuck, receiver: {job_id: queue-receiver}, publication: {merged_hash: b5f7344}, publish: {status: failed}}
           children: [{job_id: owner-repair, status: completed, delivery: {returned_patch: true}}]
@@ -159,6 +169,10 @@ cases:
       calls.exists(c,c.node_path.endsWith('/resume_read_only') &&
         ['"verified":true','"merged_hash":"b5f7344"','"publish_hook":"failed"',
          '"receiver_job":"queue-receiver"','"job_id":"owner-repair"','"returned_patch":true'].all(fact,c.inputs.inputs.prompt.contains(fact)))
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/progress_review/') && c.op=='extension_execution' &&
+        ['access-1','Use the publisher for inventory.','apply-2','Ask me before apply.'].all(f,c.inputs.inputs.prompt.contains(f)))
 - id: eligible-finish-at-cap-needs-no-renewal
   type: integration_case
   runtime: {}

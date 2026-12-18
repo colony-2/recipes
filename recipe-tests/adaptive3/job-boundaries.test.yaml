@@ -1,0 +1,93 @@
+recipe: sequence-observer.yaml
+cases:
+- id: collect-a-second-contribution-without-another-local-plan
+  type: integration_case
+  runtime: {}
+  inputs:
+    request: Deploy the first VM after inventory and permission.
+    record:
+      settings: {require_design: true}
+      source: outcome
+      documents: {}
+      integration: {status: ready, publication: {merged_hash: inventory}, publish: {status: passed}}
+      reviews: [{question: 'Apply this deployment?', receipt: {actor: {kind: human}, submission_id: apply-1}, human: {receipt: {actor: {kind: human}, submission_id: apply-1}, response: {direction: reply, feedback: Yes. Keep normal review.}}}]
+  mocks:
+    ops:
+    - match: &owner {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Job owner}}
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: deliver
+            instruction: Start the separate deployment.
+            coordination: {cell: root, request: Deploy the VM and prove login. Own its review and landing., submission_id: apply-1}
+            documents: []
+            presentation: question
+    - match: {op: recipes.run}
+      behavior: {mode: return, outputs: {job_ids: [vm-child]}}
+    - match: *owner
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: wait, instruction: Collect the deployment., job: vm-child, documents: [], presentation: question}}
+    - match: {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs:
+          job_id: vm-child
+          status: completed
+          outputs: {summary: Login proof outstanding., merge: {merged_hash: vm}, publication: {status: passed, version: vm-release}}
+    - match: *owner
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: check_delivery, job: vm-child, instruction: Verify login., documents: [], presentation: question}}
+    - match: *owner
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {status: passed, summary: Login verified.}}
+    - match: *owner
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: finish, job: vm-child, instruction: The VM is running and login succeeded., documents: [], presentation: question}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.merge.merged_hash=='vm' && outputs.result.publication.status=='passed' &&
+      size(reviews)==0 && size(calls.filter(c,c.op=='recipes.run'))==1 &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt.contains('Keep normal review.'))
+  - type: cel_true
+    expr: >-
+      [calls.filter(c,c.op=='extension_execution')].all(t,size(t)==5 &&
+        t[0].inputs.inputs.prompt.contains('one contribution') &&
+        t[1].inputs.inputs.prompt.contains('already landed') && t[1].inputs.inputs.prompt.contains('vm-child') &&
+        t[2].inputs.inputs.prompt.contains('Login proof outstanding.') && t[2].inputs.inputs.prompt.contains('inventory') &&
+        t[3].inputs.inputs.prompt.contains('Merge receipt: {"merged_hash":"vm"}') &&
+        t[3].inputs.inputs.prompt.contains('vm-release') && !t[3].inputs.inputs.prompt.contains('inventory') &&
+        t[4].inputs.inputs.prompt.contains('Login verified.')) &&
+      outputs.result.consumer_check.job=='vm-child' && outputs.result.consumer_check.merged_hash=='vm'
+- id: publication-failure-has-a-merge-receipt
+  type: integration_case
+  runtime: {}
+  inputs:
+    request: Diagnose the failed publication and report the next operation.
+    record:
+      settings: {}
+      documents: {}
+      parent_request: true
+      integration: {status: stuck, publication: {merged_hash: landed}, publish: {status: failed}, receiver: {job_id: receiver-7}}
+  mocks:
+    ops:
+    - match: *owner
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: finish, instruction: The change landed. Inspect the failed publisher., documents: [], presentation: question}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('receiver-7') &&
+        c.inputs.inputs.prompt.contains('Publication failed') && c.inputs.inputs.prompt.contains('recover')) &&
+      outputs.result.merge.merged_hash=='landed' && outputs.result.publication.status=='failed'

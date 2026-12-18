@@ -5,6 +5,11 @@ Agent decisions are scripted unless a case is explicitly marked live.
 
 | ID | Expectation | Priority | Level / dependencies | Files |
 | --- | --- | --- | --- | --- |
+| Separate landings | After a merge, the owner can start a distinct local job, collect its evidence and report its landing without repeating review here. | Critical | Integration / c2j | job-boundaries.test.yaml |
+| Consumer evidence | A check uses the selected child’s receipts. A missing or uncollected child landing cannot silently select the parent’s version for checking or reporting. | Critical | Integration / c2j | job-boundaries.test.yaml, dispatch-check.test.yaml |
+| Existing obligations | A new job cannot discharge the parent’s explicit review. A rejected second implementation explains the supported alternative. | Critical | Integration / c2j | dispatch-check.test.yaml |
+| Recovery | After a merge, a failed publication allows recovery of the same queued work and prevents editing the landed candidate. | Critical | Integration / c2j | job-boundaries.test.yaml, dispatch-check.test.yaml |
+| Choosing a job | The owner distinguishes repairing a candidate, starting a second contribution and waiting for work already started. | High | Integration / sampled decisions | fixtures/ownership-decisions.json |
 | Delegate handoff | A verified change can return to its integrating caller. The same change assigned for landing needs a merge receipt. | Critical | Integration / c2j, Git | build.test.yaml, completion-check.yaml |
 | Recovery handoff | The delegate can distinguish a landed change, a failed publish hook and a repair child that returned a patch. | High | Integration / c2j | continue.test.yaml, adoption.test.yaml |
 | First implementation | The delegate can present the standard plan or start bounded work directly. A cell requiring design still needs a human plan decision. | Critical | Integration / c2j | dispatch-check.test.yaml, default-build.test.yaml |

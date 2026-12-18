@@ -1,6 +1,11 @@
 schema_version: 2
 id: adaptive3-progress-review
 input_schema:
+  owner:
+    type: object
+    default_value: {}
+    properties:
+      session: {type: checkpoint, object_type: c2ops.codex.session/v1}
   request: {type: string, required: true}
   record: {type: object, required: true}
   last: {type: object, required: true}
@@ -11,6 +16,7 @@ input_schema:
   agent_settings: {type: object, required: true}
 inputs:
   request: ${{ inputs.request }}
+  session: ${{ inputs.owner.?session.orValue({}) }}
   record: ${{ inputs.record }}
   last: ${{ inputs.last }}
   reason: ${{ inputs.reason }}
@@ -26,7 +32,7 @@ vars:
     . as [$reason,$attempts,$last,$issue] |
     def brief: tostring | if length>500 then .[:220] + " … " + .[-240:] else . end;
     [$reason | brief] + [(if $issue!="" and ($reason|contains($issue)|not) then "I could not assess progress. " + ($issue|brief)
-                          else "I could not independently confirm progress." end),
+                          else "I could not confirm progress." end),
      (if ($attempts|length)>0 then "Recent work:\n" + ($attempts | reduce .[] as $a ([]; ($a.action + ": " + ($a.summary|brief)) as $line |
         if .[-1].text==$line then .[-1].count+=1 else . + [{text:$line,count:1}] end) |
         map("- " + .text + (if .count>1 then " (" + (.count|tostring) + " times)" else "" end)) | join("\n"))
@@ -39,9 +45,10 @@ state:
       include: ./agent.yaml
       inputs:
         read_only: true
+        session: ${{ inputs.session }}
         agent_settings: ${{ inputs.agent_settings }}
         prompt: |-
-          You are the requester's delegate. Review the last several actions against the assignment. Inspect the job history if the saved window is incomplete. What changed for the requester? Distinguish a verified result, human direction or a recovered deliverable from repeated activity. Name the evidence, what remains owed (including promised reviews), and one feasible next action. If progress stalled, identify the blocker and a materially different repair if available. Write a short message directly to the requester. Do not claim delivery or approval.
+          Review progress as the job owner. Apply human corrections over earlier proposals. Review the last several actions against the assignment. Inspect the job history if the saved window is incomplete. What changed for the requester? Distinguish a verified result, human direction or a recovered deliverable from repeated activity. Name the evidence, what remains owed (including promised reviews), and one feasible next action. If progress stalled, identify the blocker and a materially different repair if available. Write a short message directly to the requester. Do not claim delivery or approval.
           Assignment: {{ inputs.request }}
           Reason for review: {{ inputs.reason }}
           Recent completed actions: ${{ json_stringify(vars.recent) }}
@@ -115,6 +122,7 @@ state:
     done:
       sequence: []
 outputs:
+  session: ${{ states.assess.outputs.?session.orValue(inputs.session) }}
   decision: ${{ states.ask.outputs.response.direction }}
   submission: ${{ states.ask.outputs }}
   form: ${{ states.form.outputs.form.request }}

@@ -1,5 +1,6 @@
 id: adaptive3-validate
 inputs:
+  checks_only: ${{ inputs.?checks_only.orValue(false) }}
   fresh: ${{ inputs.?fresh.orValue(false) }}
   delegated: ${{ inputs.?delegated.orValue(false) }}
   measured: ${{ inputs.?measured.orValue({}) }}
@@ -8,6 +9,7 @@ inputs:
   presentation: ${{ inputs.?presentation.orValue({}) }}
   purpose: ${{ inputs.purpose }}
   request: ${{ inputs.request }}
+  review_request: ${{ inputs.?review_request.orValue(inputs.request) }}
   target_directory: ${{ inputs.?target_directory.orValue('.') }}
   documents: ${{ inputs.?documents.orValue({}) }}
   hook_documents: ${{ inputs.?hook_documents.orValue(inputs.?documents.orValue({})) }}
@@ -145,7 +147,7 @@ state:
       inputs:
         delegated: ${{ inputs.delegated }}
         purpose: ${{ inputs.purpose }}
-        request: ${{ inputs.request }}
+        request: ${{ inputs.review_request }}
         documents: ${{ jq([inputs.finding.?documents.orValue({}),inputs.finding.?amendment.orValue({}).?documents.orValue({}),inputs.documents,jq(inputs.plan.?documents.orValue({}),'with_entries(.key = "approved/" + .key | .value.name = .key)'),states.files.outputs.artifacts,state_output('verify','artifacts',{}),state_output('candidate','artifacts',inputs.measured.?artifacts.orValue({})),states.specialists.outputs.artifacts,inputs.review_reply.?documents.orValue({})],
           'add') }}
         author_summary: ${{ inputs.work.?summary.orValue('') }}
@@ -199,7 +201,7 @@ state:
       inputs:
         settings: ${{ inputs.settings }}
         sessions: ${{ inputs.specialists }}
-        request: ${{ inputs.request }}
+        request: ${{ inputs.review_request }}
         documents: ${{ jq([inputs.finding.?documents.orValue({}),inputs.documents,inputs.review_reply.?documents.orValue({})],'add') }}
         checkpoint: ${{ vars.policies[inputs.purpose].checkpoint }}
         purpose: ${{ inputs.purpose }}
@@ -209,6 +211,18 @@ state:
         review_reply: ${{ inputs.review_reply }}
         agent_settings: ${{ inputs.agent_settings }}
       transitions:
+      - to: done
+        when: >-
+          (inputs.purpose=='advice' && inputs.work.?negotiation_reply.orValue('')=='answer'
+            && !nonempty(inputs.work.?assignment.orValue('')) && size(inputs.documents)==0) ||
+          (inputs.checks_only && inputs.purpose in ['direction','preparation','implementation','outcome']
+            && (inputs.purpose!='implementation' || state_output('verify','result',{}).?status.orValue('')=='passed')
+            && (inputs.purpose!='outcome' || (inputs.plan.?human.orValue({}).?response.orValue({}).?direction.orValue('')!='accept_fully'
+              && inputs.work.?ui_screenshots.orValue(null)==null)))
+        payload:
+          result:
+            status: checked
+            summary: Required checks completed without general review.
       - to: assess
         when: 'true'
     done:

@@ -3,6 +3,18 @@ inputs:
   seed: ${{ inputs.seed }}
   notice: ${{ inputs.?notice.orValue({}) }}
 vars:
+  # Rebuild from native receipts, including older decisions after an unrelated reply.
+  # Keep these local to this job. Only a selected exchange may cross a cell boundary.
+  decisions: |-
+    def brief: if type=="string" and length>400 then .[:400]+"… (read original)" else . end;
+    {owner_notes:.handoff, final_review, open_jobs:.jobs,
+     replies:[.reviews[]? | select(.receipt.actor.kind=="human") |
+       {submission:.receipt.submission_id,request:.receipt.request_id,question:(.question|brief),
+        choice:(.selected_label // .human.response.direction),feedback:(.human.response.feedback|brief)}],
+     child_decisions:[.children[]? | select(.withdrawal or .review_reply or .status=="cancelled") |
+       {job_id,status,message:(.message|brief),withdrawal:.withdrawal.source,review_reply}],
+     latest:.human_instruction}
+    | with_entries(select(.value!=null and .value!=[]))
   budget: >-
     ${{ state_output('dispatch','budget',inputs.seed.?budget.orValue(64)) }}
 state:
@@ -14,6 +26,7 @@ state:
         request: ${{ inputs.seed.request }}
         resume_from: ${{ inputs.seed.resume_from }}
         record: &record ${{ state_output('dispatch','record',inputs.seed.record) }}
+        decisions: &decisions ${{ jq(state_output('dispatch','record',inputs.seed.record),vars.decisions) }}
         last: ${{ state_output('dispatch','result',inputs.seed.last) }}
         settings: ${{ state_output('dispatch','record',inputs.seed.record).settings }}
         session: >-
@@ -39,12 +52,14 @@ state:
       include: ./dispatch.yaml
       inputs:
         action: ${{ states.delegate.outputs.action }}
+        session: ${{ states.delegate.outputs.session }}
         issue: ${{ states.delegate.outputs.issue }}
         last: ${{ state_output('dispatch','result',inputs.seed.last) }}
         resume_from: ${{ inputs.seed.resume_from }}
         recovery_patch: ${{ states.delegate.outputs.?patch.orValue(null) }}
         request: ${{ inputs.seed.request }}
         record: *record
+        decisions: *decisions
         visits: ${{ states.delegate.outputs.visits+1 }}
         budget: ${{ vars.budget }}
         settings: ${{ state_output('dispatch','record',inputs.seed.record).settings }}
@@ -65,14 +80,16 @@ state:
             ${{ {'primitive':'withdraw','instruction':nonempty(outputs.record.human_instruction.message) ? outputs.record.human_instruction.message : 'The requester selected Withdraw.'} }}
       - to: delegate
         when: 'true'
-        payload: {visits: "${{ outputs.visits }}"}
+        payload:
+          visits: ${{ outputs.visits }}
+          session: ${{ outputs.?session.orValue(states.delegate.outputs.session) }}
     upgrade:
       include: ./upgrade.yaml
       inputs:
         reason: ${{ states.delegate.outputs.action.instruction }}
         seed: >-
           ${{ jq([inputs.seed,state_output('dispatch','record',inputs.seed.record),state_output('dispatch','result',inputs.seed.last),
-          states.delegate.outputs.session,states.delegate.outputs.visits+1,vars.budget],'.[0] + {record:.[1],last:.[2],session:.[3],visits:.[4],budget:.[5]}') }}
+          states.delegate.outputs.session,states.delegate.outputs.visits+1,vars.budget],'.[0] + {owner_session:true,record:.[1],last:.[2],session:.[3],visits:.[4],budget:.[5]}') }}
       transitions:
       - to: delegate
         when: outputs.status=='returned'

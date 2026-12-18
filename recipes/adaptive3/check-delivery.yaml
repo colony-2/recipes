@@ -1,12 +1,17 @@
 id: adaptive3-check-delivery
 inputs:
   check: ${{ inputs.check }}
+  job: ${{ inputs.?job.orValue('') }}
   landed: ${{ inputs.landed }}
   publish: ${{ inputs.publish }}
   documents: ${{ inputs.documents }}
-  sessions: ${{ inputs.sessions }}
+  session: ${{ inputs.?session.orValue({}) }}
   children: ${{ inputs.?children.orValue([]) }}
   agent_settings: ${{ inputs.agent_settings }}
+vars:
+  receipt: |-
+    . as [$result,$job,$merge] | $result + {merged_hash:$merge.merged_hash}
+    + (if ($job // "")!="" then {job:$job} else {} end)
 state:
   initial: check
   states:
@@ -15,16 +20,17 @@ state:
       inputs:
         prompt: |-
           Run the requested consumer check against the landed artifact in a fresh consumer workspace.
+          ${{ nonempty(inputs.job) ? 'Check the delivery from job ' + inputs.job + ' using its receipts below. Your workspace is still in this cell.' : 'Check this job’s own landing.' }}
           Check: {{ inputs.check }}
           Merge receipt: ${{ json_stringify(inputs.landed) }}
           Publish result: ${{ json_stringify(inputs.publish) }}
-          ${{ size(inputs.children)>0 ? 'Inspect the recorded child results: ' + json_stringify(inputs.children) : '' }}
+          ${{ size(inputs.children)>0 ? 'Related jobs for context: ' + json_stringify(inputs.children) : '' }}
           Report the command or child run, the version actually consumed and the observed result.
           Use passed only with that evidence. For a blocker give the attempted check and what failed.
-          Keep useful evidence under consumer/. Merge and configured publication have finished.
+          Keep useful evidence under consumer/. A merge receipt alone cannot establish that publication or the check succeeded.
         read_only: true
         documents: ${{ inputs.documents }}
-        session: ${{ state_output('check','session',inputs.sessions.?implementation.orValue({})) }}
+        session: ${{ state_output('check','session',inputs.session) }}
         agent_settings: ${{ inputs.agent_settings }}
         schema:
           type: object
@@ -40,13 +46,14 @@ state:
       sequence: []
 outputs:
   result: >-
-    ${{ size(states.check.outputs.jobs)>0 ? {'status':'pending','summary':'Collect the consumer result and resume this check.', 'jobs':states.check.outputs.jobs} : states.check.outputs.response }}
+    ${{ jq([size(states.check.outputs.jobs)>0 ? {'status':'pending','summary':'Collect the consumer result and resume this check.', 'jobs':states.check.outputs.jobs} : states.check.outputs.response,
+      inputs.job,inputs.landed],vars.receipt) }}
   documents: ${{ jq(states.check.outputs.artifacts,'with_entries(select(.key|startswith("consumer/")))') }}
-  sessions: ${{ jq([inputs.sessions,{'implementation':states.check.outputs.session}],'add') }}
+  session: ${{ states.check.outputs.session }}
 catch:
 - when: failure.kind != 'cancellation'
   continue:
     outputs:
-      result: ${{ {'status':'stuck','summary':failure.message} }}
+      result: ${{ jq([{'status':'stuck','summary':failure.message},inputs.job,inputs.landed],vars.receipt) }}
       documents: {}
-      sessions: ${{ inputs.sessions }}
+      session: ${{ inputs.session }}

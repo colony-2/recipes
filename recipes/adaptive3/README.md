@@ -1,6 +1,8 @@
 # Adaptive3
 
-The delegate chooses one operation at a time and receives its result. One author plans, another implements, and an independent reviewer checks the work. The delegate can answer an explanation, send a repair to its author, gather preferences or take verified work through integration. [Operations and handoffs](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md)
+One job owner investigates, plans, implements, repairs and explains the result in one conversation. The delegate node selects an operation. Implement can edit the candidate. Independent reviewers check consequential risks, and other cells decide whether a change is warranted. [Owner model](../../guides/adaptive3/OWNER_MODEL.md) · [Operations and handoffs](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md)
+
+One build can land one contribution in its cell. Repair the candidate here before merge. Give a later change to a separate job before asking for its plan review. Keep responsibility for the requested outcome until the evidence covers it. [Jobs, tasks and sessions](../../guides/WORKING_IN_C2.md#jobs-tasks-and-sessions)
 
 Implementation writes the Git title and body from the finished change. The recipe
 adds the originating job URL as the final `Job` trailer. Queued candidates also
@@ -24,17 +26,17 @@ require_verification: true
 ```
 
 Optional inputs are `documents` (selected artifact references), `resume_from`
-(a previous job to inspect) and `max_iterations` (rounds per exchange, default four). After 64 dispatches the delegate reviews progress and asks the requester to renew the allowance, redirect work or withdraw. A new job starts fresh sessions.
+(a previous job to inspect) and `max_iterations` (rounds per exchange, default four). After 64 dispatches the owner reviews progress and asks the requester to renew the allowance, redirect work or withdraw. A new job starts fresh sessions.
 
 ## Reading a job
 
-Start with the delegate’s last message and the receipt for any decision it references. The job story records what it chose, the assignment it sent and what came back. The planning 1P, Design and Tests are available as source material. A review of a specific document includes the selected text. An ordinary question is self-contained. [Job inspection](../../guides/JOB_INSPECTION_PLAYBOOK.md)
+Start with the owner’s last message and the receipt for any decision it references. The job story records what it chose, the assignment it sent and what came back. The planning 1P, Design and Tests are available as source material. A review of a specific document includes the selected text. An ordinary question is self-contained. [Job inspection](../../guides/JOB_INSPECTION_PLAYBOOK.md)
 
 A job requested through negotiation receives the reason, the parent request and the exchange. The requester can consult, open negotiation for a needed change and ask the receiving cell to deliver the agreed work. [Consultation and cell responsibilities](../../guides/adaptive3/PRINCIPLES.md#consultation-negotiation-and-delivery)
 
 ## Dependency publication
 
-When a change depends on another cell, the delegate can arrange the handoff. It asks the requester only about a decision or access grant the team needs from them.
+When a change depends on another cell, the owner can arrange the handoff. It asks the requester only about a decision or access grant the team needs from them.
 
 Consumer-initiated work: B is updating its feature and discovers it needs an API
 change in A. B can keep its work, ask A to implement and publish that change, wait,
@@ -59,7 +61,7 @@ preserve work; they do not publish a dependency. Use the target cell’s configu
 published ref and ordinary dependency route, including any release or deployment
 the consumer needs. A new child does not clear or refresh its caller’s candidate.
 
-Deliver returns the submitted job reference to the delegate. Use Wait when its result is needed. Delivery selects a fresh target workspace and submits its
+Deliver returns the submitted job reference to the owner. Use Wait when its result is needed. Delivery selects a fresh target workspace and submits its
 symbolic published ref explicitly, avoiding the caller's candidate-hash default.
 Advice starts from the selected target's native published default as well. With
 no workspace ref override, c2j uses captured self/root ref settings and defaults
@@ -151,13 +153,13 @@ describe the existing acceptance checks; [exact-commit reuse expectations](../..
 
 At a delegate decision, `upgrade_recipe` can offer to continue the current job with a published update to Adaptive3. Choose the displayed revision, the latest Recipes main when the reply is processed, or the current workflow. Each choice accepts a comment. Choosing latest lets a maintainer merge a fix while the question is open.
 
-The new delegate resumes its session with the prior work result and the upgrade receipt. The planning author, implementation author, reviewers, and other saved sessions keep their own checkpoints. Existing waiters receive the final result from the original job ID. The review controls the workflow revision only. [Continuation entry point](continue.yaml) · [Implementation plan](../../guides/adaptive3/PLAN_RECIPE_UPGRADE.md)
+The owner resumes a compatible conversation with the prior result and upgrade receipt. An upgrade from the earlier split roles starts a fresh owner with the saved work and human decisions. The packed handoff retains the old checkpoints for history. Existing waiters receive the final result from the original job ID. The review controls the workflow revision only. [Continuation entry point](continue.yaml) · [Implementation plan](../../guides/adaptive3/PLAN_RECIPE_UPGRADE.md)
 
 ## Recovery and local hooks
 
-A failure returns to the delegate with its diagnostic. It can repair, retry a specific operation, investigate a different approach or ask the requester. A cancelled job stops. A previously landed change carries its native receipt through publication recovery.
+A failure returns to the owner with its diagnostic. It can repair, retry a specific operation, investigate a different approach or ask the requester. A cancelled job stops. A previously landed change carries its native receipt through publication recovery.
 
-The delegate presents questions and decisions through the native review form. **Revise** carries a question, guidance, an annotated document or a requested change. **Review before Complete** requests a final decision. **Take to Completion** permits a covered result to land after verification. A planning interview sends actual choices back to the planner. [Decision and interview handoffs](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md#when-a-person-is-needed)
+The owner presents questions and decisions through the native review form. **Revise** carries a question, guidance, an annotated document or a requested change. **Review before Complete** requests a final decision. **Take to Completion** permits a covered result to land after verification. A planning interview returns the selected choices to the owner. [Decision and interview handoffs](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md#when-a-person-is-needed)
 
 Configure, before-design, prepare, verify and publish retain the existing
 [build hook API](../../guides/BUILD_HOOKS_USER_GUIDE.md). Hook settings artifacts
@@ -167,7 +169,7 @@ and publication. Integration keeps `merge_state` independently of agent feedback
 A completed native merge or the queue caller's confirmed landing establishes it
 before the publication include runs. The receipt supplied to the hook is also the
 final merge output. Returned hook failures and thrown resolution/collection errors
-retain that record for the delegate and subsequent retries.
+retain that record for the owner and subsequent retries.
 Retries reuse it while the target and accepted Outcome/patch remain unchanged.
 New accepted work uses normal Integration; older evidence stays at its producer.
 

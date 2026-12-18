@@ -11,6 +11,23 @@ c2j test run --directory recipe-tests/adaptive3 --parallelism 1 --case-timeout 5
 
 `--case-timeout` is a test-runner limit, not a recipe execution timeout.
 
+## Owner continuity and judgment
+
+The build fixtures compare the checkpoint consumed by each owner turn with the one returned by its predecessor. They exercise the writable turn, independent review, verification, human decisions and merge. The Infra case scripts a worker denial, successful publisher inventory and failed publisher permission check. It tests what evidence reaches the next decision and which operations run.
+
+The live owner-session case asks Codex to carry two words across permission changes and store one in the worktree. The live consultation cases pair a working version guard with a broken one. Inspect the answer and the accepted terms to judge whether the receiver defended its existing contract or offered a justified repair. Run the live commands below with a supported provider.
+
+The [job boundary cases](job-boundaries.test.yaml) script an inventory merge followed by a separate deployment, a consumer check and a final report. To sample the owner's choices separately with an authenticated local Codex CLI, run
+
+```sh
+python3 recipe-tests/adaptive3/ownership-decisions.py /tmp/owner-decisions \
+  infra-next-contribution infra-existing-child infra-proof repair-unlanded release-retry
+```
+
+Inspect the new child's `coordination.request` for the authorization source, exclusions and review responsibilities. The sampler checks the operation and selected fields. The [behavior report](../../guides/audits/2026-12-18/infra-deployment/behavior-checks.md) describes the separate subagent simulations.
+
+## Validator tests
+
 The direct validator tests execute the actual Python embedded in `tools.yaml`
 against real files and Git objects. They need Python, PyYAML, Pillow, cmark, yq
 and Git on PATH. Schema tests additionally use jsonschema to validate actual producer
@@ -81,6 +98,7 @@ Live suites are excluded by default. To generate actual writing for review:
 
 ```sh
 c2j test run --file recipe-tests/adaptive3/examples.live.yaml --include-live --case-timeout 5m
+c2j test run --file recipe-tests/adaptive3/owner-session.live.yaml --include-live --case-timeout 5m
 c2j test run --file recipe-tests/adaptive3/consultation.live.yaml --include-live --case-timeout 5m
 ```
 

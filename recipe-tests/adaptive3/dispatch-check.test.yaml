@@ -155,7 +155,7 @@ cases:
       work: {ui_screenshots: {desktop: review/desktop.png, mobile: review/mobile.png}}
       documents: {review/desktop.png: {}, review/mobile.png: {}}
   assertions:
-  - {type: output_equals, path: issue, value: Select the two distinct desktop and mobile feature screenshots from the outcome. Return to the author if either is missing.}
+  - {type: output_equals, path: issue, value: Select the two distinct desktop and mobile feature screenshots from the outcome. Capture any missing view and update the outcome.}
 
 - <<: *case
   id: ui-result-with-both-screenshots
@@ -177,3 +177,107 @@ cases:
   inputs:
     action: {primitive: negotiate, coordination: null, documents: []}
     record: {documents: {}, work: {consultation: {mode: negotiate, cell: ask, request: Test the existing permission.}}}
+
+- <<: *case
+  id: checked-and-human-approved-candidate-can-land
+  inputs: {action: *integrate, record: {<<: *verified, assessment: {status: checked}}}
+  assertions: *allowed
+- <<: *case
+  id: checks-cannot-dismiss-an-open-review-finding
+  inputs: {action: *integrate, record: {<<: *verified, assessment: {status: checked}, review_due: {outcome: {status: changes, summary: Data migration omitted.}}}}
+  assertions: *cannot_land
+- <<: *case
+  id: checks-cannot-authorize-landing
+  inputs: {action: *integrate, record: {<<: *verified, assessment: {status: checked}, accepted: {}}}
+  assertions: *cannot_land
+
+- <<: *case
+  id: second-change-needs-a-separate-job
+  inputs:
+    action: *implement
+    record: &landed
+      <<: *verified
+      integration: {status: ready, publication: {merged_hash: inventory}, publish: {status: passed}}
+  assertions:
+  - type: cel_true
+    expr: outputs.issue.contains('already landed') && outputs.issue.contains('Deliver') && outputs.issue.contains('review')
+
+- <<: *case
+  id: finished-local-change-does-not-prevent-a-new-local-job
+  inputs:
+    action: {primitive: deliver, documents: [], coordination: {cell: root, request: Deploy the approved VM.}}
+    record: *landed
+
+- <<: *case
+  id: recover-an-existing-receiver-after-landing
+  inputs:
+    action: {primitive: integrate, integration_action: recover, documents: []}
+    record: *landed
+
+- <<: *case
+  id: child-cannot-discharge-a-requested-parent-review
+  inputs:
+    action: {primitive: finish, job: vm-child, documents: []}
+    record:
+      <<: *landed
+      final_review: true
+      accepted: {}
+      children: [{job_id: vm-child, status: completed, delivery: {merged_hash: vm, publish_hook: passed}}]
+  assertions:
+  - type: cel_true
+    expr: outputs.issue.contains('decision') && outputs.issue.contains('this job')
+
+- <<: *case
+  id: check-a-collected-landing-even-without-a-parent-merge
+  inputs:
+    action: &check_child {primitive: check_delivery, job: vm-child, instruction: Verify login., documents: []}
+    record:
+      documents: {}
+      children: [{job_id: vm-child, status: completed, integration: {publication: {merged_hash: vm}}}]
+
+- <<: *case
+  id: a-check-for-another-job-cannot-use-the-local-merge
+  inputs: {action: *check_child, record: *landed}
+  assertions: &missing_child
+  - type: cel_true
+    expr: outputs.issue.contains('Wait') && outputs.issue.contains('landing')
+
+- <<: *case
+  id: an-answer-has-no-landing-to-report
+  inputs:
+    action: {primitive: finish, job: vm-child, documents: []}
+    record:
+      <<: *landed
+      children: [{job_id: vm-child, status: completed, summary: Here is my advice.}]
+  assertions: *missing_child
+
+- <<: *case
+  id: publisher-failure-does-not-reopen-a-merged-candidate
+  inputs:
+    action: *implement
+    record: &publish_failed
+      <<: *verified
+      integration: {status: stuck, publication: {merged_hash: release}, publish: {status: failed}, receiver: {job_id: rx-7}}
+  assertions:
+  - type: cel_true
+    expr: outputs.issue.contains('already landed') && outputs.issue.contains('Deliver')
+
+- <<: *case
+  id: publisher-failure-still-allows-recovery
+  inputs:
+    action: {primitive: integrate, integration_action: recover, documents: [], recovery: {repair_job: fix-3}}
+    record: *publish_failed
+
+- <<: *case
+  id: failure-before-merge-still-allows-repair
+  inputs:
+    action: *implement
+    record:
+      <<: *verified
+      integration: {status: stuck, summary: Merge conflict.}
+
+- <<: *case
+  id: explicit-null-uses-the-local-landing
+  inputs:
+    action: {primitive: check_delivery, job: null, documents: [], instruction: Check the package.}
+    record: *landed
