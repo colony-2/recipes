@@ -69,6 +69,7 @@ def run(scratch, output):
     tokens = {'PROVIDER_COMMIT': publish('provider')}
     render(FIXTURES / 'sender.yaml', repo / 'sender.yaml', tokens)
     tokens['SENDER_COMMIT'] = publish('sender')
+    tokens['OFFERED_COMMIT'] = publish('offered')
     tokens['RECEIVER_COMMIT'] = publish('compatible')
 
     # The stricter revision asks for an alias. The next revision fails its final
