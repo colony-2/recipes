@@ -55,7 +55,7 @@ documented normal-worker Nix activation requirement.
 
 ## Follow-up work
 
-The agreed [three todo items](TODO.md) remain open. This switch does not implement
+The agreed [three todo items](TODO_ARCHIVE.md#earlier-implementation-checklist) remain open. This switch does not implement
 model overrides, complete the incomplete-result correction audit, or add the new
 qualitative/actual change reports. The [runtime requirements](RUNTIME_REQUIREMENTS.md)
 also remain open. The preceding adaptive2 process is preserved in

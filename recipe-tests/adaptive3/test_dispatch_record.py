@@ -84,3 +84,28 @@ class DispatchRecord(unittest.TestCase):
         self.assertIn('Why use cgo?', recent[-1]['summary'])
         self.assertTrue(record['final_review'])
         self.assertEqual(record['jobs'], ['child'])
+
+
+class HistoricalExchange(unittest.TestCase):
+    def test_older_yes_and_latest_yes_keep_their_distinct_questions(self):
+        def review(form_id, question):
+            receipt = {'request_id': form_id, 'submission_id': form_id, 'actor': {'kind': 'human'}}
+            human = {'receipt': receipt, 'response': {'direction': 'reply', 'feedback': 'Yes'}}
+            return {'receipt': receipt, 'question': question, 'selected_label': 'Reply', 'human': human}
+
+        board = review('board', 'May Cortex use the board?')
+        external = review('external', 'May we share the report?')
+        record = {'reviews': [board, external], 'reply': {'submission': external['human']}}
+        for selector, expected in [('board', board), (None, external)]:
+            selected = apply_update('exchange_source', 'parent', record, selector)
+            self.assertEqual(selected['question'], expected['question'])
+            self.assertEqual(selected['receipt'], expected['receipt'])
+            self.assertEqual(selected['response']['feedback'], 'Yes')
+            self.assertEqual(selected['selected_label'], 'Reply')
+
+    def test_child_withdraw_button_does_not_withdraw_the_parent(self):
+        result = {'job_id': 'child', 'withdrawal': {'source': {'job_id': 'child', 'direction': 'withdraw',
+                  'receipt': {'actor': {'kind': 'human'}}, 'message': ''}}}
+        updated = apply_update('record_wait', {'documents': {}}, {'results': [result], 'documents': {}}, 'child')
+        self.assertNotIn('human_instruction', updated)
+        self.assertEqual(updated['children'], [result])

@@ -1,6 +1,8 @@
 id: adaptive3-packages
 inputs:
   deferred: ${{ inputs.?deferred.orValue(false) }}
+  uncertain: ${{ inputs.?uncertain.orValue(false) }}
+  probe_job: ${{ inputs.?probe_job.orValue('') }}
   approved_proposal: ${{ inputs.?approved_proposal.orValue({}) }}
   review_reply: ${{ inputs.?review_reply.orValue({}) }}
   retry: ${{ inputs.?retry.orValue({}) }}
@@ -11,6 +13,10 @@ inputs:
   purpose: ${{ inputs.?purpose.orValue('implementation') }}
 state:
   initial:
+  - to: wait
+    when: nonempty(inputs.probe_job) && inputs.deferred && inputs.approved_proposal.?requests.orValue([])==inputs.requests
+  - to: uncertain_start
+    when: inputs.uncertain && inputs.approved_proposal.?requests.orValue([])==inputs.requests
   - to: launch
     when: inputs.deferred && inputs.approved_proposal.?requests.orValue([])==inputs.requests && size(inputs.approved_proposal)>0
   - to: prepare
@@ -144,9 +150,20 @@ state:
         payload:
           result: ${{ outputs.result }}
           finding: ${{ states.approval.outputs.finding }}
+    uncertain_start:
+      sequence: []
+      transitions:
+      - to: done
+        when: 'true'
+        payload:
+          result:
+            status: stuck
+            probe_uncertain: true
+            summary: Inspect the earlier package job submission. If no child started, use Packages with fresh=true to retry the same approved check.
     launch:
       id: launch
       op: recipes.run
+      retry: {maximum_attempts: 1}
       inputs:
         wait: {'on': job}
         recipes:
@@ -160,13 +177,20 @@ state:
             approved: ${{ state_output('prepare','approved',inputs.approved_proposal.?approved.orValue({})) }}
       transitions:
       - to: wait
-        when: 'true'
+        when: size(outputs.?job_ids.orValue([]))>0
+      - {to: uncertain_start, when: 'true'}
+      catch:
+      - when: failure.kind!='cancellation'
+        to: done
+        payload:
+          result: {status: stuck, probe_uncertain: true, summary: "${{ failure.message }}"}
     wait:
       id: wait
       op: recipe.await_result_soft
       inputs:
         target:
-          job: ${{ states.launch.outputs.job_ids[0] }}
+          job: >-
+            ${{ nonempty(inputs.probe_job) ? inputs.probe_job : states.launch.outputs.job_ids[0] }}
         wait:
           'on': job
           condition: complete
@@ -181,6 +205,15 @@ state:
             status: stuck
             summary: Approved package validation did not pass. Inspect the actual child result.
             child: ${{ outputs }}
+      catch:
+      - when: failure.kind!='cancellation'
+        to: done
+        payload:
+          result:
+            status: stuck
+            summary: ${{ failure.message }}
+            probe_job: >-
+              ${{ nonempty(inputs.probe_job) ? inputs.probe_job : states.launch.outputs.job_ids[0] }}
     adopt:
       inputs:
         documents: ${{ state_output('prepare','documents',inputs.approved_proposal.?documents.orValue({})) }}

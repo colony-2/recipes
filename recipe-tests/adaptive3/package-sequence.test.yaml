@@ -1,0 +1,148 @@
+recipe: sequence-observer.yaml
+cases:
+- id: retry-approved-probe
+  type: integration_case
+  inputs: &proposal
+    record:
+      documents: &proposal_documents
+        review/config.yaml:
+          kind: value
+          name: review/config.yaml
+          format: text
+          value: 'packages: {}'
+        review/README.md:
+          kind: value
+          name: review/README.md
+          format: text
+          value: Use the tool.
+      settings: {}
+      source: implementation
+      work:
+        packages: &approved_requests
+        - reference: nix:hello
+          check:
+          - hello
+        summary: Use hello.
+      package_proposal:
+        requests: *approved_requests
+        approved: {}
+        documents: *proposal_documents
+  runtime: &package_runtime
+    cells:
+      root:
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - node_path: sequence-observer/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/present/sequence/show/delegate-present/ask
+      actor:
+        kind: human
+        id: requester
+      response:
+        direction: accept
+        feedback: ''
+        settings: {}
+        attachments: []
+  mocks:
+    ops:
+    - &ask
+      match: &codex
+        selector: nix:github:colony-2/c2ops/published#codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: present
+            instruction: Use the requested tool?
+            presentation: packages
+            documents: []
+            activity: checking tools
+    - &use_approved_tools
+      match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: packages
+            instruction: Use the approved tools.
+            presentation: question
+            documents: []
+            activity: checking tools
+    - &launch
+      match:
+        op: recipes.run
+      repeat: true
+      behavior:
+        mode: return
+        outputs:
+          job_ids:
+          - probe-fixture
+    - match:
+        op: recipe.await_result_soft
+      repeat: true
+      behavior:
+        mode: return
+        outputs:
+          status: failed
+          failure_message: Temporary worker interruption
+          result:
+            job: probe-fixture
+    - *use_approved_tools
+    - &finish
+      match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: finish
+            instruction: Diagnostic collected.
+            presentation: question
+            documents: []
+            activity: checking tools
+    - &command
+      match:
+        op: command_execution
+      repeat: true
+      behavior: &passthrough
+        mode: passthrough
+    - &form
+      match:
+        selector: ./recipes/review-v2
+      behavior: *passthrough
+  assertions:
+  - type: cel_true
+    expr: size(reviews)==1 && outputs.result.reviews[0].human.response.direction=='accept'
+  - type: cel_true
+    expr: size(calls.filter(c,c.op=='recipes.run'))==2 && size(calls.filter(c,c.op=='recipe.await_result_soft'))==2
+  - type: cel_true
+    expr: '!calls.exists(c,c.node_path.contains(''/prepare/sequence/proposal/'')) && calls.filter(c,c.op==''recipes.run'')[0].inputs==calls.filter(c,c.op==''recipes.run'')[1].inputs'
+  - type: cel_true
+    expr: outputs.result.summary=='Diagnostic collected.'
+
+- id: uncertain-probe-lookup-rejoins-its-child
+  type: integration_case
+  inputs: *proposal
+  runtime: *package_runtime
+  mocks:
+    ops:
+    - *ask
+    - *use_approved_tools
+    - *launch
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: fail, error: {message: The connection closed before the probe returned.}}
+    - *use_approved_tools
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {status: failed, result: {job: probe-fixture}}}
+    - *finish
+    - *command
+    - *form
+  assertions:
+  - type: cel_true
+    expr: size(reviews)==1 && size(calls.filter(c,c.op=='recipes.run'))==1 &&
+      calls.filter(c,c.op=='recipe.await_result_soft').map(c,c.inputs.target.job)==['probe-fixture','probe-fixture']

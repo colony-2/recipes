@@ -3,7 +3,7 @@
 Status: recipe changes implemented, 2026-11-13. Compact directory transport awaits
 the documented c2j/Cortex capability. This records the feedback on the
 [adaptive2 history audit](AUDIT_ADAPTIVE2_HISTORY.md). See [the implementation record](FOLLOWUP_IMPLEMENTATION.md) for delivered changes and tests.
-The work is tracked in [TODO.md](TODO.md), alongside the three previously agreed items.
+The work is tracked in [TODO.md](TODO_ARCHIVE.md#earlier-implementation-checklist), alongside the three previously agreed items.
 
 The main rule is simple: give the working agent the result and let it decide what
 to do. Use the resolver when that agent is stuck, cannot run, or needs an exhausted

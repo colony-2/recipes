@@ -2,7 +2,7 @@
 
 Implemented the recipe changes in [the plan](PLAN_REVIEW_AND_BACKSTOP.md).
 Python dependency preparation and compact directory transport remain external
-blockers. Neither is marked complete in [the todo list](TODO.md).
+blockers. Neither is marked complete in [the todo list](TODO_ARCHIVE.md).
 
 ## Changes against the plan
 

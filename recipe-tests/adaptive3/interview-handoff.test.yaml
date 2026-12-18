@@ -1,0 +1,82 @@
+recipe: sequence-observer.yaml
+cases:
+- id: cortex-implementer-can-use-a-narrow-answer
+  type: integration_case
+  inputs: &assignment
+    request: Update the approved Cortex screen. Remove the badge and let me pick the row density.
+    record:
+      settings: {require_design: true}
+      documents: {}
+      plan: {status: accepted, receipt: {actor: {kind: human}}, human: {response: {direction: accept_fully}}}
+  runtime:
+    cells: &cells
+      root:
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - &answer
+      node_path: sequence-observer/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/present/sequence/show/delegate-present/ask
+      actor: {kind: human, id: requester}
+      response: {direction: send, feedback: '', attachments: [], settings: {q0: other, other0: Match the existing compact view.}}
+  mocks:
+    ops:
+    - &prepare
+      match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: prepare_interview, instruction: Ask about row density., activity: preparing question, documents: [], presentation: question}}
+    - &questions
+      match: *agent
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {questions: [{question: 'How dense should the timeline be?', choices: [Compact, Standard, Spacious]}]}
+    - &present
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: present, instruction: Choose the row density., activity: checking density, documents: [], presentation: interview}}
+    - &implement
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: implement, instruction: Apply the settled change and the chosen density., activity: updating view, documents: [], presentation: question}}
+    - &work
+      match: *agent
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {status: ready, summary: Updated the view.}}}
+    - &finish
+      match: *agent
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: finish, instruction: Returned the revised view., activity: reporting result, documents: [], presentation: answer}}}
+    - &form {match: {selector: ./recipes/review-v2}, behavior: {mode: passthrough}}
+  assertions:
+  - type: cel_true
+    expr: size(reviews)==1 && reviews[0].form.request.settings[0].choices.map(c,c.label)==['Skip','Compact','Standard','Spacious','Other'] &&
+      calls.exists(c,c.node_path.contains('/author/') && c.inputs.inputs.prompt.contains('Match the existing compact view.')) &&
+      outputs.result.reviews[0].human.response.settings.q0=='other'
+- id: all-skips-reach-planning-without-permission-to-start
+  type: integration_case
+  inputs:
+    request: Prepare a revised plan. Ask about any display preference before showing it.
+    record: {settings: {require_design: true}, documents: {}}
+  runtime:
+    cells: *cells
+    responses:
+    - <<: *answer
+      response: {direction: send, feedback: '', attachments: [], settings: {q0: skip, other0: ''}}
+  mocks:
+    ops:
+    - *prepare
+    - *questions
+    - *present
+    - match: *agent
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: preparation, instruction: Revise the plan with the preferences left open., activity: preparing plan, documents: [], presentation: question}}}
+    - *work
+    - *finish
+    - *form
+  assertions:
+  - type: cel_true
+    expr: size(reviews)==1 && outputs.result.reviews[0].status=='reply' && outputs.result.reviews[0].human.response.settings.q0=='skip' &&
+      calls.exists(c,c.node_path.contains('/author/') && c.inputs.inputs.prompt.contains('"q0":"skip"'))

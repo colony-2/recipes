@@ -14,7 +14,7 @@ cases:
           recipes/adaptive3: ../../recipes/adaptive3
           recipes/merge-queue: ../../recipes/merge-queue
           read-rejection.py: read-rejection.py
-        files:
+        files: &queue_files
           README.md: A merge queue test cell.
           .c2/recipes/hooks/build/verify.yaml: |
             id: verify
@@ -276,7 +276,7 @@ cases:
       repositories.root.new_commits==1 && !('contribution.txt' in repositories.root.files) &&
       !calls.exists(c,(c.op=='merge' && !c.node_path.contains('/competing_change/')) || c.node_path.endsWith('/publish_source') ||
         c.node_path.contains('adaptive3-merge-queue-land/install/'))
-- id: unchanged-rejection-does-not-resubmit
+- id: delegate-can-retry-a-confirmed-conflict-with-the-same-change
   type: integration_case
   inputs: {retry_rejection: true}
   runtime:
@@ -315,9 +315,54 @@ cases:
   assertions:
   - type: cel_true
     expr: outputs.result.status=='changes' && outputs.result.stage=='implementation' &&
-      outputs.repeated.status=='stuck' && outputs.result.rejected_changeid==outputs.repeated.rejected_changeid
+      outputs.repeated.status=='changes' && outputs.result.rejected_changeid==outputs.repeated.rejected_changeid
   - type: cel_true
-    expr: '!calls.exists(c,c.node_path.contains("/repeat/") && c.node_path.endsWith("/submit/sequence/batch"))'
+    expr: calls.filter(c,c.op=='recipes.run').size()==2
+
+- id: branch-contention-lets-the-caller-resubmit-the-same-contribution
+  type: integration_case
+  inputs: {retry_rejection: true, initial_receiver_file: conflict-receipt.yaml}
+  runtime:
+    backend: sqlite
+    cells:
+      root:
+        <<: *root_cell
+        files:
+          <<: *queue_files
+          conflict-receipt.yaml: |
+            schema_version: 2
+            id: conflict-receipt
+            input_schema:
+              branch: {type: string}
+              verification_policy: {type: object}
+            inputs:
+              branch: ${{ inputs.branch }}
+            sequence: []
+            outputs:
+              version: 2
+              branch: ${{ inputs.branch }}
+              requested: ${{ context.grouping.appends.map(a,a.content.changeid) }}
+              publication:
+                owner_job: ${{ context.workflow.job_id }}
+                source: null
+                reason: no-new-merge
+                result:
+                  api_version: c2.build-hook/v1
+                  status: skipped
+                  summary: No new merge.
+                  artifact_refs: {}
+              results:
+              - changeid: ${{ context.grouping.appends[0].content.changeid }}
+                status: fail-conflict
+                retryable: true
+                summary: The target advanced again before landing.
+  mocks: *native
+  assertions:
+  - type: cel_true
+    expr: outputs.result.retryable && !has(outputs.result.rejected_changeid) && outputs.repeated.status=='passed' &&
+      outputs.repeated.publish.status=='passed' && outputs.repeated.publication.merged_hash==outputs.candidate.head_hash &&
+      calls.filter(c,c.op=='recipes.run' && has(c.inputs.recipes[0].grouping)).size()==2 &&
+      calls.filter(c,c.op=='recipes.run' && has(c.inputs.recipes[0].grouping)).all(c,c.inputs.recipes[0].grouping.content.changeid==outputs.result.changeid)
 
 - id: capture-failure-prevents-admission-and-publication
   type: integration_case

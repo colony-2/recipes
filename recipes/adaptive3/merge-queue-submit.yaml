@@ -1,5 +1,6 @@
 id: adaptive3-merge-queue-submit
 inputs:
+  request: ${{ inputs.?request.orValue('') }}
   contribution: ${{ inputs.?contribution.orValue({}) }}
   documents: ${{ inputs.?documents.orValue({}) }}
   queue_history: ${{ inputs.?queue_history.orValue({}) }}
@@ -18,14 +19,11 @@ state:
     when: >-
       inputs.integration_action=='recover' || (inputs.integration_action=='' &&
         (inputs.recovering || size(inputs.recovery)>0 ||
-          (inputs.queue_history.?status.orValue('')=='stuck' && inputs.queue_history.?receiver.orValue(null)!=null)))
+          (inputs.queue_history.?status.orValue('')=='stuck' && !inputs.queue_history.?retryable.orValue(false) && inputs.queue_history.?receiver.orValue(null)!=null)))
   - to: uncertain_start
     when: >-
       (inputs.queue_history.?submission_uncertain.orValue(false) && inputs.queue_history.?changeid.orValue('')==inputs.contribution.?changeid.orValue('')) ||
       (inputs.queue_history.?changeid.orValue('')=='' && inputs.queue_history.?failure.orValue({}).?node.orValue({}).?op.orValue('')=='recipes.run')
-  - to: unchanged_rejection
-    when: nonempty(inputs.contribution.?changeid.orValue('')) &&
-      inputs.contribution.changeid==inputs.queue_history.?rejected_changeid.orValue('')
   - to: identify
     when: 'true'
   states:
@@ -101,17 +99,6 @@ state:
           result:
             status: stuck
             summary: A previous queue start returned no confirmed receiver. Reconcile that attempt before resubmitting.
-    unchanged_rejection:
-      sequence: []
-      transitions:
-      - to: done
-        when: 'true'
-        payload:
-          result:
-            status: stuck
-            summary: The candidate still matches the rejected merge queue contribution. Update the work before resubmitting.
-            rejected_changeid: ${{ inputs.contribution.changeid }}
-            errors: ${{ inputs.queue_history.?errors.orValue({}) }}
     identify:
       op: ./recipes/merge-queue
       const: true
@@ -133,7 +120,7 @@ state:
           inputs.integration_action=='submit' && outputs.result.verified &&
           (outputs.result.?landing.orValue('unknown')!='clear' ||
            (inputs.queue_history.?changeid.orValue('')==inputs.contribution.changeid &&
-            inputs.queue_history.?receiver.orValue(null)!=null))
+            inputs.queue_history.?receiver.orValue(null)!=null && !inputs.queue_history.?retryable.orValue(false)))
         payload:
           result:
             status: stuck
@@ -211,7 +198,7 @@ state:
           settings: ${{ inputs.settings }}
         content: >-
           ${{ jq([inputs.contribution,{
-            'version':2, 'repository':context.git.repo, 'job_id':context.workflow.job_id,
+            'request':inputs.request, 'version':2, 'repository':context.git.repo, 'job_id':context.workflow.job_id,
             'branch':states.identify.outputs.result.branch,
             'initial_submitted_at':states.identify.outputs.result.age
           }], 'add | .thinpack_ref.name = "candidate.bundle"') }}
@@ -314,6 +301,15 @@ state:
       - to: confirm
         when: outputs.result.?own.hasValue() && outputs.result.own.status=='success'
       - to: done
+        when: outputs.result.?own.orValue({}).?retryable.orValue(false)
+        payload:
+          result:
+            status: stuck
+            retryable: true
+            summary: ${{ outputs.result.own.summary }}
+            evidence: ${{ outputs.result.own }}
+            errors: &queue_errors ${{ jq(outputs.result.own.?failure_logs.orValue([]),'to_entries | map({key:("error/merge-queue/"+(.key|tostring)+".log"),value:(.value + {name:("error/merge-queue/"+(.key|tostring)+".log")})}) | from_entries') }}
+      - to: done
         when: outputs.result.?own.hasValue()
         payload:
           result:
@@ -321,7 +317,8 @@ state:
             stage: implementation
             rejected_changeid: ${{ outputs.result.own.changeid }}
             summary: ${{ outputs.result.own.?summary.orValue('The merge queue returned '+outputs.result.own.status+' for this change. Repair and reverify the candidate.') }}
-            errors: ${{ jq(outputs.result.own.?failure_logs.orValue([]),'to_entries | map({key:("error/merge-queue/"+(.key|tostring)+".log"),value:(.value + {name:("error/merge-queue/"+(.key|tostring)+".log")})}) | from_entries') }}
+            evidence: ${{ outputs.result.own }}
+            errors: *queue_errors
       - to: done
         when: 'true'
         payload:

@@ -64,6 +64,8 @@ def validate_contribution(append, content, repository, branch, authority):
     stored = ref.get("stored") if isinstance(ref, dict) else None
     key = stored.get("key") if isinstance(stored, dict) else None
     owner = key.get("jobId") if isinstance(key, dict) else None
+    if not isinstance(content.get("request", ""), str):
+        raise ValueError("Contribution request must be text")
     documents = content.get("documents", {})
     if not isinstance(documents, dict):
         raise ValueError("Contribution documents must be named artifact references")
@@ -104,12 +106,14 @@ def screen_contributions(appends, repository, branch, policy):
             raise UnidentifiedContribution(rejected)
         try:
             validate_contribution(append, content, repository, branch, authority)
-            content = dict(content, documents=content.get("documents", {}))
+            content = dict(content, documents=content.get("documents", {}), request=content.get("request", ""))
             previous = accepted.get(change_id)
             if previous and any(previous[key] != content[key] for key in source_fields):
                 raise ValueError("Duplicate Change-Id names different source commits or submission times")
-            accepted.setdefault(change_id, {key: content[key] for key in
-                                            ("changeid", *source_fields, "thinpack_ref", "job_id")})
+            item = accepted.setdefault(change_id, {key: content[key] for key in
+                                                   ("changeid", *source_fields, "thinpack_ref", "job_id")})
+            if content["request"] and content["request"] not in item.setdefault("requests", []):
+                item["requests"].append(content["request"])
         except ValueError as error:
             rejected[change_id] = str(error)
 
@@ -224,6 +228,8 @@ def caller_receipt(receipt, own, branch, owner_job):
             if not is_hash(row.get("hash")):
                 return {}
         elif status in ("fail-conflict", "fail-validation"):
+            if "retryable" in row and type(row["retryable"]) is not bool:
+                return {}
             logs = row.get("failure_logs", [])
             if not isinstance(logs, list) or (status == "fail-validation" and not logs):
                 return {}
@@ -275,9 +281,10 @@ def publication_context(landing, branch, owner_job, contributions):
         raise ValueError("Publication identifies an unknown contribution")
     documents = {f"contributions/{change_id}/{name}": dict(ref, name=f"contributions/{change_id}/{name}")
                  for change_id in accepted for name, ref in by_id[change_id].get("documents", {}).items()}
+    instructions = [f"{item}: {request}" for item in accepted for request in by_id[item].get("requests", [])]
     return {"owner_job": owner_job, "source": {"merged_hash": head, "target_branch": branch},
             "reason": "hook", "base": base, "merge": merge, "accepted": accepted,
-            "request": f"Publish merged batch on {branch}: " + ", ".join(accepted), "documents": documents}
+            "request": f"Publish merged batch on {branch}: " + ", ".join(accepted) + "".join("\n" + line for line in instructions), "documents": documents}
 
 
 
@@ -307,9 +314,15 @@ def landing_results(outbox, landed, replay, replay_logs, evidence, selection_rea
             summaries[selection_reason] = None
         (outbox / name).write_text("\n".join(summaries) + "\n", encoding="utf-8")
         logs = [ref for probe in failures for key, ref in probe["logs"].items() if key != "assembled.bundle"]
+        individual = any(probe["ids"] == [change_id] for probe in failures)
         results.append({
             "changeid": change_id,
             "status": "fail-validation",
+            "retryable": not individual,
+            "summary": ("The change failed an individual check." if individual else
+                        "Only combinations containing this change failed. Inspect the group evidence and choose retry or repair."),
+            "failed_groups": [probe["ids"] for probe in failures],
+            "landed": sorted(landed_ids),
             "failure_logs": logs,
             "log_name": name,
         })

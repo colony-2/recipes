@@ -1,6 +1,6 @@
 # Clear reviews and a dependable Backstop
 
-Implement the open [todos](TODO.md) using the existing activity lifecycle.
+Implement the open [todos](TODO_ARCHIVE.md#findings-from-2026-11-13) using the existing activity lifecycle.
 Recipes owns the prompts, choices, routing and tests. c2j owns dependency
 preparation and permission enforcement; Cortex owns its review renderer.
 

@@ -1,0 +1,76 @@
+recipe: integration-routing-entry.yaml
+cases:
+- id: ordinary
+  type: integration_case
+  inputs:
+    first: true
+    instruction: Land the change.
+  runtime: &publishing_cell
+    cells:
+      root:
+        file_sources:
+          recipe-tests/adaptive3/integration-routing.yaml: integration-routing.yaml
+          recipes: ../../recipes
+          merge-batch.yaml: ../../merge-batch.yaml
+          merge-check.yaml: ../../merge-check.yaml
+          .c2/recipes/hooks/build/verify.yaml: fixtures/routing-verify.yaml
+        files:
+          README.md: Integration routing fixture.
+          .c2/recipes/hooks/build/publish.yaml: |
+            id: publish
+            inputs:
+              request: ${{ inputs.request }}
+              merged: ${{ inputs.merged_hash }}
+            sequence:
+            - id: publish_source
+              op: command_execution
+              const: true
+              inputs:
+                env:
+                  REQUEST: ${{ inputs.request }}
+                  MERGED: ${{ inputs.merged }}
+                run: test "$(git rev-parse HEAD)" = "$MERGED" && test "$(cat contribution.txt)" = 'change B'
+            outputs:
+              api_version: c2.build-hook/v1
+              status: passed
+              summary: Published the merged contribution in the fixture.
+              artifact_refs: {}
+  mocks: &native_ops
+    ops:
+    - match:
+        op: command_execution
+      repeat: true
+      behavior: &passthrough
+        mode: passthrough
+    - match:
+        selector: ./recipes/merge-queue
+      repeat: true
+      behavior: *passthrough
+    - match:
+        op: squash
+      repeat: true
+      behavior: *passthrough
+    - match:
+        op: merge
+      repeat: true
+      behavior: *passthrough
+  assertions:
+  - &published_once
+    type: cel_true
+    expr: outputs.issue=='' && calls.filter(c,c.op=='recipes.run').size()==1 && calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].grouping.content.changeid==outputs.candidate.changeid
+      && outputs.result.status=='ready' && outputs.result.publication.merged_hash==outputs.candidate.head_hash && outputs.result.publish.status=='passed'
+      && calls.filter(c,c.node_path.endsWith('/publish_source')).size()==1
+  - type: cel_true
+    expr: calls.exists(c,c.node_path.endsWith('/publish_source') && c.inputs.env.REQUEST.contains('Land the change.'))
+- id: bounded
+  type: integration_case
+  inputs:
+    first: true
+    instruction: Land the change. Do not deploy.
+  runtime: *publishing_cell
+  mocks: *native_ops
+  assertions:
+  - *published_once
+  - type: cel_true
+    expr: calls.exists(c,c.node_path.endsWith('/publish_source') && c.inputs.env.REQUEST.contains('Land the change. Do
+      not deploy.'))

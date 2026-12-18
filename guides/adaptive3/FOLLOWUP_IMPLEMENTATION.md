@@ -1,6 +1,6 @@
 # Adaptive3 follow-up implementation
 
-Work requested on 2026-11-13 against [TODO.md](TODO.md) and
+Work requested on 2026-11-13 against [TODO.md](TODO_ARCHIVE.md#earlier-implementation-checklist) and
 [the audit follow-up plan](PLAN_AUDIT_FOLLOWUPS.md). This record separates delivered
 behavior from external requirements and test limitations.
 

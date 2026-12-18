@@ -317,6 +317,8 @@ class MergeQueuePolicyTest(unittest.TestCase):
                 {"ids": [OLDER], "passed": False, "summary": "Verifier failed.", "logs": {}},
             ]
             rows = landing_results(outbox, [], replay, replay_logs, failures)["results"]
+            self.assertFalse(rows[0]["retryable"])
+            self.assertEqual(rows[0]["failed_groups"], [[OLDER], [OLDER]])
             self.assertEqual(rows[0]["failure_logs"], [{"name": "stdout.log"}])
             self.assertEqual((outbox / rows[0]["log_name"]).read_text(), "Verifier failed.\n")
             self.assertEqual(rows[1]["failure_logs"], [{"name": "conflict.log"}])

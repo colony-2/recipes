@@ -25,7 +25,12 @@ state:
           ${{ transition.payload.?notice.orValue(state_exists('delegate') ? {} : inputs.notice) }}
         agent_settings: ${{ inputs.seed.agent_settings }}
       transitions:
-      - {to: complete, when: "outputs.action.primitive in ['finish','withdraw'] && outputs.allowed"}
+      - to: complete
+        when: outputs.allowed && (outputs.action.primitive=='withdraw' || (outputs.action.primitive=='finish' && !outputs.action.?return_patch.orValue(false)))
+        payload:
+          integration: >-
+            ${{ jq([state_output('dispatch','record',inputs.seed.record),outputs.action],
+            '. as [$r,$a] | (if $a.primitive=="finish" and $a.job then first($r.children[]? | select(.job_id==$a.job and .status=="completed") | .integration) else null end) // $r.integration // {}') }}
       - to: upgrade
         when: >-
           outputs.action.primitive=='upgrade_recipe' && outputs.allowed && outputs.visits < vars.budget
@@ -50,9 +55,14 @@ state:
         agent_settings: ${{ inputs.seed.agent_settings }}
       transitions:
       - to: complete
+        when: outputs.?exported.orValue(false)
+        payload:
+          patch: ${{ {'candidate.diff':outputs.result.artifacts['candidate.diff']} }}
+      - to: complete
         when: outputs.?withdrew.orValue(false)
         payload:
-          action: ${{ {'primitive':'withdraw','instruction':outputs.record.human_instruction.message} }}
+          action: >-
+            ${{ {'primitive':'withdraw','instruction':nonempty(outputs.record.human_instruction.message) ? outputs.record.human_instruction.message : 'The requester selected Withdraw.'} }}
       - to: delegate
         when: 'true'
         payload: {visits: "${{ outputs.visits }}"}
@@ -75,23 +85,21 @@ state:
       inputs:
         record: *record
         action: ${{ transition.payload.?action.orValue(states.delegate.outputs.action) }}
-      sequence:
-      - id: handoff
-        when: inputs.action.primitive=='finish' && inputs.action.?return_patch.orValue(false)
-        include: ./tools.yaml
-        inputs: {check: approved_change, verified_identity: "${{ inputs.record.verification.identity }}"}
+        patch: ${{ transition.payload.?patch.orValue({}) }}
+        integration: ${{ transition.payload.?integration.orValue(state_output('dispatch','record',inputs.seed.record).?integration.orValue({})) }}
+      sequence: []
       outputs:
         result:
           summary: ${{ inputs.action.instruction }}
           work_kind: ${{ inputs.record.?kind.orValue('oversight') }}
-          artifact_refs: ${{ jq([inputs.record.documents,jq(sequence.?handoff.orValue({}).?outputs.orValue({}).?artifacts.orValue({}),'with_entries(select(.key=="candidate.diff"))'), inputs.record.?integration.orValue({}).?publish.orValue({}).?artifact_refs.orValue({})], '.[0] + .[1] + (.[2] | with_entries(.key = "publication/" + .key | .value.name = .key))') }}
+          artifact_refs: ${{ jq([inputs.record.documents,inputs.patch, inputs.integration.?publish.orValue({}).?artifact_refs.orValue({})], '.[0] + .[1] + (.[2] | with_entries(.key = "publication/" + .key | .value.name = .key))') }}
           reviews: ${{ inputs.record.?reviews.orValue([]) }}
           withdrawal: >-
             ${{ jq([inputs.action,inputs.record], 'if .[0].primitive=="withdraw" then {status:"withdrawn",summary:.[0].instruction,source:.[1].human_instruction} else null end') }}
-          merge: ${{ inputs.record.?integration.orValue({}).?publication.orValue({}) }}
-          publication: ${{ inputs.record.?integration.orValue({}).?publish.orValue({}) }}
+          merge: ${{ inputs.integration.?publication.orValue({}) }}
+          publication: ${{ inputs.integration.?publish.orValue({}) }}
           consumer_check: ${{ inputs.record.?consumer.orValue(null) }}
-          queue_publication: ${{ inputs.record.?integration.orValue({}).?queue_publication.orValue({}) }}
+          queue_publication: ${{ inputs.integration.?queue_publication.orValue({}) }}
 outputs:
   result: >-
     ${{ state_exists('complete') ? states.complete.outputs.result : states.upgrade.outputs.result }}

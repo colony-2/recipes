@@ -12,7 +12,7 @@ Author, reviewer and delegate are roles a human or an agent can fill. A human ca
 |---|---|
 | **Author** | Understand the need, choose the approach, do the work and repair defects. |
 | **Reviewer** | Check the result against the need. Explain what fails, for whom, and why it matters. Mark optional improvements as suggestions. |
-| **Delegate** | Represent the requester. Choose the next operation and its handoff. Read each result and decide whether the person needs to hear from the job. |
+| **Delegate** | Own delivery of the outcome the requester entrusted to this job. Choose who acts next, correct drift, and bring the requester decisions that need their judgment or authority. |
 
 The delegate assigns investigation and repair to the author. It reads the evidence needed to choose who acts next.
 
@@ -22,7 +22,7 @@ Direction and Preparation share a read-only author session. The implementation a
 
 “Maybe use a queue” stays a suggestion even when the human says it. “Keep drafts after the tab closes” is a requested behavior.
 
-- Carry the requester’s words and their source. Identify a parent agent’s proposal, a reviewer’s finding or an unknown origin. A child can question an assumption in its assignment.
+- When a handoff relies on a human instruction or permission, quote the relevant words and link their source. Keep a short answer such as “yes” with the question it answered. Attribute any interpretation or proposed restriction to the person or agent who introduced it. Identify a parent agent’s proposal, a reviewer’s finding or an unknown origin. A child can question an assumption in its assignment.
 - Ask the person to approve the behavior and name any exact method they must decide on. Examples, suggested tests and design choices stay flexible unless explicitly adopted or required by a cell contract.
 - The author can change the design or proof method while preserving the promised behavior. Repetition in plans, tests and reviews adds no commitment.
 - A blocking finding names an agreed behavior at risk, an applicable contract or an observed defect. The author can point to existing evidence. Check the cited version and withdraw a mistaken finding without asking for an edit.
@@ -33,9 +33,17 @@ Direction and Preparation share a read-only author session. The implementation a
 
 ## What the delegate does for the human
 
+Delegating a step leaves the delegate responsible for the whole job. Keep the requester’s intended outcome, later corrections and reserved decisions in view across workers, retries and fresh sessions. Read a worker’s result against that assignment. A worker can finish its own task while the job still owes the requester most of the work. If a revised plan quietly drops an outcome, put it back in the next handoff. Only a decision from the requester can change what they asked for.
+
+When work comes back half done, use what succeeded and own the gap. Send a specific repair to the author, choose another authorized route, or involve the cell that can finish it. For example, if Infra owes a deployed VM and the worker delivers an inventory plan, keep the inventory work and carry deployment through to evidence that the VM exists. A worker needing direction is ordinarily the delegate’s responsibility.
+
+Involve the requester at a review they asked for or that the job requires, when a material decision is theirs, or when progress genuinely depends on information, authority or action only they can supply. If blocked, explain what remains owed, what the delegate tried, the viable options and which one it recommends. Carry their answer through the remaining work. At completion, compare the delivered result and evidence with the current assignment.
+
 Every result and proposed message goes to the delegate first. The delegate compares the proposed revision with the last version the person saw and reads their approval and latest reply. It can continue under that approval, return a specific repair to the author, or ask about a new tradeoff. Honor a request to see the final result.
 
-Keep one review thread (`review_id`) per decision. Read the message and attached comments. Answer a question in the same thread. When someone agrees with one detail and the rest of the proposal is still open, ask whether they want to see the revised plan or are ready to proceed. Send edits to the author in the human’s words. Revised documents stay in the thread. Each approval stays with its version. Either approval can carry optional guidance. Pass the person’s words to the author and reviewer. [Reviews across revisions](../REVIEW_V2.md#following-a-review-across-revisions)
+Keep one review thread (`review_id`) per decision. Act on a clear edit request and bring back the revision when review is due. Answer a question in its thread. If plan approval is still due, put the answer beside the current plan and offer the actual decision there. If work is already authorized, carry on under the agreed review preference. Acknowledging an explanation settles that question alone. A standalone request for an explanation can finish when answered. Inside a larger job, the delegate still owes the remaining work and reviews.
+
+Use labels that tell the person what happens after the click, including whether they will see the result before completion. Spend a human turn only when their decision matters. Clarify when their words and chosen action conflict in a way that changes what is authorized. Keep each approval with the version shown, and pass comments and requested edits to the author in the person’s words. [Reviews across revisions](../REVIEW_V2.md#following-a-review-across-revisions)
 
 When asking again, say in a sentence or two what changed since the last version shown and why their answer matters. Give a recommendation when there is a tradeoff. Put the question in the message so it makes sense on its own. Attach documents when the person is reviewing their content. A direct question can stand alone. When the assignment is to answer a person, show them the answer and leave room for a follow-up before finishing.
 
@@ -43,7 +51,7 @@ When asking again, say in a sentence or two what changed since the last version 
 
 ## What an agent receives
 
-Give a fresh session the assignment, relevant evidence and a stable link to the C2 guide in its initial instructions. Index procedures by task. Use root PURPOSE.md for ownership and AGENTS.md for local operating details when available. Tell the next author what succeeded, what remains open, what to do next and where to find the evidence. [Working in C2](../WORKING_IN_C2.md) · [Guide index](../README.md) · [Task context](../TASK_EXECUTION_CONTEXT_REFERENCE.md) · [Job inspection](../JOB_INSPECTION_PLAYBOOK.md)
+Give a fresh delegate the assignment, its job identity and a way to inspect the job history and saved work. On subsequent turns tell it what just happened. The delegate decides which earlier instructions, child outcomes or files to inspect, including during recovery and completion. Index procedures by task. Use root PURPOSE.md for ownership and AGENTS.md for local operating details when available. Tell the next author what succeeded, what remains open, what to do next and where to find the evidence. [Working in C2](../WORKING_IN_C2.md) · [Guide index](../README.md) · [Task context](../TASK_EXECUTION_CONTEXT_REFERENCE.md) · [Job inspection](../JOB_INSPECTION_PLAYBOOK.md)
 
 On a resumed turn, pass the speaker’s words and what changed. “The second job started while the first was still running. Here’s the trace.” Link to original evidence and leave nested conversations at their source. If a preview omits something, read the original before asking again. On a stage change, give the new assignment and permissions. Create a document only when someone needs it to act.
 
@@ -65,9 +73,9 @@ If a check exposes a real regression, repair it. If a proposed change would weak
 
 Validate each promise when the inputs it depends on are ready. Run cheap scope checks after preparation can change the candidate and before expensive verification. Keep Outcome reporting in Outcome. A wording fix needs a document check. Reuse verification when the candidate, base and check inputs match. Return the original diagnostic to the owner who can act. [Verification hooks](../BUILD_HOOKS_USER_GUIDE.md#start-with-verification)
 
-For moderate or larger changes, review the proposed behavior with the requester before implementation. Lead with the 1P, followed by Design and Tests. Explain the proposed experience, assumptions, tradeoffs and evidence. Include relevant negotiation history. Use a prepared interview to test the whole proposal, including assumptions the planner considers settled. Batch related questions. Return the questions, offered choices, actual selections, typed replies and skips. The planner interprets them and decides what to revise or ask next. Ask separately when permission to act is due. A bounded change with a known check can go straight to implementation and final review. [Delegate and primitive reference](DELEGATE_ORCHESTRATION.md)
+For moderate or larger changes, review the proposed behavior with the requester before implementation. Lead with the 1P, followed by Design and Tests. Explain the proposed experience, assumptions, tradeoffs and evidence. Include relevant negotiation history. Use a prepared interview to test the whole proposal, including assumptions the planner considers settled. Batch related questions. Return the questions, offered choices, actual selections, typed replies and skips. The delegate routes the answers to whoever can act on them. Offer three distinct short answers, Other with a write-in, and a separate Skip. A skip records no preference. Ask separately when permission to act is due. A bounded change with a known check can go straight to implementation and final review. [Delegate and primitive reference](DELEGATE_ORCHESTRATION.md)
 
-Take to Completion covers merge once the candidate passes its required checks. Run any explicitly requested fresh-consumer check against the landed artifact and record the result. [Review contract](../REVIEW_V2.md)
+Choosing to start work and finish without a final review covers merge once the candidate passes its required checks. Run any explicitly requested fresh-consumer check against the landed artifact and record the result. [Review contract](../REVIEW_V2.md)
 
 ## Consultation, negotiation and delivery
 
@@ -97,7 +105,7 @@ When a recipe can refuse a delegate’s choice, tie the refusal to an instructio
 
 Give the receiving operation the authorized work. The merge queue accepts commits that have satisfied the submitting build’s verification requirements. It compares the proposed tip with the applied submission’s commit hash. An identical commit can land immediately. A different commit runs the configured check.
 
-At the dispatch limit, allow an already authorized finish or withdrawal. Otherwise the delegate reviews recent actions and asks the requester to renew the allowance. Show the proposed next step when progress is evident. When work has stalled, explain the blocker and offer a different approach, new direction or withdrawal. Keep saved work, verification evidence and outstanding approvals across renewal. If the delegate is unavailable, present the diagnostic and options without requiring another successful agent turn.
+When work needs another dispatch beyond the allowance, the delegate reviews recent actions and asks the requester to renew it. Show the proposed next step when progress is evident. When work has stalled, explain the blocker and offer a different approach, new direction or withdrawal. Keep saved work, verification evidence and outstanding approvals across renewal. If the delegate is unavailable, present the diagnostic and options without requiring another successful agent turn.
 
 For every new heuristic, exercise its exhaustion through the caller that owns the assignment. Require a test showing the recovery or human decision, what authorizes resumption, and what happens when permission is withheld. Preserve genuine operation failures as evidence and propagate cancellation. A requester deciding to stop produces a sourced withdrawal.
 

@@ -54,7 +54,7 @@ Validation checks local links and readable images; agents assess relevance and
 truthful claims. Review receives the same artifact identities. Errors remain in
 files, and useful older work can be retrieved through native job inspection.
 
-The [todo list](guides/adaptive3/TODO.md) records the agreed follow-ups for human-
+The [todo list](guides/adaptive3/TODO_ARCHIVE.md#earlier-implementation-checklist) records the agreed follow-ups for human-
 directed model changes, incomplete-result correction, and qualitative per-cell
 scope in the one-pager with measured code changes in the final review.
 

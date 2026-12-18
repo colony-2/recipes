@@ -16,7 +16,7 @@ Read the [actual trial documents](results/README.md) to assess the writing, and
 [design](DESIGN.md) records the intended structure.
 
 The [follow-up assessment](FOLLOWUP_IMPLEMENTATION.md) records completed changes,
-regressions and runtime gaps against [the todo list](TODO.md).
+regressions and runtime gaps against [the todo list](TODO_ARCHIVE.md).
 
 ## Delivered against the plan
 

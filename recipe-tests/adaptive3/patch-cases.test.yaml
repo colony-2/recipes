@@ -1,0 +1,92 @@
+recipe: patch-observer.yaml
+cases:
+- id: saved-placeholder
+  type: integration_case
+  inputs:
+    legacy: true
+  runtime: &runtime
+    cells:
+      root:
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+        files:
+          .c2/recipes/hooks/build/verify.yaml: |-
+            id: verify-feature
+            sequence:
+            - id: check
+              op: command_execution
+              inputs: {run: 'grep -Fx "verified change" feature.txt'}
+            outputs: {api_version: c2.build-hook/v1, status: passed, summary: Verified feature.txt, artifact_refs: {}}
+    responses: []
+  mocks: &patch_script
+    ops:
+    - &finish_with_patch
+      match: &codex
+        selector: nix:github:colony-2/c2ops/published#codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: finish
+            activity: working
+            instruction: Return the tested patch.
+            documents: []
+            presentation: question
+            return_patch: true
+    - &run_command
+      match:
+        op: command_execution
+      repeat: true
+      behavior:
+        mode: passthrough
+  assertions: &patch_delivered
+  - type: cel_true
+    expr: calls.filter(c,c.op=='extension_execution').size()==1
+  - type: cel_true
+    expr: size(reviews)==0
+  - type: cel_true
+    expr: '''candidate.diff'' in outputs.result.artifact_refs && outputs.read_patch'
+- id: saved-concrete
+  type: integration_case
+  inputs:
+    legacy: false
+  runtime: *runtime
+  mocks: *patch_script
+  assertions: *patch_delivered
+- id: saved-stale-concrete
+  type: integration_case
+  inputs:
+    legacy: true
+    stale: true
+  runtime: *runtime
+  mocks:
+    ops:
+    - *finish_with_patch
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            primitive: verify
+            activity: working
+            instruction: Reverify the current base and candidate before returning the patch.
+            documents: []
+            presentation: question
+            return_patch: true
+            fresh: true
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {status: passed, summary: Independent verification passed.}}
+    - *finish_with_patch
+    - *run_command
+  assertions:
+  - type: cel_true
+    expr: calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('candidate or base changed'))
+  - type: cel_true
+    expr: '''candidate.diff'' in outputs.result.artifact_refs && outputs.read_patch && size(reviews)==0'
