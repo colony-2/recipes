@@ -9,6 +9,11 @@ import jsonschema
 import yaml
 
 
+def guidance(recipe):
+    policy = recipe['vars']
+    return '\n' + policy['next_action'] + '\n' + policy['contact']
+
+
 def resolve(recipe, path):
     response = json.loads(path.read_text())
     jsonschema.validate(response, recipe['sequence'][0]['inputs']['schema'])
@@ -42,7 +47,7 @@ def replay_scheduler(output, schema_file, recipe, manifest):
             target = output / f'scheduler-turn-{index}.json'
             prompt = ('Choose what this job should do next.' if session else
                       recipe['vars']['principles'] + '\nAssignment: ' + partial['assignment'])
-            prompt += ('\nLatest result: ' + event + '\nAvailable document names: ' +
+            prompt += guidance(recipe) + ('\nLatest result: ' + event + '\nAvailable document names: ' +
                        json.dumps(case.get('documents', [])) + '\nDispatch the next action. Use no local tools.')
             command = ['codex', 'exec', '-s', 'read-only', '-c', 'sqlite_home=' + json.dumps(str(history))]
             if session:
@@ -89,7 +94,7 @@ def main():
             continue
         response = output / (case['id'] + '.json')
         allowance = recipe['vars']['exhausted'] if case.get('visits') == 64 else ''
-        prompt = (recipe['vars']['principles'] + '\nAssignment: ' + case['assignment'] +
+        prompt = (recipe['vars']['principles'] + guidance(recipe) + '\nAssignment: ' + case['assignment'] +
                   '\n' + allowance + '\nLatest result: ' + case['event'] +
                   '\nAvailable document names: ' + json.dumps(case.get('documents', [])))
         with tempfile.TemporaryDirectory() as work:

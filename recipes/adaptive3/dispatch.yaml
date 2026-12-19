@@ -42,7 +42,7 @@ vars:
     sessions:(($r.sessions // {}) + {packages:$p.session})}
     + (if $p.written then {verified:false,verification:{},assessment:{}} else {} end)
   record_reply: |-
-    . as [$r,$kind,$prior,$shown] | $shown.reply.submission as $s | $shown.request as $form |
+    . as [$r,$kind,$prior,$shown,$reason] | $shown.reply.submission as $s | $shown.request as $form |
     {result:{status:"accepted",receipt:$s.receipt,human:$s,review_id:$form.review_id,revision:$form.revision,
       reviewed_documents:$form.documents},patch:$r.outcome_patch,
       contribution:($r.verification.contribution // {})} as $approval |
@@ -51,7 +51,7 @@ vars:
       packet_request_id:(if ($form.documents | length)>0 then $s.receipt.request_id else $prior.packet_request_id end),
       packet_documents:(if ($form.documents | length)>0 then $form.documents else ($prior.packet_documents // $prior.documents // {}) end)}) as $thread |
     {threads:(($r.threads // {} | with_entries(select(.value.review_id!=$form.review_id))) + {($form.review_id):$thread}),reply:$shown.reply,
-     reviews:(($r.reviews // []) + [{private_interview:($kind=="interview" and $r.askme.packet!=null),question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
+     reviews:(($r.reviews // []) + [{presentation:$kind,need_kind:$reason,private_interview:($kind=="interview" and $r.askme.packet!=null),question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
        revision:$form.revision,reviewed_documents:$form.documents,settings:$form.settings,selected_label:([$form.directions[]? | select(.id==$s.response.direction) | .label][0]),status:(if $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully") then "accepted" else "reply" end)}]),
      documents:($r.documents + $shown.reply.documents)}
     + (if $s.receipt.actor.kind=="human" and ($s.response.feedback // "")!="" then
@@ -117,9 +117,12 @@ vars:
       (($result.question // "") + " — " + ($result.submission.response.direction // "") + " " + ($result.submission.response.feedback // ""))
      else ($result.summary // $result.status // $action.instruction // "") end) as $summary |
     $record + $patch +
+    (if $result.status=="needs_correction" and $result.submission.receipt.actor.kind=="human" then
+       {unapplied_receipts:((($record.unapplied_receipts // []) + [$result.submission.receipt]) | unique_by(.request_id // .submission_id))}
+     else {} end) +
     (if $action.primitive=="integrate" and ($record.delivery_authority // {} | length)>0 and $result.status!="needs_correction" then
        {landing_due:($result.status!="ready")} else {} end) +
-    (if ($action.handoff // "")!="" then {handoff:$action.handoff} else {} end) +
+    (if $result.status!="needs_correction" and ($action.handoff // "")!="" then {handoff:$action.handoff} else {} end) +
     {delegate_failures:$failures,
       recent_dispatches:((($record.recent_dispatches // []) +
         [{group:$action.group,action:($action.name // $action.primitive),subject:($action.subject // $action.effect),revision:($patch.alignment_revision // $record.alignment_revision),status:($result.status // ""),summary:($summary|tostring|.[:600]),job:($action.job // ($result.job | select(type=="string")) // null)}]) | .[-6:])}
@@ -215,7 +218,7 @@ state:
         patch: >-
           ${{ jq([inputs.record,sequence.review.outputs,context.workflow.job_id],
           '. as [$r,$review,$job] | $review.submission as $s |
-          {reviews:(($r.reviews // []) + [{question:$review.form.question,review_id:$review.form.review_id,revision:$review.form.revision,
+          {reviews:(($r.reviews // []) + [{presentation:"renewal",question:$review.form.question,review_id:$review.form.review_id,revision:$review.form.revision,
           status:"reply",human:$s,receipt:$s.receipt,reviewed_documents:{},selected_label:([$review.form.directions[]? | select(.id==$s.response.direction) | .label][0])}]),
           reply:{submission:$s,documents:{}}} +
           (if $review.decision=="withdraw" or ($s.response.feedback // "")!="" then
@@ -506,6 +509,7 @@ state:
     present:
       inputs:
         kind: ${{ vars.presentation }}
+        reason: ${{ inputs.action.?need.orValue({}).?kind.orValue('') }}
         release: ${{ inputs.action.?subject.orValue('')=='release' && inputs.record.?candidate.orValue({}).?changed.orValue(false) }}
         previous: >-
           ${{ jq([inputs.record.?threads.orValue({}),inputs.action.?review_id.orValue('')],
@@ -564,7 +568,7 @@ state:
           : {'status':'needs_correction','summary':'Repair the review before presenting it.','issues':
             inputs.prepared_plan && !jq(inputs.record,vars.plan_binding_check) ? ['Assess the current Preparation packet before presenting a Plan.'] : sequence.links.outputs.issues} }}
         patch: >-
-          ${{ has(sequence.show) && (!has(sequence.advance) || sequence.advance.outputs.result.status!='needs_correction') ? jq([jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs], vars.record_reply),
+          ${{ has(sequence.show) && (!has(sequence.advance) || sequence.advance.outputs.result.status!='needs_correction') ? jq([jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs,inputs.reason], vars.record_reply),
             sequence.?advance.orValue({}).?outputs.orValue({}).?patch.orValue({})],'add') : {} }}
         renewed: >-
           ${{ inputs.renewal>0 && has(sequence.show) && jq([sequence.show.outputs.reply.submission,inputs.record],
@@ -686,7 +690,7 @@ outputs:
       '''. as [$a,$r,$o] | {group:$a.group,action:($a.name // $a.primitive),subject:($a.subject // $a.effect),
        revision:($o.patch.alignment_revision // $r.alignment_revision),status:($o.result.status // $o.result.submission.response.direction),
        job:($a.job // $o.result.job),receipt:$o.result.submission.receipt.submission_id,documents:$a.documents,
-       produced:($o.patch.packet // {} | keys),evidence:$o.patch.alignment_evidence,
+       need:$a.need,change:$a.change,produced:($o.patch.packet // {} | keys),evidence:$o.patch.alignment_evidence,
        candidate:$o.patch.verification.identity.candidate,packet:$o.result.packet_id,summary:$o.result.summary} | with_entries(select(.value!=null))''') }}
   session: >-
     ${{ size(states[vars.route].outputs.?session.orValue({}))>0 ? states[vars.route].outputs.session : inputs.session }}
@@ -706,6 +710,9 @@ catch:
   continue:
     outputs:
       session: ${{ inputs.session }}
+      decision: >-
+        ${{ jq([inputs.action,failure.message],'. as [$a,$message] | {group:$a.group,action:($a.name // $a.primitive),
+        subject:($a.subject // $a.effect),status:"stuck",need:$a.need,change:$a.change,summary:$message} | with_entries(select(.value!=null))') }}
       record: >-
         ${{ jq([inputs.record,inputs.action.primitive in ['implement','verify','packages'] ? {'verified':false,'verification':{},'assessment':{} } : {},
           inputs.action,{'status':'stuck','summary':failure.message},inputs.record.?delegate_failures.orValue(0)],vars.update_record) }}

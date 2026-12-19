@@ -1,14 +1,18 @@
 id: upgrade-workflow
 inputs:
   seed: ${{ inputs.seed }}
+  previous: ${{ inputs.?previous.orValue([]) }}
   reason: ${{ inputs.reason }}
 vars:
   # The delegate selects paths. Copy the original values, including checkpoint references, in recipe code.
+  receipts: |-
+    . as [$prior,$decision] |
+    $prior + [$decision.submission.receipt | select(.actor.kind=="human")] | unique_by(.request_id // .submission_id)
   adapt_state: |-
     . as [$seed,$fields] |
     def read($p): reduce $p[] as $key (.; if has($key) then .[$key] else error("Missing source field: " + $key) end);
     def checkpoints: [.. | objects | select(has("$c2j_object"))] | unique;
-    def protected: {request,authority:(.record | {delivery_authority,accepted,plan,settings,assessment,verification,verified,assessed_stage,candidate,outcome_patch,review_due,final_review,reserve_release,landing_due,holds,pending_correction,askme,interview,rounds,reviews,merge_state})};
+    def protected: {request,authority:(.record | {delivery_authority,accepted,plan,settings,assessment,verification,verified,assessed_stage,candidate,outcome_patch,review_due,final_review,reserve_release,landing_due,holds,pending_correction,askme,interview,rounds,reviews,upgrade_receipts,unapplied_receipts,merge_state})};
     reduce $fields[] as $f ($seed;
       ($seed | read($f.from)) as $value |
       if ($f.from == $f.to or ($f.from[0:($f.to|length)] == $f.to) or ($f.to[0:($f.from|length)] == $f.from))
@@ -42,7 +46,8 @@ state:
         decision: ${{ jq([states.review.outputs.decision,inputs.seed.?revision.orValue(context.recipe_source.?ref.orValue(''))],'.[0] + {previous:.[1]}') }}
         seed: >-
           ${{ jq([inputs.seed,states.review.outputs.decision.selected,state_output('map','session',inputs.seed.session),
-          state_output('map','visits',inputs.seed.visits)],'.[0] + {revision:.[1],session:.[2],visits:.[3]}') }}
+          state_output('map','visits',inputs.seed.visits),jq([inputs.previous,states.review.outputs.decision],vars.receipts)],
+          '.[0] + {revision:.[1],session:.[2],visits:.[3]} + (if (.[4]|length)>0 then {record:(.[0].record+{upgrade_receipts:.[4]})} else {} end)') }}
         fields: ${{ state_output('map','fields',[]) }}
       sequence:
       - id: pack
@@ -152,6 +157,7 @@ state:
       sequence: []
       outputs: {notice: "${{ inputs.notice }}"}
 outputs:
+  receipts: ${{ jq([inputs.previous,state_output('review','decision',{})],vars.receipts) }}
   status: >-
     ${{ state_exists('returned') ? 'returned' : 'completed' }}
   notice: ${{ state_output('returned','notice',{}) }}

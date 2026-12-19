@@ -26,7 +26,7 @@ A review creates an obligation where it is presented. The child owns its review 
 “Maybe use a queue” stays a suggestion even when the human says it. “Keep drafts after the tab closes” is a requested behavior.
 
 - When a handoff relies on a human instruction or permission, quote the relevant words and link their source. Keep a short answer such as “yes” with the question it answered. Attribute any interpretation or proposed restriction to the person or agent who introduced it. Identify a parent agent’s proposal, a reviewer’s finding or an unknown origin. A child can question an assumption in its assignment.
-- Ask the person to approve the behavior and name any exact method they must decide on. Examples, suggested tests and design choices stay flexible unless explicitly adopted or required by a cell contract.
+- Ask about consequential behavior that remains unsettled. Identify any exact method the person must decide on. Examples, suggested tests and design choices stay flexible unless explicitly adopted or required by a cell contract.
 - The owner can change the design or proof method while preserving the promised behavior. Repetition in plans, tests and reviews adds no commitment.
 - A blocking finding names an agreed behavior at risk, an applicable contract or an observed defect. The owner can point to existing evidence. Check the cited version and withdraw a mistaken finding without asking for an edit.
 - Ask for proof during planning when the result could change the decision or the check is explicitly due then. Otherwise verify it during implementation.
@@ -37,6 +37,8 @@ A review creates an obligation where it is presented. The child owns its review 
 <a id="what-the-delegate-does-for-the-human"></a>
 
 ## What the owner does for the human
+
+Aim for one scope exchange if needed and an optional decision on the finished result. A clear assignment with sufficient authority can need neither. Gather related choices into one form. Each follow-up costs another interaction, even in the same thread. Keep working through routine uncertainty. Honor required reviews and raise a real blocker even if it takes a third interaction. [Grade the entire job](BEHAVIOR_EVALUATIONS.md#grade-a-whole-job).
 
 Delegating a step leaves the owner responsible for the whole job. Keep the requester’s intended outcome, later corrections and reserved decisions in view across workers, retries and fresh sessions. Read a worker’s result against that assignment. A worker can finish its own task while the job still owes the requester most of the work. If a revised plan quietly drops an outcome, put it back in the next handoff. Only a decision from the requester can change what they asked for.
 

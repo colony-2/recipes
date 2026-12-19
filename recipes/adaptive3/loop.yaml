@@ -33,7 +33,9 @@ state:
       inputs:
         request: ${{ inputs.seed.request }}
         resume_from: ${{ inputs.seed.resume_from }}
-        record: &record ${{ state_output('dispatch','record',inputs.seed.record) }}
+        record: &record >-
+          ${{ jq([state_output('dispatch','record',inputs.seed.record),state_output('upgrade','receipts',[])],
+            'if (.[1]|length)>0 then .[0]+{upgrade_receipts:.[1]} else .[0] end') }}
         decisions: &decisions ${{ jq(state_output('dispatch','record',inputs.seed.record),vars.decisions) }}
         last: ${{ state_output('dispatch','result',inputs.seed.last) }}
         settings: ${{ state_output('dispatch','record',inputs.seed.record).settings }}
@@ -95,6 +97,7 @@ state:
       include: ./upgrade.yaml
       inputs:
         reason: ${{ states.delegate.outputs.action.instruction }}
+        previous: ${{ state_output('upgrade','receipts',inputs.seed.record.?upgrade_receipts.orValue([])) }}
         seed: >-
           ${{ jq([inputs.seed,state_output('dispatch','record',inputs.seed.record),state_output('dispatch','result',inputs.seed.last),
           states.delegate.outputs.session,states.delegate.outputs.visits+1,vars.budget],'.[0] + {owner_session:true,record:.[1],last:.[2],session:.[3],visits:.[4],budget:.[5]}') }}
@@ -118,7 +121,7 @@ state:
           summary: ${{ inputs.action.instruction }}
           work_kind: ${{ inputs.record.?kind.orValue('oversight') }}
           artifact_refs: ${{ jq([inputs.record.documents,inputs.patch, inputs.integration.?publish.orValue({}).?artifact_refs.orValue({})], '(.[0] | with_entries(select(.key|startswith("alignment/")|not))) + .[1] + (.[2] | with_entries(.key = "publication/" + .key | .value.name = .key))') }}
-          reviews: ${{ jq(inputs.record,'[.reviews[]? | select(.private_interview!=true)]') }}
+          reviews: ${{ jq(inputs.record,'[.reviews[]? | select(.private_interview!=true) | del(.need_kind,.presentation)]') }}
           withdrawal: >-
             ${{ jq([inputs.action,inputs.record], 'if .[0].primitive=="withdraw" then {status:"withdrawn",summary:.[0].instruction,source:.[1].human_instruction} else null end') }}
           merge: ${{ inputs.integration.?publication.orValue({}) }}

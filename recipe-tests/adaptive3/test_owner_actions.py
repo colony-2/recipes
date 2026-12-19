@@ -30,6 +30,37 @@ def response(action):
 
 
 class OwnerActions(unittest.TestCase):
+    def test_read_only_turn_offers_one_valid_writable_action(self):
+        actions = SCHEMA['properties']['action']['anyOf']
+        names = [variant['properties']['name']['enum'][0] for variant in actions]
+        self.assertEqual(len(set(names)), len(names))
+        example = json.JSONDecoder().raw_decode(OWNER['vars']['next_action'].split('choose ', 1)[1])[0]
+        jsonschema.validate(response(example), SCHEMA)
+        program = OWNER['vars']['resolve']
+        self.assertEqual(run(program, [response(example), True, False])['primitive'], 'implement')
+        invalid = example | dict(integration_action='submit')
+        self.assertEqual(run(program, [response(invalid), True, False])['primitive'], 'invalid')
+
+    def test_counts_include_private_and_upgrade_forms_exactly_once(self):
+        def receipt(key, actor='human'):
+            return dict(request_id=key, submission_id='s-' + key, actor={'kind': actor})
+
+        count = OWNER['inputs']['interactions'].split("'")[1]
+        upgrade = recipe('upgrade')['vars']['receipts']
+        prior = run(upgrade, [[], dict(submission=dict(receipt=receipt('upgrade')))])
+        prior = run(upgrade, [prior, dict(submission=dict(receipt=receipt('bot', 'agent')))])
+        self.assertEqual(prior, [receipt('upgrade')])
+        reviews = [dict(receipt=receipt('a'), private_interview=True), dict(receipt=receipt('a')),
+                   dict(receipt=receipt('b', 'agent')), dict(receipt=receipt('c'))]
+        saved = dict(reviews=reviews, upgrade_receipts=prior)
+        self.assertEqual(run(count, saved), 3)
+        # A failed AskMe receipt match consumed attention but supplies no decision.
+        bad = dict(status='needs_correction', submission=dict(receipt=receipt('bad')))
+        record = run(DISPATCH['update_record'], [saved, {}, dict(primitive='present'), bad, 0])
+        self.assertEqual(run(count, record), 4)
+        self.assertEqual(record['reviews'], reviews)
+        self.assertNotIn('accepted', record)
+
     def test_all_actions_resolve_to_their_own_effect(self):
         def check(group, operation, prepared=False, **action):
             with self.subTest(action=action, prepared=prepared):
@@ -40,17 +71,17 @@ class OwnerActions(unittest.TestCase):
                                  (group, action['name'], operation))
 
         for subject, route in [('understanding', 'alignment'), ('design', 'preparation')]:
-            check('Work', route, name='align', subject=subject)
+            check('Work', route, name='align', subject=subject, change=None)
         for effect, route in [('edit', 'implement'), ('report', 'outcome'), ('configure', 'configure'),
                               ('packages', 'packages'), ('upgrade', 'upgrade_recipe')]:
-            check('Work', route, name='act', effect=effect, fresh=False)
-        check('Work', 'integrate', name='act', effect='land', integration_action='submit', recovery=None)
-        check('Work', 'recover_publication', name='act', effect='recover_publication', integration_action=None,
+            check('Work', route, name='act', effect=effect, fresh=False, integration_action=None, recovery=None)
+        check('Work', 'integrate', name='act', fresh=False, effect='land', integration_action='submit', recovery=None)
+        check('Work', 'recover_publication', name='act', fresh=False, effect='recover_publication', integration_action=None,
               recovery=dict(merge_job='j', merge_task='t', approval_task='s', landed_hash='hash'))
         for subject, route in [('candidate', 'verify'), ('proposal', 'assess'), ('outcome', 'assess'),
                                ('delivery', 'check_delivery')]:
             check('Work', route, name='check', subject=subject, fresh=False, review='checks', job=None)
-        ask = dict(name='ask', review_id=None, offer_renewal=False, revisit=None)
+        ask = dict(name='ask', need=None, review_id=None, offer_renewal=False, revisit=None)
         for subject in ['answer', 'question', 'document', 'design', 'release', 'tools']:
             check('Engage', 'present', subject=subject, **ask)
         for subject, route in [('interview', 'askme'), ('batch', 'prepare_interview')]:

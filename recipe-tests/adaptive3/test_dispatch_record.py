@@ -88,6 +88,8 @@ class DispatchRecord(unittest.TestCase):
         action = {'primitive': 'wait', 'handoff': 'Inventory succeeded. Apply still needs approval.'}
         record = apply_update('update_record', {}, {}, action, {}, 0)
         record = apply_update('update_record', record, {}, {'primitive': 'direction'}, {}, 0)
+        record = apply_update('update_record', record, {}, {'primitive': 'present', 'handoff': 'Reconfirm.'},
+                              {'status': 'needs_correction'}, 0)
         self.assertEqual(record['handoff'], action['handoff'])
         self.assertNotIn('accepted', record)
 

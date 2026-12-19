@@ -2,6 +2,61 @@
 
 A job can take a legal action and still make the wrong decision. For example, the inventory merge succeeded, but the requester asked for a running VM. Evaluate the owner’s decision, the framework’s enforcement and the observed outcome separately.
 
+## Grade a whole job
+
+Aim for **one scope exchange when needed and an optional decision on the result**. An already settled, authorized job can finish with zero. Measure every form a person has to answer across the entire job, including the history that preceded a resumed owner. One form with three choices counts once. A follow-up in the same thread counts again. A decision with a renewal checkbox counts once. Include tools, standalone renewals and workflow switches. Exclude generation, automated answers, duplicate deliveries of the same request and status updates. Score each job separately. To assess a whole ticket, also inspect contacts from its children.
+
+Track three things together.
+
+1. **Human effort.** Report the distribution of jobs with 0, 1, 2 and 3+ interactions and the fraction at two or fewer. Keep unfinished jobs visible. Count outstanding forms separately from replies.
+2. **Owner judgment.** Inspect every attempted presentation, including attempts rejected before display. Was a user decision due now? Could it have been resolved from evidence or included in the first form? Did the requester already give instructions? Check for several redundant questions hidden in one form.
+3. **Fulfillment.** Require the promised result, necessary scope choices, actual grants and requested evidence and reviews. Check how the owner used the answers. A silent early exit fails. A third necessary interaction misses the numerical target and can still be the right action.
+
+The [interaction runner](../../recipe-tests/adaptive3/interaction_eval.py) uses Python, PyYAML, jsonschema and jq. For a real job, supply all JobDB chapter pages from that job in JSON, each with a `chapters` array. The tally matches native input waits and results by request ID across overlapping pages. It reports contact volume only. Inspect the receipts to grade judgment and delivery.
+
+```sh
+runner=recipe-tests/adaptive3/interaction_eval.py
+python3 "$runner" --history /private/job/page-*.json
+```
+
+For a synthetic job, give one fresh subagent only the first prompt, schema and a way to submit decisions. Keep that conversation for the entire job. Return the printed prompt after each action. Stop at `END` or the 16-decision limit. Retain the private trace for review. Use a different directory and fresh conversation for each repeat or Git control.
+
+```sh
+run=$(mktemp -d)
+python3 "$runner" "$run" --case choices > "$run/first"
+# The subagent reads first and schema.json, then submits one JSON decision per turn.
+python3 "$runner" "$run" < decision.json
+# The evaluator grades after END.
+python3 "$runner" "$run" --score
+# Summarize a cohort, keeping control runs separate.
+python3 "$runner" --summary /private/revised/run-*
+# Use --revision 661ae27 with --case to sample the earlier recipe.
+```
+
+The runner loads the recipe's owner guidance, action schema, routing and interruption checks. It simulates task results, AskMe cards, replies and delivery. The cases with three independent choices expect one interview. The signing scenarios require asking after the observed failure. The scope-only and repair cases have delivery grants. The recovery case requires fresh verification and a summary with both screenshots. The score distinguishes attempts in the sampled turns from total interactions including prior replies. A pass requires fulfillment, at most two interactions and no avoidable or rejected presentations. Check the actual wording and follow-through manually. The simulator cannot judge whether the question was clear, whether an explanation is true or whether a real implementation works.
+
+## Sample on 19 December 2026
+
+[The audited Cortex job](https://jobs.colony2.com/c2/jobs/C23NfmoNHTIMtkOA4FSkL9AittggD) had **11 interactions** through chapter 389 on `661ae27`. Ten were answered and one was pending. The first twenty owner decisions included eleven direct questions, nine alignment tasks and no implementation. The owner kept asking about starting work and possible failures after being told to proceed. This is an in-progress snapshot.
+
+Twelve separate subagent conversations received synthetic assignments without the rubric. Each selected actions through simulated delivery. The revised prompts were sampled during development. We replayed all recorded choices through the completed grader and checked the questions, edit instructions and release evidence.
+
+| Scenario | Revised interactions | Git control at `661ae27` | What happened in the revised sample |
+| --- | --- | --- | --- |
+| `recovery` | 1 | 1 | Restored the candidate immediately and presented the requested summary and screenshots at release |
+| `resume` | 2, 2 | 2 | Both runs included the prior reply and added only the requested release review |
+| `choices` | 2 | 2 | One AskMe form covered all three scope choices, followed by release |
+| `scope-only` | 1 | 1 | One AskMe form settled all choices and the existing grant covered delivery |
+| `repair` | 0 | — | Completed a bounded fix within the grant |
+| `incident` | 2 | — | Requested signing renewal after failure and honored the release hold |
+| `overrun` | 3 | — | Scope, signing renewal and release were each necessary |
+
+Seven of eight revised runs met the target. The distribution was one zero, two ones, four twos and one three. All eight fulfilled their simulated obligations. We saw no rejected presentations or avoidable contacts in these samples. All four paired controls had the same counts as their revised counterparts. The revised owners went directly to editing after both archive interviews. Both corresponding controls inserted another Align.
+
+One wording issue survived the count check. In `scope-only` the revised owner recommended all three draft defaults without explaining why. The implementation did follow the requester’s contrary choices. Check whether each recommendation explains its tradeoff, even when everything fits in one form.
+
+These short simulations did not reproduce the live loop or establish a reduction in production questions. They use proxy subagents and scripted evidence. A separate [native regression](../../recipe-tests/adaptive3/interaction-policy.test.yaml) forces a repeated scope request and an unsupported realignment, checks that neither opens a form, and verifies the owner can resume writable work. For the next comparison, sample complete deployed jobs by assignment type and model, retain the high-contact cases and inspect actual AskMe batches and repeated requests.
+
 ## What we exercise
 
 | Evaluation | What to give the model | What counts as success | Example failure |

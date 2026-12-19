@@ -14,6 +14,30 @@ sequence:
   include: ./completion-check.yaml
   inputs: {record: "${{ inputs.record }}", return_patch: "${{ inputs.action.?return_patch.orValue(false) }}"}
 vars:
+  # No interpretation of the request by keyword. The owner must identify the
+  # exception, and the recipe checks that the claimed reason fits this turn.
+  interruption: |-
+    . as [$a,$r] |
+    def substantive: type=="string" and test("\\S");
+    ($r.reviews // [] | map(select(.receipt.actor.kind=="human"))) as $replies |
+    if $a.name=="align" and $r.work.status=="ready" and
+       (($a.subject=="understanding" and $r.source=="alignment") or
+        ($a.subject=="design" and $r.source=="preparation")) and ($a.change|substantive|not)
+    then "This draft is ready. Act on it or identify the new finding that changes its behavior or tests."
+    elif $a.name!="ask" or
+         (["question","document","interview","batch"]|index($a.subject))==null or
+         $a.primitive=="askme_revisit" or ($a.primitive=="present" and $a.presentation=="interview")
+    then ""
+    elif any($replies[]; .question==$a.instruction) and $a.need.kind!="requested"
+    then "Already answered. Use the reply. If new evidence changes the decision, explain what changed in the question."
+    elif (($a.need.evidence|substantive) and ($a.need.consequence|substantive))|not
+    then "Do the next authorized work. An interruption needs a concrete decision and a consequence only the requester can resolve."
+    elif $a.need.kind=="scope" and any($replies[]; .need_kind=="scope" or
+         .presentation=="interview" or .presentation=="plan" or .presentation==null)
+    then "Scope has already had a human exchange. Apply the answer and proceed. Only a new material finding, observed blocker or requested checkpoint warrants another interruption."
+    elif (["scope","new_evidence","blocker","requested"]|index($a.need.kind))==null
+    then "Handle routine choices and possible future failures within the job."
+    else "" end
   name: ${{ inputs.action.?primitive.orValue('invalid') }}
   record: ${{ inputs.record }}
   source: ${{ inputs.record.?source.orValue('') }}
@@ -41,6 +65,7 @@ outputs:
     : has(inputs.record.configuration) && !(inputs.record.configuration in ['passed','skipped']) && !vars.inspect && !(vars.name in ['configure','present','upgrade_recipe','withdraw']) ? 'The configuration hook failed. Inspect its diagnostic and retry Configure.'
     : !inputs.action.documents.all(k,k in vars.record.documents) ? 'Select existing document names.'
     : vars.name in ['consult','negotiate','deliver','configure','recover_publication'] && inputs.action.documents.exists(d,d.startsWith('alignment/')) ? 'Share a scoped excerpt. Private alignment documents stay in this job.'
+    : nonempty(jq([inputs.action,inputs.record],vars.interruption)) ? jq([inputs.action,inputs.record],vars.interruption)
     : vars.name=='present' && nonempty(inputs.action.?review_id.orValue('')) && !vars.record.?threads.orValue({}).exists(k,vars.record.threads[k].review_id==inputs.action.review_id) ? 'Select a review from this job or open a new subject.'
     : vars.name=='present' && vars.present=='interview' && size(vars.record.?interview.orValue([]))==0 ? 'Prepare the interview questions first.'
     : vars.name=='present' && vars.present=='document' && size(inputs.action.documents)==0 ? 'Select the document the person is being asked to review.'

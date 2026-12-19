@@ -5,6 +5,14 @@ Agent decisions are scripted unless a case is explicitly marked live.
 
 | ID | Expectation | Priority | Level / dependencies | Files |
 | --- | --- | --- | --- | --- |
+| Start settled work | A ready recovery starts editing after the requester answers. Routine confirmation and speculative contingencies stay internal. | Critical | Integration / c2j | interaction-policy.test.yaml |
+| Scope | One scope exchange can cover several choices. A repeated question requires new, material evidence or a requester instruction. | Critical | Integration / c2j | interaction-policy.test.yaml, dispatch-check.test.yaml |
+| Changed facts | A concrete blocker or mandatory review can interrupt after two replies. An unsupported request to repeat alignment cannot delay execution. | Critical | Integration / c2j | dispatch-check.test.yaml |
+| Interaction counts | Count human submissions across threads, interview batches and interruptions. Never count generation, retries of the same receipt, or agent votes as human decisions. | Critical | Unit / Python, jq | test_owner_actions.py, test_interactions.py |
+| Retry | A failed owner call preserves the count and lets the next decision use the existing answer. | High | Integration / c2j | interaction-policy.test.yaml |
+| Workflow switch | Keeping or switching recipes preserves the human interaction count across the resumed job. | High | Integration / c2j, Git | fixtures/upgrade/family.cases.yaml |
+| Recovery | When upstream advances, the owner gets a decision record and can retry within the approved scope. | High | Integration / c2j, Git | renewal.test.yaml |
+| Whole job | Grade total human interactions, attempted interruptions, fulfillment and required decisions together. Early closure and skipped safeguards fail even with zero interruptions. | Critical | Unit / Python, sampled trajectories | test_interactions.py, interaction_eval.py |
 | Owner actions | Ten actions expose only relevant parameters. Each maps to one work, engagement or lifecycle decision. Invalid subjects cannot start a different operation. | Critical | Unit / Python, jq | test_owner_actions.py |
 | Owner continuity | Align, Act and Check retain the owner across permission changes. The job identifies each action, version and result. Private alignment files stay local. | Critical | Integration / c2j | owner-actions.test.yaml |
 | Alignment | Align stores a revision read-only, reuses previous evidence and respects cell guidance and specialists. An old document cannot satisfy a missing revision. | Critical | Integration / c2j | alignment.test.yaml |
