@@ -20,7 +20,7 @@ sequence:
     env:
       RECEIPT_REQUEST: >-
         ${{ json_stringify({'target':{'cell':context.workflow.cell,'repository':context.git.repo,'branch':context.git.ref},
-          'accepted':inputs.accepted,'merge_state':inputs.merge_state,'recovery':inputs.recovery,
+          'accepted':inputs.accepted,'merge_state':inputs.merge_state,'recovery':inputs.recovery,'job':context.workflow.job_id,
           'reference':inputs.prior_publication,'worktree':context.environment.op.worktree_path,
           'inbox':context.environment.op.inbox,'outbox':context.environment.op.outbox}) }}
     run: |
@@ -146,6 +146,41 @@ sequence:
           return value
 
 
+      def verify_assignment(inspect, binding, current_job=None):
+          accepted, target = binding['accepted'], binding['target']
+          proof = accepted['result']
+          job, task = proof['source_job'], proof['source_task']
+          if current_job is not None and current_job != job:
+              raise ValueError('Delivery authority cannot transfer to another job')
+          inspect.target(job, target)
+          _, tasks = inspect.tasks(job)
+          def checkpoint(task, suffix):
+              _, output = inspect.task(job, task, 'command_execution:command_execution')
+              if not any(t['id'] == task and t.get('path', '').endswith(suffix) for t in tasks):
+                  raise ValueError('Expected the original assignment checkpoint ' + suffix)
+              return json.loads(output['stdout'])
+
+          grant = proof['grant']
+          if (proof != checkpoint(task, '/adaptive3-authority-bind/bind') or
+                  proof['status'] != 'authorized' or proof['authorization'] != 'assignment' or
+                  grant['source_job'] != job or grant['effect'] != 'merge_and_publish' or
+                  grant != checkpoint(grant['source_task'], '/adaptive3-authority-source/grant') or
+                  grant['cell'] != target['cell'] or repository(grant['repository']) != target['repository'] or
+                  branch(grant['branch']) != target['branch']):
+              raise ValueError('Delivery authority differs from the original assignment or target')
+          if (proof['patch_sha256'] != binding['patch_sha256'] or
+                  proof['contribution'] != accepted.get('contribution', {})):
+              raise ValueError('The patch or contribution differs from the bound candidate')
+          # The current job binds the live worktree immediately before this
+          # check. Only an import needs to reconstruct the historical workspace.
+          if current_job is not None:
+              return
+          workspace = inspect.snapshot(job, task, target)
+          if proof['base'] != workspace['base_commit'] or proof['candidate'] != workspace['head_commit']:
+              raise ValueError('The authorization differs from the native candidate')
+          return workspace
+
+
       def import_receipt(request, binding, patch, scratch):
           ref = request['reference']
           if not isinstance(ref, dict):
@@ -176,7 +211,8 @@ sequence:
                   raise ValueError('Copied receipt contradicts native ' + key)
 
           approval = request['accepted'].get('result', {})
-          if approval.get('status') != 'accepted' or not patch:
+          assignment = approval.get('authorization') == 'assignment'
+          if (not assignment and approval.get('status') != 'accepted') or not patch:
               raise ValueError('Recovery requires the accepted Outcome and its approved patch')
           approval_job, approval_task = approval.get('source_job'), approval.get('source_task')
           if not approval_job or not approval_task:
@@ -184,7 +220,11 @@ sequence:
           inspect.target(approval_job, target)
           _, tasks = inspect.tasks(approval_job)
           producer = next((t for t in tasks if t['id'] == approval_task), {})
-          if producer.get('type') == 'command_execution:command_execution':
+          if assignment:
+              approved_workspace = verify_assignment(inspect, binding)
+              if not approval['contribution'] and job != approval_job:
+                  raise ValueError('A direct landing must belong to the authorized assignment')
+          elif producer.get('type') == 'command_execution:command_execution':
               # A plan receipt predates the candidate. Only the successful Outcome coverage
               # checkpoint can connect it to the verified patch in this job.
               outcome_path = '/outcome/outcome/adaptive3-lifecycle/cycle/cycle/adaptive3-cycle/confirm_coverage/confirm_coverage'
@@ -207,7 +247,8 @@ sequence:
               if accepted.get('receipt') != approval.get('receipt') or accepted.get('response', {}).get('direction') != 'accept':
                   raise ValueError('Recovered approval does not match the native acceptance')
 
-          approved_workspace = inspect.snapshot(approval_job, approval_task, target)
+          if not assignment:
+              approved_workspace = inspect.snapshot(approval_job, approval_task, target)
 
           # A fresh scratch repository does not inherit workspace objects or refs.
           repo = Path(scratch) / 'target'
@@ -272,10 +313,23 @@ sequence:
           tree = run('git', '-C', request['worktree'], 'rev-parse', 'HEAD^{tree}').decode().strip()
           patch_file = Path(request['inbox']) / 'approved.diff'
           patch = patch_file.read_bytes() if patch_file.is_file() else b''
+          approval = request['accepted'].get('result', {})
+          assignment = approval.get('authorization') == 'assignment'
           binding = {'target': target, 'accepted': request['accepted'],
-                     'tree': '' if request['accepted'].get('result', {}).get('receipt') else tree,
+                     'tree': '' if assignment or approval.get('receipt') else tree,
                      'patch_sha256': hashlib.sha256(patch).hexdigest()}
           state = request['merge_state']
+          if assignment and not request['recovery']:
+              try:
+                  with tempfile.TemporaryDirectory(prefix='adaptive3-authority-') as scratch:
+                      verify_assignment(Inspection(scratch), binding, request['job'])
+                  if state and state.get('binding') != binding:
+                      raise ValueError('The saved publication has a different delivery binding')
+                  if not state and run('git', 'rev-parse', 'HEAD').decode().strip() != approval['candidate']:
+                      raise ValueError('The candidate changed after delivery was authorized')
+              except (ValueError, KeyError, TypeError, OSError) as error:
+                  return {'result': {'status': 'stuck', 'summary': 'Cannot confirm delivery authority. ' + str(error)[:500]},
+                          'binding': binding, 'merge_state': {}}
           if state and state.get('binding') == binding:
               return {'result': {'status': 'passed'}, 'binding': binding, 'merge_state': state}
           # Stale trusted state remains evidence at its producer. It cannot establish a

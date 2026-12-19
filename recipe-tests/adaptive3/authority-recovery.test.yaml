@@ -1,0 +1,50 @@
+recipe: authority-recovery.yaml
+cases:
+- &case
+  id: recover-bound-assignment
+  type: integration_case
+  runtime:
+    cells:
+      root:
+        files: {README.md: 'Target repository'}
+  mocks:
+    ops:
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {op: squash}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {op: merge}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: outputs.result.status=="ready" && outputs.result.publication.merged_hash==outputs.original.publication.merged_hash && size(calls.filter(c,c.op=="merge"))==1
+  - type: cel_true
+    expr: outputs.retry.issue=="" && outputs.retry.accepted==outputs.bound && outputs.merge_state.binding.accepted==outputs.bound
+- &denied
+  <<: *case
+  id: reject-unbound-patch
+  inputs: {scenario: patch}
+  assertions:
+  - type: cel_true
+    expr: outputs.original.status=="ready" && outputs.result.status=="stuck" && size(outputs.merge_state)==0 && size(calls.filter(c,c.op=="merge"))==1
+  - type: cel_true
+    expr: outputs.result.summary.contains("differs from the bound candidate")
+- &no_proof
+  <<: *denied
+  id: grant-alone-cannot-prove-landing
+  inputs: {scenario: source-only}
+  assertions:
+  - type: cel_true
+    expr: outputs.original.status=="ready" && outputs.result.status=="stuck" && size(outputs.merge_state)==0 && size(calls.filter(c,c.op=="merge"))==1
+- <<: *no_proof
+  id: missing-checkpoint-refuses-publication
+  inputs: {scenario: missing}
+- <<: *denied
+  id: copied-binding-is-not-a-native-checkpoint
+  inputs: {scenario: copied}
+  assertions:
+  - type: cel_true
+    expr: outputs.result.status=="stuck" && outputs.result.summary.contains("original assignment checkpoint") && size(outputs.merge_state)==0

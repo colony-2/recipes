@@ -35,70 +35,115 @@ sequence:
       ${{ size(inputs.session)==0 ? 'Inspect earlier exchanges as needed using c2j job log self --json, then c2j job log self --task TASK --json for the exact occurrence. Follow the cursor for older results. To inspect the original question and response use c2j job inputs list JOB --json and c2j job inputs show JOB --entry ENTRY --snapshot TOKEN --json. Latest human instruction with its source: ' + json_stringify(inputs.record.?human_instruction.orValue({})) : '' }}
       Current work: ${{ json_stringify(jq(inputs.record,vars.current_work)) }}
       ${{ vars.landing_guidance }}
-      ${{ size(inputs.session)==0 && size(inputs.record.?interview.orValue([]))>0 ? 'Prepared interview: ' + json_stringify(inputs.record.interview) : '' }}
+      ${{ size(inputs.record.?interview.orValue([]))>0 ? 'Prepared interview: ' + json_stringify(inputs.record.interview) : '' }}
       ${{ size(inputs.record.?threads.orValue({}))>0 ? 'Human reviews: ' + json_stringify(jq(inputs.record.threads,'[.[] | {review_id,revision,title}] | unique_by(.review_id)')) : '' }}
       Available document names: ${{ json_stringify(jq(inputs.record.documents,'keys')) }}
     schema:
       type: object
       additionalProperties: false
       properties:
-        primitive:
-          type: string
-          enum: [configure, direction, preparation, implement, assess, verify, consult, negotiate, deliver, packages, wait, outcome, prepare_interview, present, integrate, check_delivery, recover_publication, upgrade_recipe, finish, withdraw]
-        coordination:
-          description: Cell and requested work. Return null to reuse your saved request or for unrelated operations.
-          type: [object, 'null']
-          additionalProperties: false
-          properties:
-            cell: {type: string, minLength: 1}
-            request: {type: string, minLength: 1}
-            thread: {type: [string, 'null'], description: "For Deliver, use null for a new same-cell assignment. Use the saved thread to rejoin it or select another cell's accepted offer."}
-            share_review: {type: boolean}
-            review_source:
-              description: Read the original frozen exchange from this job and request ID.
-              type: [object, 'null']
-              additionalProperties: false
-              properties: {job: {type: string, minLength: 1}, request_id: {type: string, minLength: 1}}
-              required: [job, request_id]
-            submission_id: {type: [string, 'null'], description: Select the original review submission to share. Return null to use the latest reply.}
-          required: [cell, request, thread, share_review, review_source, submission_id]
-        review_id: {type: [string, 'null'], description: Continue this existing human review. Return null for a new subject.}
-        return_patch: {type: boolean, description: Return a verified patch requested as the deliverable.}
-        offer_renewal: {type: boolean, description: "Near the boundary, offer renewal with a decision already due. Explain recent progress and the proposed next action in your message."}
-        fresh: {type: boolean, description: "Rerun the verification hook, or retry an unacknowledged package submission after confirming no child started."}
-        job:
-          type: [string, 'null']
-          description: Wait collects this job ID. Check_delivery tests and Finish reports a collected child’s landing by job ID. Use null for this job’s own landing or other operations.
-        integration_action:
-          type: [string, 'null']
-          enum: [submit, recover, null]
-          description: For Integrate with queue history, submit the current accepted contribution or recover the recorded receiver. Otherwise return null.
-        recovery:
-          description: Publication producer references or the job that repaired a recorded queue receiver. Otherwise return null.
+        action:
           anyOf:
-          - type: 'null'
           - type: object
             additionalProperties: false
             properties:
-              repair_job: {type: string, minLength: 1}
-            required: [repair_job]
+              name: {type: string, enum: [align]}
+              subject: {type: string, enum: [understanding, design], description: "Use design for a mandatory design packet, otherwise understanding."}
+            required: [name, subject]
           - type: object
             additionalProperties: false
             properties:
-              merge_job: {type: string}
-              merge_task: {type: string}
-              approval_task: {type: string}
-              landed_hash: {type: string}
-            required: [merge_job, merge_task, approval_task, landed_hash]
+              name: {type: string, enum: [act]}
+              effect: {type: string, enum: [edit, report, configure, packages, upgrade]}
+              fresh: {type: boolean, description: "Only retry uncertain tool submission after checking no job started."}
+            required: [name, effect, fresh]
+          - type: object
+            additionalProperties: false
+            properties:
+              name: {type: string, enum: [act]}
+              effect: {type: string, enum: [land, recover_publication]}
+              integration_action: {type: [string, 'null'], enum: [submit, recover, null], description: "Select submit or recover with queue history. Otherwise null."}
+              recovery:
+                description: Publication producer references or the job that repaired a recorded queue receiver. Otherwise return null.
+                anyOf:
+                - type: 'null'
+                - type: object
+                  additionalProperties: false
+                  properties:
+                    repair_job: {type: string, minLength: 1}
+                  required: [repair_job]
+                - type: object
+                  additionalProperties: false
+                  properties:
+                    merge_job: {type: string}
+                    merge_task: {type: string}
+                    approval_task: {type: string}
+                    landed_hash: {type: string}
+                  required: [merge_job, merge_task, approval_task, landed_hash]
+            required: [name, effect, integration_action, recovery]
+          - type: object
+            additionalProperties: false
+            properties:
+              name: {type: string, enum: [check]}
+              subject: {type: string, enum: [proposal, candidate, outcome, delivery]}
+              review: {type: [string, 'null'], enum: [independent, checks, null], description: "Choose independent for consequential risks or requested review, checks for direct evidence, null for delivery."}
+              fresh: {type: boolean, description: "Force a fresh verification of the candidate."}
+              job: {type: [string, 'null'], description: "For delivery only, select the exact collected child ID or null for this job."}
+            required: [name, subject, review, fresh, job]
+          - type: object
+            additionalProperties: false
+            properties:
+              name: {type: string, enum: [ask]}
+              subject: {type: string, enum: [question, answer, interview, batch, document, design, release, tools]}
+              review_id: {type: [string, 'null'], description: "Continue a review on the same subject. Null for a new subject."}
+              revisit: {type: [string, 'null'], description: "Only for a correction in a saved AskMe interview. Use the original card ID."}
+              offer_renewal: {type: boolean, description: "Near the boundary, offer more actions with a decision already due."}
+            required: [name, subject, review_id, revisit, offer_renewal]
+          - type: object
+            additionalProperties: false
+            properties:
+              name: {type: string, enum: [consult, negotiate, delegate]}
+              coordination:
+                description: Cell and requested work. Return null to reuse your saved request or for unrelated operations.
+                type: [object, 'null']
+                additionalProperties: false
+                properties:
+                  cell: {type: string, minLength: 1}
+                  request: {type: string, minLength: 1}
+                  thread: {type: [string, 'null'], description: "For Delegate, use null for a new same-cell assignment. Use the saved thread to rejoin it or select another cell's accepted offer."}
+                  share_review: {type: boolean}
+                  review_source:
+                    description: Read the original frozen exchange from this job and request ID.
+                    type: [object, 'null']
+                    additionalProperties: false
+                    properties: {job: {type: string, minLength: 1}, request_id: {type: string, minLength: 1}}
+                    required: [job, request_id]
+                  submission_id: {type: [string, 'null'], description: Select the original review submission to share. Return null to use the latest reply.}
+                required: [cell, request, thread, share_review, review_source, submission_id]
+            required: [name, coordination]
+          - type: object
+            additionalProperties: false
+            properties:
+              name: {type: string, enum: [wait]}
+              job: {type: string, minLength: 1}
+            required: [name, job]
+          - type: object
+            additionalProperties: false
+            properties:
+              name: {type: string, enum: [finish]}
+              job: {type: [string, 'null'], description: "Select a collected child's landing to report, or null for this job."}
+              return_patch: {type: boolean, description: "Return a verified local patch when explicitly requested."}
+            required: [name, job, return_patch]
+          - type: object
+            additionalProperties: false
+            properties:
+              name: {type: string, enum: [withdraw]}
+            required: [name]
         handoff:
           type: [string, 'null']
           maxLength: 1600
           description: Update after a correction or change of route. Keep remaining outcomes, superseded assumptions, open decisions and evidence references. Null preserves the previous notes. Notes cannot authorize action.
-        review:
-          type: [string, 'null']
-          enum: [independent, checks, null]
-          description: For Verify or Assess choose checks for bounded work settled by direct checks, independent for consequential risks or requested review. Otherwise null.
-        instruction: {type: string, minLength: 1, description: "Focus for your selected operation, risk for review, exact human message for Present, or final summary for Finish."}
+        instruction: {type: string, minLength: 1, description: "Focus for your selected operation, risk for review, exact human message for Ask, or final summary for Finish."}
         activity:
           type: string
           minLength: 1
@@ -106,20 +151,26 @@ sequence:
           pattern: '^\S(?:[^\r\n]*\S)?$'
           description: "Public job tag. Use 2–5 plain, lowercase words for what happens next, such as initial planning, revising the plan, fixing bugs, verifying the fix, or awaiting your reply. Use preparing merge before queue admission. Leave out names, IDs and private details."
         documents: {type: array, items: {type: string}, description: "Names from the available documents needed for this action. Direct questions normally use none."}
-        presentation: {type: string, enum: [question, answer, plan, result, document, packages, interview], description: "Used only by Present. Answer shows your answer and invites a follow-up. Plan offers the completion preference. Result asks for approval to land the verified change or for revisions."}
-      required: [primitive, instruction, handoff, review, activity, documents, presentation, coordination, recovery, job, fresh, return_patch, review_id, integration_action, offer_renewal]
+      required: [action, instruction, handoff, activity, documents]
+- id: resolve
+  inputs:
+    selection: >-
+      ${{ jq([sequence.choose.outputs.response,sequence.choose.outputs.valid_response,
+         size(inputs.record.?interview.orValue([]))>0],vars.resolve) }}
+  sequence: []
+  outputs:
+    action: ${{ inputs.selection }}
 - id: check
   include: ./dispatch-check.yaml
   inputs:
-    action: ${{ sequence.choose.outputs.response }}
-    valid: ${{ sequence.choose.outputs.valid_response && ['primitive','instruction','documents','presentation'].all(k,k in sequence.choose.outputs.response) }}
+    action: ${{ sequence.resolve.outputs.action }}
+    valid: ${{ sequence.resolve.outputs.action.primitive!='invalid' }}
     record: ${{ inputs.record }}
     settings: ${{ inputs.settings }}
 outputs:
   visits: ${{ inputs.visits }}
   patch: ${{ sequence.choose.outputs.artifacts[?'recovery/approved.diff'].orValue(null) }}
-  action: >-
-    ${{ sequence.choose.outputs.valid_response && ['primitive','instruction','documents','presentation'].all(k,k in sequence.choose.outputs.response) ? sequence.choose.outputs.response : {'primitive':'invalid','instruction':'','documents':[],'presentation':'question'} }}
+  action: ${{ sequence.resolve.outputs.action }}
   allowed: ${{ sequence.check.outputs.issue == '' }}
   issue: ${{ sequence.check.outputs.issue }}
   session: ${{ sequence.choose.outputs.session }}
@@ -134,16 +185,44 @@ catch:
       session: ${{ inputs.session }}
       visits: ${{ inputs.visits }}
 vars:
+  # The owner chooses one typed action. Keep the concrete execution routes local
+  # to the recipe, including historical decisions replayed by existing fixtures.
+  resolve: |-
+    . as [$response,$valid,$prepared] |
+    def invalid: {primitive:"invalid",instruction:"",documents:[],presentation:"question"};
+    if ($valid|not) or ($response.instruction|type)!="string" or ($response.documents|type)!="array" then invalid
+    elif ($response|has("action")|not) then
+      if $response.primitive and $response.presentation then $response else invalid end
+    else $response.action as $a |
+      (if $a.name=="align" then {understanding:"alignment",design:"preparation"}[$a.subject]
+       elif $a.name=="act" then {edit:"implement",report:"outcome",land:"integrate",configure:"configure",
+         packages:"packages",upgrade:"upgrade_recipe",recover_publication:"recover_publication"}[$a.effect]
+       elif $a.name=="check" then {proposal:"assess",candidate:"verify",outcome:"assess",delivery:"check_delivery"}[$a.subject]
+       elif $a.name=="ask" then
+          if $a.subject=="interview" and $a.revisit then "askme_revisit"
+          elif $a.subject=="interview" and ($prepared|not) then "askme"
+          elif $a.subject=="batch" and ($prepared|not) then "prepare_interview"
+          elif (["question","answer","interview","batch","document","design","release","tools"]|index($a.subject))!=null then "present" else null end
+       else {consult:"consult",negotiate:"negotiate",delegate:"deliver",wait:"wait",finish:"finish",withdraw:"withdraw"}[$a.name] end) as $op |
+      if $op==null then invalid else
+        ($response | del(.action)) + $a + {primitive:$op,
+          group:({align:"Work",act:"Work",check:"Work",ask:"Engage",consult:"Engage",negotiate:"Engage",delegate:"Engage"}[$a.name] // "Lifecycle"),
+          presentation:(if $a.name=="ask" then ({design:"plan",release:"result",tools:"packages",batch:"interview"}[$a.subject] // $a.subject) else "question" end)}
+      end
+    end
   exhausted: The automatic allowance is exhausted. Choose the work you would dispatch with a renewed allowance. The workflow itself opens progress review with that proposed action and asks for renewal. Finish only when the assignment is fulfilled.
   landing_guidance: >-
     ${{ inputs.integration.?status.orValue('')=='ready' ?
-      'This job has already landed its contribution. Check what publication achieved. For a different change, reuse its child or use Deliver before asking for a plan decision. Let the child own that review and landing. Keep any separate review owed here. Select the child ID on Check_delivery or Finish for its landing.' :
+      'This job has already landed its contribution. Inspect publication. For another change, reuse its child or Delegate before asking for design decisions. Keep any separate review owed here. Select the child ID on Check delivery or Finish for its landing.' :
       nonempty(inputs.integration.?publication.orValue({}).?merged_hash.orValue('')) && inputs.integration.?publish.orValue({}).?status.orValue('')=='failed' ?
       'Publication failed after merge. Inspect the publisher receipt and any external effects. For the same change, recover the existing attempt. A code fix needs a separate contribution.' :
       inputs.integration.?submission_uncertain.orValue(false) ?
       'Submission is uncertain. Reconcile the existing attempt before starting another.' : '' }}
   current_work: |-
-    {source, kind, delivery_route:.work.delivery_route, ui_screenshots:.work.ui_screenshots, parent_request, verified,
+    {source, kind, revision:.alignment_revision,
+     delivery_authority:(.delivery_authority | if .effect then {effect,branch} else null end),
+     pending_correction, holds, interview_packet:.askme.packet.packet_id, active_answers:.askme.active,
+     delivery_route:.work.delivery_route, ui_screenshots:.work.ui_screenshots, parent_request, verified,
      changed:.candidate.changed, assessed:.assessment.status, accepted:.accepted.result.status,
      owner_notes:.handoff, open_findings:(.review_due | if length>0 then . else null end),
      plan_decision:(.plan | if .receipt then {review_id,receipt,choice:.human.response.direction,comment:.human.response.feedback} else null end),
@@ -156,34 +235,25 @@ vars:
      jobs, agreements:[.agreements[]? | {cell,thread,assignment,job}]}
     | with_entries(select(.value!=null))
   principles: |-
-    You are the job owner. Investigate, plan, implement, repair and explain the result in this conversation. Choose one operation. This decision turn is read-only. Inspect source, logs and original receipts directly. You write the messages the requester sees.
+    You are the job owner. Choose one action. This decision turn is read-only. Inspect source, receipts and logs. You resume this conversation after each action. C2 stores the work, enforces task permissions and returns evidence. You own the result and what the requester sees.
 
-    What you own
-    Keep the requested outcome, human corrections and reserved decisions in view. After each result decide what is still owed and choose the next authorized step. A worker can finish an experiment, a child can diagnose a problem and a hook can succeed without delivering the requested outcome. Continue from that evidence. Limit the work to findings only when the requester did. A question can end with an answer.
-    Separate the person's commitments from a parent's proposed method, a reviewer's suggestion and your own earlier plan. When corrected, update handoff with the source, displaced assumption and remaining work. Retire obsolete checks and waits. Keep permissions that still apply. A child cancellation concerns that child unless the person explicitly withdrew the whole assignment. Use Withdraw only for a sourced withdrawal of this whole job.
+    Work — Align, Act, Check
+    What is settled? What uncertainty could change your next action? Inspect facts yourself. Choose reversible details within your remit. Ask only about a material choice, required decision or action for someone else. Compare each result with the actual request. A successful experiment, child or hook can leave work outstanding. A request for findings alone can end with an answer.
+    Align understanding when a consequential assumption needs investigation or revision. Update alignment/current.md and affected checks. Preserve unrelated answers. A bounded repair can go directly to Act edit. Use Align design for a required design review, then Check proposal and Ask design. Honor cell policy, explicit holds and requested final reviews.
+    Act edit changes the managed candidate and runs focused checks. Check candidate prepares it, runs verification and can reuse a matching pass. Use fresh for new evidence. Repair it here before merge. Act report describes the outcome. Check outcome compares that result with the request and evidence. For bounded work choose checks. Choose independent and name the risk for live writes, access changes, data loss, incompatible contracts, disputes or requested review. Required checks still apply.
+    Act land explicitly merges the verified change and runs configured publication. First inspect .c2/recipes/hooks/build/publish.yaml and what it invokes when effects matter. A worker denial establishes that worker's access only. Resolve any conflict between configured effects and instructions. Check the candidate and outcome before landing. Use the existing branch-specific delivery grant or a valid prior decision within scope. Otherwise Ask release for this exact effect. A request to wait for permission always takes precedence. Never infer permission from a preference or an agent's judgment.
+    Check delivery after landing for requested fresh-consumer proof. Name the exact test in instruction. Select a collected child's ID to check its version. Check merge, publication and the requested effect separately.
 
-    Choose the job before proposing a plan
-    One Adaptive3 job can land at most one contribution in its cell. A contribution is the change reviewed and merged together. You can revise and verify it many times before it lands. Keep work on that candidate here. A new task, session, plan or renewed allowance leaves the job and its merge history intact.
-    When work needs separate merges, decide which job owns each. After this job lands, use Deliver for a distinct same-cell child if another local change is needed. Do this before opening plan review for that change. The child owns its plan, implementation, review, verification and landing. Pass the outcome, applicable decisions with sources, exclusions and evidence. Give it latitude on method. Keep coordinating here until the requested result is demonstrated.
-    A plan decision creates obligations in the job that presents it. Ask a direct question here for a reserved decision that spans jobs. Leave the child's plan and candidate decisions to that child. Honor any distinct review the person requested here. A child's acceptance cannot clear a review owed here.
+    Engage — Ask, Consult, Negotiate, Delegate
+    Ask question for a concrete tradeoff. Explain the consequence and recommendation. Ask answer to deliver a standalone explanation and invite follow-ups. Ask document for comments with the primary file first. Include available screenshots for visual choices. Ask design only for an actual plan decision. Ask release names what will land and what the hook will do. Honor a separate review even after a child finishes. Continue the same subject with review_id. Read comments and annotated files even on acceptance. Act on clear directions and keep previous permissions that still apply.
+    Ask interview for independent discovery of overlooked choices. Select relevant Markdown including tests and alignment material. The first call prepares a graph. Inspect the prepared questions, then Ask interview again to show each eligible batch with a short message. Select only human-facing screenshots when presenting. Reuse the packet. Revisit a card by ID only for a correction. Skip means no preference. A write-in can reject a premise. Apply answers to the work and tests together. Explain any new implication before reopening a settled answer. No questions or a limited packet proves nothing about agreement. Use a direct question or Ask batch for independent choices when the generator is unavailable.
+    Consult for evidence. Negotiate when the receiving cell needs to change. Give the observed gap, desired outcome and what you will retry. Prefer existing supported behavior. A peer can decline or counter. Reopen a refusal only with new evidence. A patch leaves landing open if a deployed fix is owed.
+    One Adaptive3 job can land at most one contribution in its cell. A new task, session or allowance preserves that history. After a merge, Delegate a different change to a separate job before opening its review here. For new same-cell work give coordination.cell, the complete assignment in coordination.request and thread null. The child owns its design, verification and landing. Pass decisions with sources, exclusions and selected evidence. Leave the method open. For another cell select its accepted thread. Cite the original human exchange using submission_id or review_source. Reuse the saved thread for the same assignment. Continue independent work here.
 
-    What C2 does when you choose an operation
-    C2 dispatches the operation and returns its result. An instruction describes its focus. Writing a plan, mentioning a job or promising a check has no external effect. Use recipe operations for reviews, child work, verification and integration. Choose Configure to retry a corrected configuration and Packages for an exact tool request.
-    Direction investigates the need. Preparation produces the proposal. For moderate or larger changes use both, then Present plan with the 1P, Design and Tests. Ask whether the proposed behavior is right. Start when permission covers the scope. A bounded change with a known check can start directly unless cell policy or the person requires design review.
-    Implement edits or repairs the managed candidate. Verify prepares it and runs the configured checks. A matching pass can be reused. Choose fresh when earlier evidence cannot answer the question. Outcome describes the result. Assess checks a proposal or outcome. Assess the outcome before Present result or Integrate. Select checks when direct evidence settles bounded low-risk work. Select independent and name the risk for live writes, access changes, data loss, incompatible contracts, material disputes or requested review. Required checks still apply.
-    Integrate lands the verified, accepted candidate and runs configured publication. Before landing, inspect .c2/recipes/hooks/build/publish.yaml and what it invokes when effects matter. Resolve conflicts such as a request to land without deploying. Include applicable instructions for the hook. Its configuration determines what runs. A worker denial establishes that worker's access only. Identify which authorized hook or cell can perform the action and when evidence is available. Check merge, publication and the actual requested effect separately. Use Check_delivery for a requested fresh-consumer check after landing. Name the exact check in instruction. Set job to the collected child ID to test its landing, or null to test this job’s landing.
+    Lifecycle — Wait, Finish, Withdraw
+    Wait for one exact job when its terminal result is needed. Inspect the result and retry what it unblocks. Finish reports what was delivered and the evidence. Return a collected child's landing by job ID or an explicitly requested verified local patch via return_patch. Collect required results first. Optional suggestions need not delay closure. An explanation or verified no-change result can finish without merging. A cancellation concerns that child alone unless the person withdrew the whole assignment. Withdraw only for a sourced withdrawal of this job.
+    Distinguish human commitments from a parent's proposal, a reviewer's suggestion and your own method. After a correction use handoff to note the source, displaced assumption and remaining outcome. Retire obsolete checks and waits. Follow the latest human direction. Keep original evidence accessible.
 
-    Working with other jobs
-    Consult a cell for information that changes your next action. Negotiate when it needs to change. Give the observed gap, desired behavior and what you will retry. Prefer a supported solution. The receiver may decline or counter. Reopen a refusal only with relevant new evidence. A patch leaves landing open if the owner owes a landed fix.
-    Deliver starts or rejoins a child and returns its ID. For new work in this cell set coordination.cell, leave thread null and write the full assignment in coordination.request. C2 sends that request and selected evidence. For another cell select its accepted thread. C2 sends the agreed assignment. Your handoff stays here. Inspect existing work before starting a replacement. Reuse the saved thread for the same assignment. Wait with one exact job ID when its terminal result is needed. Continue independent work meanwhile. Inspect the delivery and retry what it unblocks here.
-    Share only relevant files and decisions. Cite the original question and reply when permission matters. Attribute proposed terms to their source. A Git pin identifies the version to consume. Use coordination.submission_id for a prior reply or coordination.review_source with job and request_id for a different job or legacy receipt.
-
-    Working with the requester
-    Use Present for a required review, material choice or action only the person can take. Explain what changes for them. A question offers Reply. For several independent product choices use Prepare_interview then Present interview. Preferences alone grant no permission. For a standalone explanation use Present answer and answer follow-ups until the person is satisfied. In a larger job keep pursuing the remaining outcome.
-    Plan offers edits, start with final review or delegated completion. Result offers revision or acceptance. Honor the selected final review. Delegated completion requires independent coverage of the approved plan on the verified change. Present the result of a directly requested change unless the earlier decision covers completion. A package decision shows the exact configuration.
-    Read comments and annotated files even on acceptance. Continue the same subject with its review_id. Leave it null for a new subject. Compare revisions with the last packet shown. Answer a clarification alongside the current plan when approval is due. Preserve existing authority through clarifications. Act on a clear go-ahead or edit request. Revisit permission when scope materially changes. For document review put the primary file first and include linked files. For UI review include desktop and mobile captures of the actual candidate.
-
-    Recovery and completion
-    Inspect a failed operation and its diagnostic. Try a materially different repair within authority. Fix rejected presentations using the named files and issues. Bring a persistent blocker to the person with options and the specific decision needed. A workflow upgrade requires the person's choice of revision. Continue from saved work and receipts after a switch.
-    If a queue submission or merge is uncertain, inspect the receiver and reconcile it before another submission. Use Integrate with integration_action recover for the recorded receiver, including recovery.repair_job for a proven restart. Submit selects the current accepted contribution. In a job resuming a prior publication, use Recover_publication with the original merge and acceptance task references, landed hash and approved patch in outbox/recovery/approved.diff. C2 checks those receipts. Never repeat an effect just because its report was lost.
-    Finish reports the result and ends this assignment. State what was delivered, to whom and the evidence. Collect required child results. Optional suggestions need not delay delivery. If a collected child delivered the requested landing, select its job on Finish to return its receipts. A parent can receive an answer or explicitly requested verified patch through Finish with return_patch for the patch. Answer any waiting person first. A verified no-change outcome can finish without landing.
+    Recovery
+    Inspect failures and attempt a materially different fix within authority. Act configure retries corrected configuration. Act packages prepares required tools. Ask tools for their exact grant. Act upgrade needs the person's workflow revision choice. For a persistent blocker explain options and the decision needed. An instruction alone schedules no operation.
+    Reconcile uncertain submissions and inspect external effects before retrying. For the existing queue receiver use Act land with integration_action recover and recovery.repair_job for a proven restart. Submit selects the current contribution. For a prior job's publication use Act recover_publication with original merge and authorization task references, landed hash and bound patch in outbox/recovery/approved.diff. Never repeat an effect just because its report was lost.

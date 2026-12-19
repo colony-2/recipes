@@ -37,14 +37,14 @@ A **job** is one durable run of a recipe in a cell. A **task** runs one operatio
 
 | When | The owner | The framework |
 | --- | --- | --- |
-| Working on a change | Edits during Implement, runs focused checks and decides what to fix | Restores the managed worktree and saves edits between tasks |
+| Working on a change | Edits during Act edit, runs focused checks and decides what to fix | Restores the managed worktree and saves edits between tasks |
 | Asking for a decision | Chooses the question, relevant files and review subject. Reads the answer in context | Presents the form, waits and records the submission and its source |
-| Verifying and landing | Chooses Verify and Integrate when ready. Checks the actual effect against the request | Checks prerequisites, runs configured hooks and returns verification, merge and publication receipts |
-| Assigning work | Specifies the outcome, decisions and evidence. Chooses when to collect it and what remains | Starts or rejoins a job on Deliver. Wait collects the named job’s result |
+| Verifying and landing | Chooses Check candidate and Act land when ready. Checks the actual effect against the request | Checks prerequisites, runs configured hooks and returns verification, merge and publication receipts |
+| Assigning work | Specifies the outcome, decisions and evidence. Chooses when to collect it and what remains | Starts or rejoins a job on Delegate. Wait collects the named job’s result |
 
 A job can answer a question without merging anything. An Adaptive3 build can revise one local contribution many times before merging it. For a second merge, give a separate job that work **before** opening its plan review. The job that presents a plan owes any final review the person chooses there.
 
-For example, inventory can land and publish successfully while the requested VM still does not exist. After authorization, assign the activation change to a same-cell child. Collect its result. If login proof is missing, use Check_delivery with the child’s job ID and the exact check. Report the deployment with that ID on Finish. The original owner remains responsible for the complete answer.
+For example, inventory can land and publish successfully while the requested VM still does not exist. After authorization, assign the activation change to a same-cell child. Collect its result. If login proof is missing, use Check delivery with the child’s job ID and the exact check. Report the deployment with that ID on Finish. The original owner remains responsible for the complete answer.
 
 ## Workspaces and saved work
 
@@ -70,7 +70,7 @@ If the caller needs a published artifact, check the configured publication resul
 A merge can succeed before publication fails. For example, if a package build never
 started, ask the owner of the failing launch to fix it. Retry the build once that fix
 is available. Bring the requester a specific choice when their answer changes what can
-happen next. Use Present for that decision in Adaptive3.
+happen next. Use Ask for that decision in Adaptive3.
 
 For workflows using the standalone question recipe, find its inputs and examples here:
 https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/ASK_RECIPE.md

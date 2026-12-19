@@ -137,3 +137,30 @@ class HistoricalExchange(unittest.TestCase):
         updated = apply_update('record_wait', {'documents': {}}, {'results': [result], 'documents': {}}, 'child')
         self.assertNotIn('human_instruction', updated)
         self.assertEqual(updated['children'], [result])
+
+
+class AlignmentEvidence(unittest.TestCase):
+    def test_interview_choices_remain_attributed_after_a_later_reply(self):
+        program = yaml.safe_load(RECIPE.with_name("loop.yaml").read_text())['vars']['decisions']
+        fields = [{'id': 'q' + str(i), 'control': 'choice', 'label': label,
+                   'choices': [{'value': '1', 'label': 'Only in search'},
+                               {'value': 'other', 'label': 'Other'}, {'value': 'skip', 'label': 'Skip'}]}
+                  for i, label in enumerate(['Visibility?', 'Queue?', 'Sort?'])]
+        answers = {'q0': '1', 'other0': 'unused', 'q1': 'other', 'other1': 'Finish safe jobs.',
+                   'q2': 'skip', 'other2': 'draft'}
+        review = {'receipt': {'actor': {'kind': 'human'}, 'submission_id': 'round-1'},
+                  'question': 'Choose archive behavior.', 'settings': fields,
+                  'human': {'response': {'direction': 'send', 'settings': answers}}}
+        automated = {**review, 'receipt': {'actor': {'kind': 'agent'}, 'submission_id': 'untrusted'}}
+        later = {'receipt': {'actor': {'kind': 'human'}, 'submission_id': 'later'},
+                 'human': {'response': {'direction': 'reply', 'feedback': 'Keep the current icon.'}}}
+        record = {'reviews': [review, automated, later]}
+        result = subprocess.run(['jq', '-c', program], input=json.dumps(record),
+                                text=True, capture_output=True, check=True)
+        replies = json.loads(result.stdout)['replies']
+        self.assertEqual([r['submission'] for r in replies], ['round-1', 'later'])
+        self.assertEqual(replies[0]['preferences'], [
+            {'question': 'Visibility?', 'choice': 'Only in search'},
+            {'question': 'Queue?', 'choice': 'Other', 'words': 'Finish safe jobs.'},
+            {'question': 'Sort?', 'choice': 'Skip'}])
+        self.assertNotIn('preferences', replies[1])

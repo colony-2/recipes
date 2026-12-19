@@ -3,9 +3,13 @@
 Start with the outcome the person wants. Check whether it works today. Sometimes an explanation finishes the job. The job owner chooses the next operation and follows through on its result.
 Use this guide for design intent and the [operation reference](DELEGATE_ORCHESTRATION.md) for the available actions.
 
+## Align, act and check
+
+Settle enough to take the next useful action. Inspect evidence for facts, choose reversible details and ask the requester about consequential choices they own. Act within existing authority, compare the result with the promise and revisit only the gap. When the person corrects one assumption, revise the work and dependent checks together. Keep unrelated decisions settled. [Incremental alignment and the Refine proposal](INCREMENTAL_ALIGNMENT.md)
+
 ## One owner per job
 
-Keep investigation, planning, implementation, repair and the human conversation in one owner session. The owner can change its method as evidence changes. The recipe controls each turn’s permissions. Decisions and planning are read-only. Implement can change the managed worktree. Hooks and integration retain their own authority.
+Keep investigation, planning, implementation, repair and the human conversation in one owner session. The owner can change its method as evidence changes. The recipe controls each turn’s permissions. Decisions and planning are read-only. Act edit can change the managed worktree. Hooks and integration retain their own authority.
 
 Use independent judgment where interests or evidence differ. A receiving cell defends its own contract and maintenance costs. An independent reviewer checks a specified risk against the requester’s words and current evidence. A child owns its bounded assignment while the parent remains responsible for the requested outcome.
 
@@ -60,13 +64,13 @@ On a resumed turn, pass the speaker’s words and what changed. “The second jo
 
 A **job** is one durable recipe execution in a cell. A primary job tracks its ticket through completion or cancellation. A **stage** (or phase) owns one decision. A **visit** lasts until control leaves that stage. A **cycle** does the work, checks it and seeks review when needed. A correction can start another cycle in the same visit. A **turn** is one agent invocation. A session can span several turns. [Jobs and cells](../../AGENTS.md#c2-concepts) · [Transitions](../STATE_MACHINE_GUIDE.md#how-transitions-work)
 
-| Stage | Handoff |
+| Owner action | Handoff |
 |---|---|
-| Direction | Requested outcome, owning cell and simplest plausible route. An accepted explanation can finish here. |
-| Preparation | Behavior to approve, constraints, suggested checks and links to accepted agreements. Identify any checks the cell or requester requires. |
-| Implementation | Saved candidate, matching verification evidence and remaining gaps. |
-| Outcome | What works, what remains and which candidate the decision covers. |
-| Integration | Landed commit and any publication result the cell promised, or the failed step and evidence needed to resume. |
+| Align | Requested outcome, known evidence, settled choices, assumptions and proposed tests. Include a formal design when required. |
+| Act | Edited candidate, written result or a separate integration attempt with its own receipts. |
+| Check | Evidence for a proposal, exact candidate, reported outcome or delivered version. |
+| Ask, Consult, Negotiate or Delegate | A sourced reply, peer position, agreement or child assignment. |
+| Wait, Finish or Withdraw | Collected evidence, final account or sourced withdrawal. |
 
 **Keep test statements.** Before implementation, give a short example under “How we could check it.” Trace a disputed expectation to the request, an explicit decision or a cell contract. The implementer can correct an unsupported assumption or show equivalent evidence. Explain the change once in the handoff and keep the approved record intact. [Test statement format](../../AGENTS.md#test-statements)
 
@@ -74,9 +78,9 @@ If a check exposes a real regression, repair it. If a proposed change would weak
 
 Validate each promise when the inputs it depends on are ready. Run cheap scope checks after preparation can change the candidate and before expensive verification. Keep Outcome reporting in Outcome. A wording fix needs a document check. Reuse verification when the candidate, base and check inputs match. Return the original diagnostic to the owner who can act. [Verification hooks](../BUILD_HOOKS_USER_GUIDE.md#start-with-verification)
 
-For moderate or larger changes, review the proposed behavior with the requester before implementation. Lead with the 1P, followed by Design and Tests. Explain the proposed experience, assumptions, tradeoffs and evidence. Include relevant negotiation history. Use a prepared interview to test the whole proposal, including assumptions the planner considers settled. Batch related questions. Return the questions, offered choices, actual selections, typed replies and skips. The owner routes the answers to whoever can act on them. Offer three distinct short answers, Other with a write-in, and a separate Skip. A skip records no preference. Ask separately when permission to act is due. A bounded change with a known check can go straight to implementation and final review. [Delegate and primitive reference](DELEGATE_ORCHESTRATION.md)
+Use an evolving alignment document when a decision would benefit from a written proposal. Probe consequential assumptions with AskMe or ask directly. Revise the affected tests along with the work. Preserve unrelated answers. A required design decision still uses the 1P, Design and Tests packet. [Owner action reference](DELEGATE_ORCHESTRATION.md)
 
-Choosing to start work and finish without a final review covers merge once the candidate passes its required checks. Run any explicitly requested fresh-consumer check against the landed artifact and record the result. [Review contract](../REVIEW_V2.md)
+Keep preferences, permission and evidence separate. Use an explicit assignment grant or the relevant scoped decision to land a verified result. Honor any reserved release or requested final review. Check the delivered artifact from a fresh consumer when requested. [Review contract](../REVIEW_V2.md)
 
 ## Consultation, negotiation and delivery
 

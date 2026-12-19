@@ -21,8 +21,8 @@ vars:
   exchange_source: |-
     . as [$job,$record,$choice] | ($choice // "") as $selected |
     (if $selected!="" then $selected else $record.reply.submission.receipt.submission_id end) as $id |
-    ([$record.reviews[]? | select(.receipt.submission_id==$id)] | last) as $review |
-    (if $review then $review.human elif $selected=="" then $record.reply.submission else error("Unknown review submission: " + $selected) end) as $s |
+    ([$record.reviews[]? | select(.receipt.submission_id==$id and .private_interview!=true)] | last) as $review |
+    (if $review then $review.human elif $selected=="" and $record.reply.submission.response.direction!="send" then $record.reply.submission elif $selected=="" then {} else error("Unknown review submission: " + $selected) end) as $s |
     if $s.receipt.submission_id then {job:$job,receipt:$s.receipt,question:$review.question,selected_label:$review.selected_label,settings:$review.settings,direction:$s.response.direction,feedback:$s.response.feedback,response:$s.response}
     else {} end
   record_exchange: |-
@@ -51,20 +51,20 @@ vars:
       packet_request_id:(if ($form.documents | length)>0 then $s.receipt.request_id else $prior.packet_request_id end),
       packet_documents:(if ($form.documents | length)>0 then $form.documents else ($prior.packet_documents // $prior.documents // {}) end)}) as $thread |
     {threads:(($r.threads // {} | with_entries(select(.value.review_id!=$form.review_id))) + {($form.review_id):$thread}),reply:$shown.reply,
-     reviews:(($r.reviews // []) + [{question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
+     reviews:(($r.reviews // []) + [{private_interview:($kind=="interview" and $r.askme.packet!=null),question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
        revision:$form.revision,reviewed_documents:$form.documents,settings:$form.settings,selected_label:([$form.directions[]? | select(.id==$s.response.direction) | .label][0]),status:(if $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully") then "accepted" else "reply" end)}]),
      documents:($r.documents + $shown.reply.documents)}
     + (if $s.receipt.actor.kind=="human" and ($s.response.feedback // "")!="" then
        {human_instruction:{job_id:$shown.job_id,receipt:$s.receipt,message:$s.response.feedback,question:$form.question,direction:$s.response.direction}} else {} end)
     + (if $kind=="interview" then {interview:[],rounds:(($r.rounds // []) + [{
-       sources:$r.interview_sources,questions:$r.interview,shown:$form.settings,submission:$s}])} else {} end)
+       private_interview:($r.askme.packet!=null),sources:$r.interview_sources,questions:$r.interview,shown:$form.settings,submission:$s}])} else {} end)
     + (if $kind=="plan" and $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully")
-       then {plan:($approval.result + ($form | {documents,overview_document_id,document_metadata})),final_review:($s.response.direction=="accept"),accepted:{}}
-       elif $kind=="plan" then {plan:{},accepted:{}}
-       elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {accepted:$approval}
+       then {pending_correction:false,plan:($approval.result + ($form | {documents,overview_document_id,document_metadata})),final_review:($r.reserve_release==true or $s.response.direction=="accept"),accepted:{}}
+       elif $kind=="plan" then {plan:{},accepted:{},pending_correction:true}
+       elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {accepted:$approval,pending_correction:false}
        elif $kind=="packages" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {approved_package:$r.package_proposal}
        elif $kind=="packages" then {approved_package:{}}
-       elif $kind=="result" then {accepted:{}} else {} end)
+       elif $kind=="result" then {accepted:{},pending_correction:true,final_review:true} else {} end)
   record_validation: |-
     . as [$stage,$old,$v,$proof,$packet] |
     (($old.accepted.contribution // {}) == ($v.verification.contribution // {})
@@ -74,13 +74,14 @@ vars:
        if $v.source!="independent review" then .
        elif $ok or $v.result.status=="covered" then del(.[$stage])
        else .[$stage]=$v.result end),
-     assessment:$v.result,assessed_stage:(if $v.result.status=="approved_rebase" then $old.assessed_stage else $stage end),documents:($old.documents + $v.artifacts),
+     assessment:$v.result,assessed_stage:(if $v.result.status=="approved_rebase" then $old.assessed_stage else $stage end),documents:($old.documents + (if $stage=="alignment" then {} else $v.artifacts end)),
     sessions:(($old.sessions // {}) + {specialists:$v.specialists})}
+    + (if ($stage=="alignment" or $stage=="preparation" or $stage=="direction") then {proposal_checked:$ok} else {} end)
     + (if $stage=="implementation" then {verified:($ok or $v.result.status=="approved_rebase"),verification:$v.verification,
          accepted:(if $v.result.status=="approved_rebase" or ($ok and $same_verified_contribution) then ($old.accepted // {}) else {} end)}
          + (if $v.result.status=="approved_rebase" then {} else {measured:{},candidate:{},outcome_patch:null} end)
        elif $stage=="outcome" then {candidate:$v.candidate,outcome_patch:$v.patch,
-         accepted:(if $v.result.status=="covered" and $old.verified and $old.plan.human.response.direction=="accept_fully"
+         accepted:(if $v.result.status=="covered" and $old.verified and ($old.final_review!=true and $old.reserve_release!=true and $old.pending_correction!=true) and $old.plan.human.response.direction=="accept_fully"
           then {result:($old.plan + ($proof|fromjson|{source_job,source_task}) + {status:"accepted",authorization:"preparation"}),patch:$v.patch,contribution:$old.verification.contribution} elif $v.candidate.equivalent and $ok then ($old.accepted // {}) else {} end)}
        elif $stage=="preparation" then {packet:$packet,preparation_presentation:
          (if $ok then {documents:$packet,primary:$old.work.primary,document_metadata:$v.document_metadata} else {} end)}
@@ -89,9 +90,24 @@ vars:
     . as [$old,$stage,$turn,$candidate] |
     {source:$stage,work:$turn.response,packet:$turn.documents,kind:($turn.response.work_kind // $old.kind // "oversight"),
      jobs:(($old.jobs // []) + $turn.jobs | unique),
-     documents:($old.documents + $turn.documents + ($turn.artifacts | with_entries(select(.key|startswith("error/"))))),
+     documents:(if $stage=="alignment" then
+         if $turn.response.status=="ready" then
+           ($old.documents|with_entries(select(.key|startswith("alignment/")|not))) + $turn.documents
+         else $old.documents end
+       else $old.documents + $turn.documents + ($turn.artifacts | with_entries(select(.key|startswith("error/")))) end),
      assessment:{},consulted:(if $stage==$old.source then ($old.consulted // 0) else 0 end)}
-    + (if ($stage=="preparation" or $stage=="direction") then {interview:[],preparation_presentation:{}} else {} end)
+    + (if ($stage=="preparation" or $stage=="direction" or $stage=="alignment") then
+         {preparation_presentation:{},proposal_checked:false,accepted:{}} +
+         (if $turn.response.status=="ready" then
+            {interview:[],interview_sources:{},askme:(($old.askme // {}) + {pending:[]})}
+          else {} end)
+       else {} end)
+    + (if $stage=="alignment" and $turn.response.status=="ready" then
+         {alignment_revision:(($old.alignment_revision // 0)+1),
+          alignment_evidence:{current:$turn.documents["alignment/current.md"],previous:$old.documents["alignment/current.md"],
+            submissions:[$old.reviews[]?.receipt.submission_id // empty]}} else {} end)
+    + (if $turn.response.status=="ready" and ($stage=="preparation" or $stage=="implementation" or $stage=="alignment")
+       then {pending_correction:false} else {} end)
     + (if $stage=="implementation" then {implementation:$turn.response,implementation_documents:$turn.documents,verified:false,candidate:{},measured:{}}
        elif $stage=="outcome" then {measured:$candidate,candidate:$candidate.result,accepted:(if $candidate.result.equivalent then ($old.accepted // {}) else {} end)}
        else {} end)
@@ -101,10 +117,12 @@ vars:
       (($result.question // "") + " — " + ($result.submission.response.direction // "") + " " + ($result.submission.response.feedback // ""))
      else ($result.summary // $result.status // $action.instruction // "") end) as $summary |
     $record + $patch +
+    (if $action.primitive=="integrate" and ($record.delivery_authority // {} | length)>0 and $result.status!="needs_correction" then
+       {landing_due:($result.status!="ready")} else {} end) +
     (if ($action.handoff // "")!="" then {handoff:$action.handoff} else {} end) +
     {delegate_failures:$failures,
       recent_dispatches:((($record.recent_dispatches // []) +
-        [{action:$action.primitive,status:($result.status // ""),summary:($summary|tostring|.[:600]),job:($action.job // ($result.job | select(type=="string")) // null)}]) | .[-6:])}
+        [{group:$action.group,action:($action.name // $action.primitive),subject:($action.subject // $action.effect),revision:($patch.alignment_revision // $record.alignment_revision),status:($result.status // ""),summary:($summary|tostring|.[:600]),job:($action.job // ($result.job | select(type=="string")) // null)}]) | .[-6:])}
   current_assignment: >-
     ${{ inputs.request + (size(inputs.decisions)>0 ? '\n\nCurrent decisions and owner notes (read original receipts for truncated text). Later human decisions supersede conflicting proposals. Child cancellations apply to their own scope.\n' + json_stringify(inputs.decisions) : '') }}
   op: ${{ inputs.action.primitive }}
@@ -112,12 +130,18 @@ vars:
   route: >-
     ${{ inputs.visits>inputs.budget || (inputs.action.primitive=='invalid' && inputs.record.?delegate_failures.orValue(0)>=2) ? 'progress_review' : inputs.issue!='' ? 'rejected' :
     inputs.action.primitive=='finish' && inputs.action.?return_patch.orValue(false) ? 'export_patch' :
-    inputs.action.primitive in ['direction','preparation','implement','outcome'] ? 'author' :
+    inputs.action.primitive in ['alignment','direction','preparation','implement','outcome'] ? 'author' :
     inputs.action.primitive in ['assess','verify'] ? 'validation' :
     inputs.action.primitive in ['consult','negotiate','deliver'] ? 'coordination' : inputs.action.primitive }}
   stage: >-
     ${{ inputs.action.primitive=='implement' || inputs.action.primitive=='verify' ? 'implementation' : inputs.action.primitive=='assess' ? inputs.record.?source.orValue('') : inputs.action.primitive }}
   selected: ${{ jq([inputs.record.documents,inputs.action.documents], '.[1] as $keys | .[0] | with_entries(select(.key as $k | $keys | index($k)))') }}
+  local_documents: >-
+    ${{ jq([inputs.record.documents,inputs.action.documents], '.[1] as $keys | .[0] | with_entries(select((.key|startswith("alignment/")) or (.key as $k | $keys | index($k))))') }}
+  interviews: >-
+    ${{ jq(inputs.record,'[.rounds[]? | select(.private_interview!=true)] + (.askme.prior // []) + (if .askme.packet then [{packet_id:.askme.packet.packet_id,answers:.askme.active}] else [] end)') }}
+  interview_images: >-
+    ${{ inputs.action.documents.filter(k,!k.startsWith('alignment/') && k.matches('(?i)[.](png|jpe?g|webp)$')) }}
   sessions: ${{ inputs.record.?sessions.orValue({}) }}
   work: ${{ inputs.record.?work.orValue({}) }}
   reply: ${{ inputs.record.?reply.orValue({}) }}
@@ -143,6 +167,8 @@ state:
   - {to: coordination, when: "vars.route=='coordination'"}
   - {to: wait, when: "vars.route=='wait'"}
   - {to: packages, when: "vars.route=='packages'"}
+  - {to: askme, when: "vars.route=='askme'"}
+  - {to: askme_revisit, when: "vars.route=='askme_revisit'"}
   - {to: prepare_interview, when: "vars.route=='prepare_interview'"}
   - {to: present, when: "vars.route=='present'"}
   - {to: recover_publication, when: "vars.route=='recover_publication'"}
@@ -239,8 +265,9 @@ state:
         request: >-
           ${{ size(inputs.session)>0 ? inputs.request : vars.current_assignment }}
         instruction: ${{ inputs.action.instruction }}
-        documents: ${{ vars.selected }}
+        documents: ${{ vars.local_documents }}
         previous: ${{ inputs.record }}
+        interviews: ${{ vars.interviews }}
         plan: ${{ vars.plan }}
         reply: ${{ vars.reply }}
         settings: ${{ inputs.settings }}
@@ -259,6 +286,7 @@ state:
         inputs:
           delegated: true
           continuing: ${{ size(inputs.session)>0 && inputs.previous.?source.orValue('')==inputs.stage }}
+          framed: ${{ inputs.previous.?source.orValue('') in ['alignment','direction','preparation'] && inputs.previous.?work.orValue({}).?status.orValue('')=='ready' }}
           purpose: ${{ inputs.stage }}
           session: ${{ inputs.session }}
           request: ${{ inputs.request }}
@@ -268,7 +296,7 @@ state:
           review_reply: ${{ inputs.reply }}
           settings: ${{ inputs.settings }}
           agent_settings: ${{ inputs.agent_settings }}
-          finding: ${{ {'summary':inputs.instruction,'source':'owner','interviews':inputs.previous.?rounds.orValue([])} }}
+          finding: ${{ {'summary':inputs.instruction,'source':'owner','interviews':inputs.interviews} }}
           changed: ${{ sequence.?candidate.orValue({}).?outputs.orValue({}).?result.orValue({}).?changed.orValue(false) }}
       outputs:
         session: ${{ sequence.work.outputs.session }}
@@ -292,7 +320,7 @@ state:
           ${{ vars.op=='verify' ? inputs.record.?implementation_documents.orValue({}) : inputs.record.?packet.orValue({}) }}
         plan: ${{ vars.plan }}
         fresh: ${{ inputs.action.?fresh.orValue(false) }}
-        findings: ${{ {'summary':inputs.action.instruction,'documents':vars.selected} }}
+        findings: ${{ {'summary':inputs.action.instruction,'documents':vars.local_documents,'interviews':vars.interviews} }}
         review_request: >-
           ${{ vars.current_assignment + (vars.stage in inputs.record.?review_due.orValue({}) ?
               '\nRecheck this open finding against the current evidence: ' + json_stringify(inputs.record.review_due[vars.stage]) : '') }}
@@ -319,7 +347,7 @@ state:
           delegated: true
           checks_only: ${{ inputs.checks_only }}
           fresh: ${{ inputs.fresh }}
-          hook_documents: ${{ jq([inputs.documents,inputs.findings.documents],'add') }}
+          hook_documents: ${{ jq([inputs.documents,inputs.findings.documents],'add | with_entries(select(.key|startswith("alignment/")|not))') }}
           purpose: ${{ inputs.stage }}
           request: ${{ inputs.request }}
           target_directory: ${{ inputs.target_directory }}
@@ -438,13 +466,26 @@ state:
         result: ${{ sequence.tools.outputs.result }}
         patch: >-
           ${{ jq([inputs.record,sequence.tools.outputs], vars.record_packages) }}
+    askme:
+      include: ./askme.yaml
+      inputs:
+        request: ${{ inputs.request }}
+        instruction: ${{ inputs.action.instruction }}
+        documents: ${{ vars.selected }}
+        record: ${{ inputs.record }}
+    askme_revisit:
+      include: ./askme-revisit.yaml
+      inputs:
+        record: ${{ inputs.record }}
+        question: ${{ inputs.action.revisit }}
     prepare_interview:
       inputs:
         session: ${{ inputs.session }}
         documents: ${{ vars.selected }}
         request: ${{ vars.current_assignment }}
         instruction: ${{ inputs.action.instruction }}
-        rounds: ${{ inputs.record.?rounds.orValue([]) }}
+        rounds: ${{ vars.interviews }}
+        prior: ${{ jq(inputs.record,'(.askme.prior // []) + (if .askme.packet then [{packet_id:.askme.packet.packet_id,answers:.askme.active}] else [] end)') }}
         settings: ${{ inputs.agent_settings }}
       sequence:
       - id: prepare
@@ -461,10 +502,11 @@ state:
         result: >-
           ${{ sequence.prepare.outputs.valid ? {'status':'ready','questions':sequence.prepare.outputs.package,'other':'Each question also offers Skip and Other with a text field.'} :
             {'status':'needs_correction','summary':'Each interview question needs three distinct short answers. Inspect the question list and revise it.'} }}
-        patch: ${{ {'interview':sequence.prepare.outputs.package,'interview_sources':inputs.documents} }}
+        patch: ${{ {'askme':{'prior':inputs.prior},'interview':sequence.prepare.outputs.package,'interview_sources':inputs.documents} }}
     present:
       inputs:
         kind: ${{ vars.presentation }}
+        release: ${{ inputs.action.?subject.orValue('')=='release' && inputs.record.?candidate.orValue({}).?changed.orValue(false) }}
         previous: >-
           ${{ jq([inputs.record.?threads.orValue({}),inputs.action.?review_id.orValue('')],
             '.[1] as $id | [.[0][] | select(.review_id==$id)] | first // {}') }}
@@ -476,10 +518,11 @@ state:
         message: >-
           ${{ inputs.action.instruction + (vars.presentation=='packages' && nonempty(inputs.record.package_proposal.?terms.orValue('')) ? '\n\n' + inputs.record.package_proposal.terms : '') }}
         documents: >-
-          ${{ vars.presentation=='packages' ? inputs.record.package_proposal.documents : vars.assessed_plan ?
+          ${{ vars.presentation=='packages' ? inputs.record.package_proposal.documents : vars.presentation=='interview' && has(inputs.record.askme.packet) ?
+          jq([vars.selected,vars.interview_images],'.[1] as $keys | .[0] | with_entries(select(.key as $id | $keys | index($id)))') : vars.assessed_plan ?
           vars.preparation_presentation.?documents.orValue({}) : vars.selected }}
         primary: >-
-          ${{ vars.presentation=='packages' ? 'review/README.md' : vars.assessed_plan ? vars.preparation_presentation.?primary.orValue('') : size(inputs.action.documents)>0 ? inputs.action.documents[0] : '' }}
+          ${{ vars.presentation=='packages' ? 'review/README.md' : vars.presentation=='interview' && has(inputs.record.askme.packet) ? (size(vars.interview_images)>0 ? vars.interview_images[0] : '') : vars.assessed_plan ? vars.preparation_presentation.?primary.orValue('') : size(inputs.action.documents)>0 ? inputs.action.documents[0] : '' }}
       sequence:
       - id: evidence
         when: inputs.prepared_plan && jq(inputs.record,vars.plan_binding_check)
@@ -508,13 +551,21 @@ state:
           renewal: ${{ inputs.renewal }}
           interview: ${{ inputs.record.?interview.orValue([]) }}
           previous: ${{ inputs.previous }}
+          release: ${{ inputs.release }}
+      - id: advance
+        when: has(sequence.show) && inputs.kind=='interview' && has(inputs.record.askme.packet)
+        include: ./askme-advance.yaml
+        inputs:
+          record: ${{ inputs.record }}
+          shown: ${{ sequence.show.outputs }}
       outputs:
         result: >-
-          ${{ has(sequence.show) ? {'question':sequence.show.outputs.request.question,'submission':sequence.show.outputs.reply.submission}
+          ${{ has(sequence.show) ? jq([{'question':sequence.show.outputs.request.question,'submission':sequence.show.outputs.reply.submission},sequence.?advance.orValue({}).?outputs.orValue({}).?result.orValue({})],'add')
           : {'status':'needs_correction','summary':'Repair the review before presenting it.','issues':
             inputs.prepared_plan && !jq(inputs.record,vars.plan_binding_check) ? ['Assess the current Preparation packet before presenting a Plan.'] : sequence.links.outputs.issues} }}
         patch: >-
-          ${{ has(sequence.show) ? jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs], vars.record_reply) : {} }}
+          ${{ has(sequence.show) && (!has(sequence.advance) || sequence.advance.outputs.result.status!='needs_correction') ? jq([jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs], vars.record_reply),
+            sequence.?advance.orValue({}).?outputs.orValue({}).?patch.orValue({})],'add') : {} }}
         renewed: >-
           ${{ inputs.renewal>0 && has(sequence.show) && jq([sequence.show.outputs.reply.submission,inputs.record],
           '.[0] as $s | $s.receipt.actor.kind=="human" and ($s.receipt.submission_id|type)=="string" and $s.response.settings.renew_dispatch==true and all(.[1].reviews[]?; .receipt.submission_id!=$s.receipt.submission_id)') }}
@@ -545,7 +596,8 @@ state:
       inputs:
         integration_action: ${{ jq(inputs.action,'.integration_action // ""') }}
         recovery: ${{ inputs.action.?recovery.orValue({}) }}
-        documents: ${{ jq([inputs.record.?packet.orValue({}),vars.selected],'add') }}
+        documents: ${{ jq([inputs.record.?packet.orValue({}),vars.selected],'add | with_entries(select(.key|startswith("alignment/")|not))') }}
+        assignment: ${{ inputs.request }}
         record: ${{ inputs.record }}
         request: >-
           ${{ inputs.request + (nonempty(inputs.action.?instruction.orValue('')) ? '\nDelegate instruction: ' + inputs.action.instruction : '') }}
@@ -557,7 +609,12 @@ state:
       - id: publication_documents
         include: ./stored-documents.yaml
         inputs: {documents: "${{ inputs.documents }}"}
+      - id: bind
+        when: inputs.integration_action!='recover' && size(inputs.record.?accepted.orValue({}))==0 && size(inputs.record.?delivery_authority.orValue({}))>0
+        include: ./authority-bind.yaml
+        inputs: {record: "${{ inputs.record }}", request: "${{ inputs.assignment }}"}
       - id: land
+        when: "!has(sequence.bind) || sequence.bind.outputs.issue==''"
         include: ./execute.yaml
         inputs:
           purpose: integration
@@ -570,7 +627,8 @@ state:
           merge_queue: ${{ inputs.merge_queue }}
           require_verification: ${{ inputs.require_verification }}
           documents: ${{ sequence.publication_documents.outputs.documents }}
-          accepted: ${{ inputs.record.?accepted.orValue({}) }}
+          accepted: >-
+            ${{ has(sequence.bind) ? sequence.bind.outputs.accepted : inputs.record.?accepted.orValue({}) }}
           verification: ${{ inputs.record.?verification.orValue({}) }}
           contribution: ${{ inputs.record.?verification.orValue({}).?contribution.orValue({}) }}
           merge_state: ${{ inputs.record.?merge_state.orValue({}) }}
@@ -580,9 +638,10 @@ state:
               ? inputs.record.?queue_attempts.orValue({})[?inputs.record.verification.contribution.changeid].orValue(inputs.record.?integration.orValue({}))
               : inputs.record.?integration.orValue({}) }}
       outputs:
-        result: ${{ sequence.land.outputs.response }}
+        result: >-
+          ${{ has(sequence.land) ? sequence.land.outputs.response : {'status':'stuck','summary':sequence.bind.outputs.issue} }}
         patch: >-
-          ${{ jq([inputs.record,inputs.integration_action,sequence.land.outputs],
+          ${{ !has(sequence.land) ? {} : jq([inputs.record,inputs.integration_action,sequence.land.outputs],
             '''def attempt:
               if .changeid and (.receiver or .submission_uncertain) then
                 {(.changeid): ({changeid,status,receiver,branch,repair_job,initial_submitted_at,submission_uncertain,rejected_changeid,retryable}
@@ -622,6 +681,13 @@ state:
         result: ${{ sequence.check.outputs.result }}
         patch: ${{ {'consumer':sequence.check.outputs.result,'jobs':jq([inputs.record.?jobs.orValue([]),sequence.check.outputs.result.?jobs.orValue([])],'add | unique'),'documents':jq([inputs.record.documents,sequence.check.outputs.documents],'add')} }}
 outputs:
+  decision: >-
+    ${{ jq([inputs.action,inputs.record,states[vars.route].outputs],
+      '''. as [$a,$r,$o] | {group:$a.group,action:($a.name // $a.primitive),subject:($a.subject // $a.effect),
+       revision:($o.patch.alignment_revision // $r.alignment_revision),status:($o.result.status // $o.result.submission.response.direction),
+       job:($a.job // $o.result.job),receipt:$o.result.submission.receipt.submission_id,documents:$a.documents,
+       produced:($o.patch.packet // {} | keys),evidence:$o.patch.alignment_evidence,
+       candidate:$o.patch.verification.identity.candidate,packet:$o.result.packet_id,summary:$o.result.summary} | with_entries(select(.value!=null))''') }}
   session: >-
     ${{ size(states[vars.route].outputs.?session.orValue({}))>0 ? states[vars.route].outputs.session : inputs.session }}
   record: >-

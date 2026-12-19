@@ -1,0 +1,80 @@
+recipe: askme-receipt.yaml
+cases:
+- &rejected
+  id: replay-after-resume
+  type: integration_case
+  inputs:
+    record: &record
+      interview: &pending
+      - {id: timing, packet_id: alerts, version: v1, question: 'When?', choices: [Daily, Weekly], option_ids: [daily, weekly]}
+      askme: &state
+        packet:
+          schema_version: 1
+          packet_id: alerts
+          exploration: {stop_reason: frontier_closed}
+          questions:
+          - {id: timing, version: v1, text: 'When?', options: [{id: daily, label: Daily}, {id: weekly, label: Weekly}], requires: []}
+        pending: *pending
+        active: {}
+        receipts: [{request_id: native-1, submission_id: reply-1}]
+    shown: &shown
+      request:
+        settings:
+        - id: q0
+          control: choice
+          label: When?
+          choices: [{value: skip, label: Skip}, {value: '0', label: Daily}, {value: '1', label: Weekly}, {value: other, label: Other}]
+      reply:
+        submission: &submission
+          receipt: {actor: {kind: human, id: requester}, request_id: native-1, submission_id: reply-1}
+          response: {direction: send, settings: {q0: '0', other0: ''}}
+  assertions:
+  - type: cel_true
+    expr: outputs.result.status=='needs_correction' && size(outputs.patch)==0
+- <<: *rejected
+  id: earlier-packet-with-same-words
+  inputs:
+    record:
+      <<: *record
+      askme: &fresh {<<: *state, receipts: []}
+      interview:
+      - {id: timing, packet_id: unrelated, version: v0, question: 'When?', choices: [Daily, Weekly], option_ids: [daily, weekly]}
+    shown: *shown
+- <<: *rejected
+  id: agent-cannot-supply-a-preference
+  inputs:
+    record: &current {<<: *record, askme: *fresh}
+    shown:
+      <<: *shown
+      reply:
+        submission:
+          <<: *submission
+          receipt: {actor: {kind: agent, id: reviewer}, request_id: native-2, submission_id: reply-2}
+- <<: *rejected
+  id: stale-option-ids-under-identical-labels
+  inputs:
+    record:
+      interview: &swapped
+      - {id: timing, packet_id: alerts, version: v1, question: 'When?', choices: [Daily, Weekly], option_ids: [weekly, daily]}
+      askme: {<<: *fresh, pending: *swapped}
+    shown: *shown
+- <<: *rejected
+  id: option-index-outside-visible-choices
+  inputs:
+    record: *current
+    shown:
+      <<: *shown
+      reply:
+        submission:
+          <<: *submission
+          response: {direction: send, settings: {q0: '2', other0: Daily}}
+- <<: *rejected
+  id: matching-native-choice-is-submitted-once
+  inputs:
+    record: *current
+    shown: *shown
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.status=='complete' && outputs.result.active.timing.option_id=='daily' &&
+      outputs.patch.askme.receipts[0].actor.id=='requester' && size(outputs.patch.askme.receipts)==1

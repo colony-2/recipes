@@ -2,6 +2,7 @@ id: adaptive3-execute
 inputs:
   delegated: ${{ inputs.?delegated.orValue(false) }}
   continuing: ${{ inputs.?continuing.orValue(false) }}
+  start_plan: ${{ inputs.?delegated.orValue(false) && inputs.purpose in ['alignment','preparation'] && !inputs.?framed.orValue(false) }}
   merge_state: ${{ inputs.?merge_state.orValue({}) }}
   accepted: ${{ inputs.?accepted.orValue({}) }}
   recovery: ${{ inputs.?recovery.orValue(false) }}
@@ -34,6 +35,7 @@ state:
     context:
       inputs:
         delegated: ${{ inputs.delegated }}
+        start_plan: ${{ inputs.start_plan }}
         fresh: ${{ size(inputs.session)==0 }}
         continuing: ${{ inputs.continuing }}
         withdrawal_sources: ${{ inputs.withdrawal_sources }}
@@ -64,11 +66,14 @@ state:
           choice: ${{ inputs.choice }}
           approval_guidance: ${{ inputs.approval_guidance }}
           review_reply: ${{ inputs.review_reply }}
-          guidance: ${{ inputs.settings.?prompt_additions.orValue({})[?{'direction':'design','preparation':'test_plan','implementation':'implementation','outcome':'','integration':'','advice':'design'}[inputs.purpose]].orValue('')
-            }}
+          guidance: >-
+            ${{ inputs.start_plan || inputs.purpose=='alignment' ?
+              jq(inputs.settings.?prompt_additions.orValue({}), '[.design, .test_plan] | map(select(length>0)) | join("\n")') :
+              inputs.settings.?prompt_additions.orValue({})[?{'direction':'design','preparation':'test_plan','implementation':'implementation','outcome':'','integration':'','advice':'design'}[inputs.purpose]].orValue('') }}
       outputs:
         schema: >-
           ${{ jq(jq(sequence.schemas.outputs,
+            inputs.purpose=='alignment' ? '.execute | .properties.status.enum -= ["revise_plan"] | .properties.primary.enum = ["alignment/current.md", null]' :
             inputs.purpose=='implementation' ? '.commit as $commit | .execute | .properties.status.enum += ["repair"] | .properties.commit = $commit | .required += ["commit"]' :
             inputs.purpose=='outcome' ? '.ui_screenshots as $images | .execute | .properties.status.enum -= ["revise_plan"] | .properties.ui_screenshots = $images | .required += ["ui_screenshots"]' :
             '.execute | .properties.status.enum -= ["revise_plan"]'),
@@ -88,7 +93,7 @@ state:
       - to: refresh
         when: inputs.purpose == 'implementation' && inputs.refresh
       - to: before_design
-        when: inputs.purpose == 'direction'
+        when: inputs.purpose == 'direction' || inputs.start_plan
       - to: work
         when: 'true'
     receipt:
@@ -149,7 +154,7 @@ state:
       inputs:
         request: ${{ inputs.request }}
         target_directory: ${{ inputs.target_directory }}
-        documents: ${{ inputs.documents }}
+        documents: ${{ jq(inputs.documents,'with_entries(select(.key|startswith("alignment/")|not))') }}
         settings: ${{ inputs.settings }}
         hook: before_design
       transitions:
@@ -173,6 +178,28 @@ state:
         session: ${{ inputs.session }}
         read_only: ${{ inputs.purpose != 'implementation' }}
         agent_settings: ${{ inputs.agent_settings }}
+      transitions:
+      - to: early_review
+        when: >-
+          outputs.response.status=='ready' &&
+          ((inputs.purpose=='alignment' && outputs.response.?primary.orValue('')=='alignment/current.md' &&
+            'alignment/current.md' in outputs.artifacts) || (inputs.purpose=='preparation' && inputs.start_plan)) &&
+          state_output('before_design','result',{}).?status.orValue('')!='failed' &&
+          inputs.settings.?consultations.orValue([]).exists(c,c.checkpoint=='before_design')
+      - to: done
+        when: 'true'
+    early_review:
+      include: ./specialists.yaml
+      inputs:
+        checkpoint: before_design
+        purpose: ${{ inputs.purpose }}
+        request: ${{ inputs.request }}
+        settings: ${{ inputs.settings }}
+        agent_settings: ${{ inputs.agent_settings }}
+        guidance: ${{ inputs.settings.?prompt_additions.orValue({}).?plan_assessment.orValue('') }}
+        finding: ${{ inputs.finding }}
+        review_reply: ${{ inputs.review_reply }}
+        documents: ${{ jq([inputs.documents,states.work.outputs.artifacts],'add') }}
       transitions:
       - to: done
         when: 'true'
@@ -344,14 +371,38 @@ outputs:
       : (state_output('refresh','result',{}).?status.orValue('') == 'stuck' ? states.refresh.outputs.result :
         (state_output('before_design','result',{}).?status.orValue('') == 'failed' && states.work.outputs.response.status == 'ready'
           ? {'status':'changes','summary':states.before_design.outputs.result.summary,'errors':states.before_design.outputs.artifacts}
+          : inputs.purpose=='alignment' && states.work.outputs.response.status=='ready' &&
+            (states.work.outputs.response.?primary.orValue('')!='alignment/current.md' || !('alignment/current.md' in states.work.outputs.artifacts))
+          ? {'status':'changes','summary':'Save this revision as alignment/current.md in the outbox and select it as primary.'}
+          : state_exists('early_review')
+          ? jq([states.work.outputs.response,states.early_review.outputs.result],
+              '.[0] + {early_review:.[1]} + (if .[1].status=="changes" then (.[1] | {status,summary}) else {} end)')
           : states.work.outputs.response)) }}
-  documents: '${{ state_exists(''work'') && size(jq(states.work.outputs.artifacts,''with_entries(select(.key|startswith("review/")))''))>0
-    ? jq([states.work.outputs.artifacts,inputs.documents],''(.[0] | with_entries(select(.key|startswith("review/")))) + (.[1] | with_entries(select(.key|startswith("review/negotiations/"))))'') : inputs.documents
-    }}'
+  # Only a fresh Align can replace the private working document. Reading it as
+  # evidence never attaches it to a candidate, report or downstream hook.
+  documents: >-
+    ${{ jq([inputs.purpose,inputs.delegated,inputs.documents,state_output('work','artifacts',{}),
+        state_output('work','response',{})],vars.attachments) }}
   session: ${{ state_output('work','session',{}) }}
   artifacts: >-
-    ${{ state_exists('work') ? states.work.outputs.artifacts :
+    ${{ state_exists('work') ? jq([states.work.outputs.artifacts,state_output('early_review','artifacts',{})],'add') :
       (state_exists('inline_recovered') ? states.inline_recovered.outputs.result.errors :
         state_output('publish','artifacts',state_output('queue','result',{}).?errors.orValue(
           state_output('queue','result',{}).?publish.orValue({}).?artifact_refs.orValue({})))) }}
   jobs: ${{ state_output('work','jobs',[]) }}
+
+vars:
+  attachments: |-
+    . as [$purpose,$owner,$prior,$files,$reply] |
+    ($files | with_entries(select(.key|startswith("review/")))) as $review |
+    if $purpose=="alignment" then
+      if $reply.status=="ready" and $reply.primary=="alignment/current.md" and $files["alignment/current.md"] then
+        # Reuse an unchanged attachment only when selected by this revision.
+        ($reply.document_details // [] | map(.document_id)) as $ids |
+        (($prior | with_entries(select(.key as $id | $ids | index($id)))) + $files)
+        | with_entries(select(.key | startswith("alignment/") or startswith("review/")))
+      else {} end
+    elif ($review|length)>0 then
+      $review + ($prior | with_entries(select(.key|startswith("review/negotiations/"))))
+    elif $owner and $purpose=="outcome" and ($reply.primary // "")=="" then {}
+    else $prior | with_entries(select(.key|startswith("alignment/")|not)) end

@@ -22,17 +22,32 @@ sequence:
       import json, os, subprocess, tempfile
       from pathlib import Path
 
+      def read(job, task):
+          if not job or not task:
+              return {}
+          with tempfile.TemporaryDirectory() as scratch:
+              path = Path(scratch, 'approval.json')
+              if subprocess.run(['c2j', 'job', 'log', job, '--task', task, '--field', '', '--output', str(path)]).returncode:
+                  return {}
+              try:
+                  result = json.loads(path.read_text())
+                  proof = result if result.get('receipt') else json.loads(result.get('stdout') or '{}')
+                  return proof if isinstance(proof, dict) else {}
+              except (ValueError, TypeError, AttributeError):
+                  return {}
+
       job, task = os.environ['JOB'], os.environ['TASK']
-      if not job or not task:
-          raise ValueError('Select the original job and its approval task.')
-      with tempfile.TemporaryDirectory() as scratch:
-          path = Path(scratch, 'approval.json')
-          subprocess.run(['c2j', 'job', 'log', job, '--task', task, '--field', '', '--output', str(path)], check=True)
-          result = json.loads(path.read_text())
-      receipt = result.get('receipt') or json.loads(result['stdout'])['receipt']
-      if not receipt.get('submission_id'):
-          raise ValueError('The selected task has no approval receipt.')
-      print(json.dumps(receipt))
+      proof = read(job, task)
+      if proof.get('authorization') == 'assignment':
+          # The receipt checker independently verifies both original checkpoints,
+          # the exact producer selected here, and the native landing.
+          accepted = {'result': {**proof, 'source_job': job, 'source_task': task},
+                      'contribution': proof.get('contribution', {})}
+      else:
+          receipt = proof['receipt'] if isinstance(proof.get('receipt'), dict) else {}
+          accepted = {'result': {'status': 'accepted' if receipt.get('submission_id') else 'missing',
+                                 'receipt': receipt, 'source_job': job, 'source_task': task}}
+      print(json.dumps(accepted))
       PYTHON
 - id: publish
   include: ./execute.yaml
@@ -44,7 +59,7 @@ sequence:
     settings: ${{ inputs.settings }}
     target_directory: ${{ inputs.target_directory }}
     prior_publication: ${{ {'source_job':inputs.refs.merge_job,'source_task':inputs.refs.merge_task,'merged_hash':inputs.refs.landed_hash} }}
-    accepted: ${{ {'result':{'status':'accepted','receipt':json_parse(sequence.approval.outputs.stdout),'source_job':inputs.job,'source_task':inputs.refs.approval_task},'patch':inputs.patch} }}
+    accepted: ${{ jq([json_parse(sequence.approval.outputs.stdout),{'patch':inputs.patch}], 'add') }}
 outputs:
   result: ${{ sequence.publish.outputs.response }}
   merge_state: ${{ sequence.publish.outputs.merge_state }}

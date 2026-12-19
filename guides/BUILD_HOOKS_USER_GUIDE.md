@@ -137,9 +137,10 @@ to the appropriate phase without replacing workflow instructions, output schemas
 or human approval. `implementation` applies during implementation; assessment
 guidance also reaches the configured specialists at that checkpoint.
 
-Adaptive3 frames delivery work and asks for direction approval.
-`require_design` remains accepted by the shared configure contract but does not
-change that behavior. Design guidance and `before_design.yaml` run during framing.
+With `require_design: true`, Act edit requires a human decision on the
+design packet even for a bounded fix. The owner uses Align design for that
+packet and Align understanding for an evolving working document. Both receive
+design and test guidance. Initial planning runs `before_design.yaml`.
 
 Omitted settings use defaults: `require_design: false`, empty prompt additions,
 empty variables, and no configured consultations. Unknown settings are rejected.
@@ -230,10 +231,11 @@ consultations:
   required: true
 ```
 
-`before_design` runs after the research hook. `plan_assessment` follows design and
-test planning after direction approval. `outcome_assessment` runs after preparation
-and before verification. The general candidate assessment also runs when a new
-outcome approval is needed.
+In the owner loop, `before_design` specialists examine the early proposal.
+`plan_assessment` specialists run on Check proposal. Configure a required
+specialist at either checkpoint to require a checked proposal before editing.
+`outcome_assessment` specialists run during candidate verification.
+The owner checks the outcome before asking for release or integrating.
 
 A required consultation needs both agreement and an explicit passing assessment.
 Agreement that problems exist cannot satisfy the gate. Revision findings return

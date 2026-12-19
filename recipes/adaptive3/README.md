@@ -1,6 +1,6 @@
 # Adaptive3
 
-One job owner investigates, plans, implements, repairs and explains the result in one conversation. The delegate node selects an operation. Implement can edit the candidate. Independent reviewers check consequential risks, and other cells decide whether a change is warranted. [Owner model](../../guides/adaptive3/OWNER_MODEL.md) · [Operations and handoffs](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md)
+One job owner investigates, plans, implements, repairs and explains the result in one conversation. The read-only owner decision selects one action under Work, Engage or Lifecycle. Act edit can change the candidate. Independent reviewers check consequential risks, and other cells decide whether a change is warranted. [Owner model](../../guides/adaptive3/OWNER_MODEL.md) · [Operations and handoffs](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md)
 
 One build can land one contribution in its cell. Repair the candidate here before merge. Give a later change to a separate job before asking for its plan review. Keep responsibility for the requested outcome until the evidence covers it. [Jobs, tasks and sessions](../../guides/WORKING_IN_C2.md#jobs-tasks-and-sessions)
 
@@ -25,7 +25,11 @@ target_directory: .
 require_verification: true
 ```
 
-Optional inputs are `documents` (selected artifact references), `resume_from`
+The default gives the job no assignment-level merge grant. To authorize merge and configured publication on one branch, pass `delivery_authority: {effect: merge_and_publish, branch: main}`. Set `reserve_release: true` for a separate human decision even with a grant. See [delivery authority](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md#delivery-authority).
+
+AskMe interviews use the existing question-set op and tenant `ask_api_key`. [Interview and fallback behavior](../../guides/adaptive3/DELEGATE_ORCHESTRATION.md#when-a-person-is-needed) · [Evaluating owner behavior](../../guides/adaptive3/BEHAVIOR_EVALUATIONS.md)
+
+Other optional inputs are `documents` (selected artifact references), `resume_from`
 (a previous job to inspect) and `max_iterations` (rounds per exchange, default four). After 64 dispatches the owner reviews progress and asks the requester to renew the allowance, redirect work or withdraw. A new job starts fresh sessions.
 
 ## Reading a job

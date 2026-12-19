@@ -7,10 +7,18 @@ vars:
   # Keep these local to this job. Only a selected exchange may cross a cell boundary.
   decisions: |-
     def brief: if type=="string" and length>400 then .[:400]+"… (read original)" else . end;
+    def preferences:
+      .human.response.settings as $answers |
+      [.settings[]? | select(.control=="choice" and (.id | test("^q[0-9]+$"))) |
+        .id as $id | $answers[$id] as $value |
+        {question:(.label|brief), choice:([.choices[]? | select(.value==$value) | .label][0] // $value)}
+        + (if $value=="other" then {words:($answers["other"+$id[1:]]|brief)} else {} end)];
     {owner_notes:.handoff, final_review, open_jobs:.jobs,
-     replies:[.reviews[]? | select(.receipt.actor.kind=="human") |
+     interviews:((.askme.prior // []) + (if .askme.packet then [{packet_id:.askme.packet.packet_id,answers:.askme.active}] else [] end)),
+     replies:[.reviews[]? | select(.receipt.actor.kind=="human" and .private_interview!=true) |
        {submission:.receipt.submission_id,request:.receipt.request_id,question:(.question|brief),
-        choice:(.selected_label // .human.response.direction),feedback:(.human.response.feedback|brief)}],
+        choice:(.selected_label // .human.response.direction),feedback:(.human.response.feedback|brief)}
+       + (if .human.response.direction=="send" then {preferences:preferences} else {} end)],
      child_decisions:[.children[]? | select(.withdrawal or .review_reply or .status=="cancelled") |
        {job_id,status,message:(.message|brief),withdrawal:.withdrawal.source,review_reply}],
      latest:.human_instruction}
@@ -109,8 +117,8 @@ state:
         result:
           summary: ${{ inputs.action.instruction }}
           work_kind: ${{ inputs.record.?kind.orValue('oversight') }}
-          artifact_refs: ${{ jq([inputs.record.documents,inputs.patch, inputs.integration.?publish.orValue({}).?artifact_refs.orValue({})], '.[0] + .[1] + (.[2] | with_entries(.key = "publication/" + .key | .value.name = .key))') }}
-          reviews: ${{ inputs.record.?reviews.orValue([]) }}
+          artifact_refs: ${{ jq([inputs.record.documents,inputs.patch, inputs.integration.?publish.orValue({}).?artifact_refs.orValue({})], '(.[0] | with_entries(select(.key|startswith("alignment/")|not))) + .[1] + (.[2] | with_entries(.key = "publication/" + .key | .value.name = .key))') }}
+          reviews: ${{ jq(inputs.record,'[.reviews[]? | select(.private_interview!=true)]') }}
           withdrawal: >-
             ${{ jq([inputs.action,inputs.record], 'if .[0].primitive=="withdraw" then {status:"withdrawn",summary:.[0].instruction,source:.[1].human_instruction} else null end') }}
           merge: ${{ inputs.integration.?publication.orValue({}) }}

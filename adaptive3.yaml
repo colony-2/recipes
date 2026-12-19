@@ -14,6 +14,16 @@ input_schema:
   documents:
     type: artifact_map
     default_value: {}
+  reserve_release:
+    type: boolean
+    default_value: false
+    description: Require a separate human decision for this result even with a delivery grant.
+  delivery_authority:
+    type: object
+    default_value: {}
+    description: >-
+      Authorize merge and configured publication for this job on one branch.
+      Example value {effect: merge_and_publish, branch: main}. Defaults to no assignment grant.
   require_verification:
     type: boolean
     default_value: false
@@ -39,6 +49,8 @@ inputs:
   prompt: ${{ inputs.prompt }}
   target_directory: ${{ inputs.target_directory }}
   documents: ${{ jq([context.artifacts,inputs.documents], 'add') }}
+  reserve_release: ${{ inputs.reserve_release }}
+  delivery_authority: ${{ inputs.delivery_authority }}
   require_verification: ${{ inputs.require_verification }}
   merge_queue: ${{ inputs.merge_queue }}
   max_iterations: ${{ inputs.max_iterations }}
@@ -52,6 +64,8 @@ state:
       id: configure
       inputs:
         request: ${{ inputs.prompt }}
+        assignment: ${{ inputs.request }}
+        delivery_authority: ${{ inputs.delivery_authority }}
         target_directory: ${{ inputs.target_directory }}
         documents: ${{ transition.payload.?documents.orValue(inputs.documents) }}
       sequence:
@@ -102,7 +116,14 @@ state:
           request: ${{ inputs.request }}
           target_directory: ${{ inputs.target_directory }}
           documents: ${{ inputs.documents }}
+      - id: authority
+        when: size(inputs.delivery_authority)>0
+        include: ./recipes/adaptive3/authority-source.yaml
+        inputs:
+          delivery_authority: ${{ inputs.delivery_authority }}
+          request: ${{ inputs.assignment }}
       outputs:
+        delivery_authority: ${{ sequence.?authority.orValue({}).?outputs.orValue({}).?grant.orValue({}) }}
         parent_request: ${{ sequence.origin.outputs.?stdout.orValue('')=='parent' }}
         result: ${{ sequence.hook.outputs.result }}
         settings: ${{ sequence.hook.outputs.settings }}
@@ -120,7 +141,7 @@ state:
           merge_queue: ${{ inputs.merge_queue }}
           max_iterations: ${{ inputs.max_iterations }}
           agent_settings: ${{ {'model':inputs.model,'reasoning_effort':inputs.reasoning_effort} }}
-          record: ${{ {'parent_request':states.configure.outputs.parent_request,'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings} }}
+          record: ${{ {'reserve_release':inputs.reserve_release,'final_review':inputs.reserve_release,'delivery_authority':states.configure.outputs.delivery_authority,'parent_request':states.configure.outputs.parent_request,'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings} }}
           last: ${{ states.configure.outputs.result }}
           session: {}
           visits: 0
