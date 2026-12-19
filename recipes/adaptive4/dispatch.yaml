@@ -1,0 +1,186 @@
+id: adaptive4-dispatch
+inputs:
+  work_context: ${{ inputs.?work_context.orValue('') }}
+  action: ${{ inputs.action }}
+  session: ${{ inputs.?session.orValue({}) }}
+  issue: ${{ inputs.issue }}
+  last: ${{ inputs.?last.orValue({}) }}
+  resume_from: ${{ inputs.resume_from }}
+  recovery_patch: ${{ inputs.recovery_patch }}
+  request: ${{ inputs.request }}
+  record: ${{ inputs.record }}
+  decisions: ${{ inputs.?decisions.orValue({}) }}
+  visits: ${{ inputs.visits }}
+  budget: ${{ inputs.budget }}
+  settings: ${{ inputs.settings }}
+  target_directory: ${{ inputs.target_directory }}
+  require_verification: ${{ inputs.require_verification }}
+  merge_queue: ${{ inputs.merge_queue }}
+  max_iterations: ${{ inputs.max_iterations }}
+  agent_settings: ${{ inputs.agent_settings }}
+vars:
+  update_record: |-
+    . as [$record,$patch,$action,$result,$failures] |
+    (if $result.submission.receipt then
+      (($result.question // "") + " — " + ($result.submission.response.direction // "") + " " + ($result.submission.response.feedback // ""))
+     else ($result.summary // $result.status // $action.instruction // "") end) as $summary |
+    $record + $patch +
+    (if $result.status=="needs_correction" and $result.submission.receipt.actor.kind=="human" then
+       {unapplied_receipts:((($record.unapplied_receipts // []) + [$result.submission.receipt]) | unique_by(.request_id // .submission_id))}
+     else {} end) +
+    (if $action.name=="integrate" and ($record.delivery_authority // {} | length)>0 and $result.status!="needs_correction" then
+       {landing_due:($result.status!="ready")} else {} end) +
+    (if $result.status!="needs_correction" and ($action.handoff // "")!="" then {handoff:$action.handoff} else {} end) +
+    {choice_failures:$failures,
+      recent_dispatches:((($record.recent_dispatches // []) +
+        [{action:$action.name,subject:$action.presentation,revision:($patch.alignment_revision // $record.alignment_revision),status:($result.status // ""),summary:($summary|tostring|.[:600]),job:($action.job // ($result.job | select(type=="string")) // null)}]) | .[-6:])}
+  route: >-
+    ${{ inputs.visits>inputs.budget || (inputs.action.name=='invalid' && inputs.record.?choice_failures.orValue(0)>=2) ? 'progress_review' :
+        inputs.issue!='' ? 'rejected' : inputs.action.name=='finish' && inputs.action.?return_patch.orValue(false) ? 'export_patch' : inputs.action.name }}
+  selected: >-
+    ${{ jq([inputs.record.documents,inputs.action.documents], '.[1] as $keys | .[0] | with_entries(select(.key as $k | $keys | index($k)))') }}
+  local_documents: >-
+    ${{ jq([inputs.record.documents,inputs.action.documents], '.[1] as $keys | .[0] | with_entries(select((.key|startswith("alignment/")) or (.key as $k | $keys | index($k))))') }}
+  interviews: >-
+    ${{ jq(inputs.record,'[.rounds[]? | select(.private_interview!=true)] + (.askme.prior // []) + (if .askme.packet then [{packet_id:.askme.packet.packet_id,answers:.askme.active}] else [] end)') }}
+  current_assignment: >-
+    ${{ inputs.request + (size(inputs.decisions)>0 ? '\n\nCurrent decisions and owner notes (read original receipts for truncated text). Later human decisions supersede conflicting proposals. Child cancellations apply to their own scope.\n' + json_stringify(inputs.decisions) : '') }}
+state:
+  initial:
+  - {to: investigate, when: "vars.route=='investigate'"}
+  - {to: research, when: "vars.route=='research'"}
+  - {to: design, when: "vars.route=='design'"}
+  - {to: review_design, when: "vars.route=='review_design'"}
+  - {to: implement, when: "vars.route=='implement'"}
+  - {to: verify, when: "vars.route=='verify'"}
+  - {to: review, when: "vars.route=='review'"}
+  - {to: integrate, when: "vars.route=='integrate'"}
+  - {to: check_delivery, when: "vars.route=='check_delivery'"}
+  - {to: ask, when: "vars.route=='ask'"}
+  - {to: interview, when: "vars.route=='interview'"}
+  - {to: revisit, when: "vars.route=='revisit'"}
+  - {to: align, when: "vars.route=='align'"}
+  - {to: consult, when: "vars.route=='consult'"}
+  - {to: negotiate, when: "vars.route=='negotiate'"}
+  - {to: delegate, when: "vars.route=='delegate'"}
+  - {to: wait, when: "vars.route=='wait'"}
+  - {to: configure, when: "vars.route=='configure'"}
+  - {to: packages, when: "vars.route=='packages'"}
+  - {to: recover_publication, when: "vars.route=='recover_publication'"}
+  - {to: progress_review, when: "vars.route=='progress_review'"}
+  - {to: export_patch, when: "vars.route=='export_patch'"}
+  - {to: rejected, when: "vars.route=='rejected'"}
+  states:
+    investigate:
+      include: ./activities/investigate.yaml
+      inputs: &activity
+        task: >-
+          ${{ jq([inputs, {'selected':vars.selected,'local_documents':vars.local_documents,'interviews':vars.interviews,
+            'current_assignment':vars.current_assignment}],'add') }}
+    research:
+      include: ./activities/research.yaml
+      inputs: *activity
+    design:
+      include: ./activities/design.yaml
+      inputs: *activity
+    review_design:
+      include: ./activities/review-design.yaml
+      inputs: *activity
+    implement:
+      include: ./activities/implement.yaml
+      inputs: *activity
+    verify:
+      include: ./activities/verify.yaml
+      inputs: *activity
+    review:
+      include: ./activities/review.yaml
+      inputs: *activity
+    integrate:
+      include: ./activities/integrate.yaml
+      inputs: *activity
+    check_delivery:
+      include: ./activities/check-delivery.yaml
+      inputs: *activity
+    ask:
+      include: ./activities/ask.yaml
+      inputs: *activity
+    interview:
+      include: ./activities/interview.yaml
+      inputs: *activity
+    revisit:
+      include: ./activities/revisit.yaml
+      inputs: *activity
+    align:
+      include: ./activities/align.yaml
+      inputs: *activity
+    consult:
+      include: ./activities/consult.yaml
+      inputs: *activity
+    negotiate:
+      include: ./activities/negotiate.yaml
+      inputs: *activity
+    delegate:
+      include: ./activities/delegate.yaml
+      inputs: *activity
+    wait:
+      include: ./activities/wait.yaml
+      inputs: *activity
+    configure:
+      include: ./activities/configure.yaml
+      inputs: *activity
+    packages:
+      include: ./activities/packages.yaml
+      inputs: *activity
+    recover_publication:
+      include: ./activities/recover-publication.yaml
+      inputs: *activity
+    progress_review:
+      include: ./activities/progress-review.yaml
+      inputs: *activity
+    export_patch:
+      include: ./activities/export-patch.yaml
+      inputs: *activity
+    rejected:
+      include: ./activities/rejected.yaml
+      inputs: *activity
+
+outputs:
+  continuation: >-
+    ${{ states[vars.route].outputs.?continuation.orValue({}) }}
+  decision: >-
+    ${{ jq([inputs.action,inputs.record,states[vars.route].outputs],
+      '''. as [$a,$r,$o] | {action:$a.name,subject:$a.presentation,
+       revision:($o.patch.alignment_revision // $r.alignment_revision),status:($o.result.status // $o.result.submission.response.direction),
+       job:($a.job // $o.result.job),receipt:$o.result.submission.receipt.submission_id,documents:$a.documents,
+       need:$a.need,change:$a.change,produced:($o.patch.packet // {} | keys),evidence:$o.patch.alignment_evidence,
+       candidate:$o.patch.verification.identity.candidate,packet:$o.result.packet_id,summary:$o.result.summary} | with_entries(select(.value!=null))''') }}
+  session: >-
+    ${{ size(states[vars.route].outputs.?session.orValue({}))>0 ? states[vars.route].outputs.session : inputs.session }}
+  record: >-
+    ${{ jq([inputs.record,states[vars.route].outputs.?patch.orValue({}),
+      vars.route=='progress_review' ? {'name':'progress_review','handoff':inputs.action.?handoff.orValue('')} : inputs.action,states[vars.route].outputs.result,
+      vars.route!='progress_review' && inputs.action.name=='invalid' ? inputs.record.?choice_failures.orValue(0)+1 : 0],vars.update_record) }}
+  visits: >-
+    ${{ (vars.route=='progress_review' && inputs.visits>=inputs.budget) || states[vars.route].outputs.?renewed.orValue(false) ? 0 : inputs.visits }}
+  budget: >-
+    ${{ vars.route=='progress_review' && inputs.budget==0 ? 64 : inputs.budget }}
+  exported: ${{ vars.route=='export_patch' && states[vars.route].outputs.result.status=='passed' }}
+  withdrew: ${{ vars.route=='progress_review' && states[vars.route].outputs.?decision.orValue('')=='withdraw' }}
+  result: ${{ states[vars.route].outputs.result }}
+catch:
+- when: failure.kind != 'cancellation' && vars.route!='progress_review'
+  continue:
+    outputs:
+      continuation: {}
+      session: ${{ inputs.session }}
+      decision: >-
+        ${{ jq([inputs.action,failure.message],'. as [$a,$message] | {action:$a.name,
+        subject:$a.presentation,status:"stuck",need:$a.need,change:$a.change,summary:$message} | with_entries(select(.value!=null))') }}
+      record: >-
+        ${{ jq([inputs.record,inputs.action.name in ['implement','verify','review','packages'] ? {'verified':false,'verification':{},'assessment':{} } : {},
+          inputs.action,{'status':'stuck','summary':failure.message},inputs.record.?choice_failures.orValue(0)],vars.update_record) }}
+      visits: ${{ inputs.visits }}
+      budget: ${{ inputs.budget }}
+      exported: false
+      withdrew: false
+      result: ${{ {'status':'stuck','summary':failure.message,'failure':json_parse(json_stringify(failure))} }}

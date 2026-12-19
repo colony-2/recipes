@@ -9,7 +9,7 @@ Start with [PURPOSE.md](../PURPOSE.md), the actual recipe, and
 
 The [Working in C2 guide](WORKING_IN_C2.md) covers workspace permissions, worker
 bases and capabilities, package requests, job inspection, cross-cell consultation
-and deployment checks. Adaptive3 links to it when an agent session starts.
+and deployment checks. The [Adaptive4 activity reference](../recipes/adaptive4/README.md) describes how the owner uses these capabilities.
 
 ### Prompt for updating a project's local guidance
 
@@ -31,8 +31,9 @@ and deployment checks. Adaptive3 links to it when an agent session starts.
 
 | Need | Start here | Related references |
 | --- | --- | --- |
-| Understand the current build | [Adaptive process](../ADAPTIVE_BUILD_PROCESS.md), [Adaptive3 implementation](../recipes/adaptive3/README.md) | [Public build inputs](../build.yaml), [cell creation](../recipes/create/README.md) |
-| Evolve Adaptive3 in place | [Design principles and primitives](adaptive3/PRINCIPLES.md) | Approval scope, test statements, stage handoffs and module boundaries |
+| Understand the current build | [Adaptive process](../ADAPTIVE_BUILD_PROCESS.md), [Adaptive4 implementation](../recipes/adaptive4/README.md) | [Public build inputs](../build.yaml), [cell creation](../recipes/create/README.md) |
+| Evolve the default build | [Design principles](adaptive4/PRINCIPLES.md) | [Behavior evaluations](adaptive4/BEHAVIOR_EVALUATIONS.md), [owner instructions](../recipes/adaptive4/owner/instructions.yaml) |
+| Maintain Adaptive3 | [Design principles and primitives](adaptive3/PRINCIPLES.md), [retirement inventory](adaptive3/RETIREMENT.md) | Approval scope, test statements, stage handoffs and module boundaries |
 | Author or change a recipe | [Authoring guide](RECIPE_AUTHORING_GUIDE.md), [starter guide](RECIPE_STARTER_GUIDE.md) | [CLI guide](C2J_USER_GUIDE.md), [schema v2 migration](IMPLEMENTATION_RECIPE_SCHEMA_V2.md) |
 | Wire state, sequences, and values | [Node scope](NODE_SCOPE_SPEC.md), [template cheatsheet](TEMPLATE_REFERENCE_CHEATSHEET.md) | [State machines](STATE_MACHINE_GUIDE.md), [sequences](SEQUENCE_GUIDE.md), [template resolution](template_resolution.md), [CEL functions](CEL_FUNCTIONS.md) |
 | Move documents and evidence | [Artifact reference](RECIPE_ARTIFACTS_REFERENCE.md), [historical Adaptive2 evidence](ADAPTIVE2_OUTPUT_SELECTION.md) | [Artifact set bindings](C2J_ARTIFACT_SET_BINDINGS_USER_GUIDE.md), [submission artifacts](C2J_SUBMIT_ARTIFACTS_USER_GUIDE.md), [standard agent inbox](IMPLEMENTATION_STANDARD_AGENT_INBOX.md) |
@@ -51,13 +52,14 @@ operations or workflows before introducing a script that reimplements them.
 
 | Need | Start here | Related references |
 | --- | --- | --- |
-| Run meaningful regression tests | [Native testing](NATIVE_RECIPE_TESTING.md), [testing CLI reference](RECIPE_TESTING_CLI_USER_GUIDE.md) | [Public build tests](../recipe-tests/adaptive3/), [shared-helper regressions](../recipe-tests/adaptive/), [test exclusions](../recipe-tests/SKIPPED.md), [CI workflow](../.github/workflows/recipes.yml) |
+| Run meaningful regression tests | [Native testing](NATIVE_RECIPE_TESTING.md), [testing CLI reference](RECIPE_TESTING_CLI_USER_GUIDE.md) | [Public build tests](../recipe-tests/adaptive4/), [shared-helper regressions](../recipe-tests/adaptive/), [test exclusions](../recipe-tests/SKIPPED.md), [CI workflow](../.github/workflows/recipes.yml) |
 | Understand why previous tests missed bugs | [Testing-gap audit](AUDIT_REMAINING_RECIPE_TEST_GAPS.md), [gap-closure assessment](ASSESSMENT_RECIPE_TEST_GAP_CLOSURE.md) | [Testing plan](PLAN_RECIPE_TEST_GAP_CLOSURE.md); dated conclusions need comparison with current code |
-| Change adaptive reviews | [Adaptive process](../ADAPTIVE_BUILD_PROCESS.md), [current prompts](../recipes/adaptive3/prompts/execute.yaml) | [Structured adaptive3 reviews](REVIEW_V2.md), [Document titles, purpose and priority](adaptive3/DOCUMENT_DETAILS.md), [Adaptive3 review improvements](adaptive3/IMPLEMENTATION_REVIEW_AND_BACKSTOP.md), [review-options audit](adaptive3/AUDIT_REVIEW_OPTIONS.md), [review annotations](REVIEW_ARTIFACT_ANNOTATIONS.md), [review-selection correction](FIX_REVIEW_ARTIFACT_SELECTION.md), [coordination/review assessment](ASSESSMENT_ADAPTIVE_GAP_CLOSURE.md) |
+| Change adaptive reviews | [Adaptive process](../ADAPTIVE_BUILD_PROCESS.md), [current task briefs](../recipes/adaptive4/activities/) | [Structured adaptive3 reviews](REVIEW_V2.md), [Document titles, purpose and priority](adaptive3/DOCUMENT_DETAILS.md), [Adaptive3 review improvements](adaptive3/IMPLEMENTATION_REVIEW_AND_BACKSTOP.md), [review-options audit](adaptive3/AUDIT_REVIEW_OPTIONS.md), [review annotations](REVIEW_ARTIFACT_ANNOTATIONS.md), [review-selection correction](FIX_REVIEW_ARTIFACT_SELECTION.md), [coordination/review assessment](ASSESSMENT_ADAPTIVE_GAP_CLOSURE.md) |
+| Explore optional question-based review | [Refine for Adaptive3](adaptive3/PROPOSAL_REFINE.md) | Askme behavior, branching interviews, screenshot feedback and approval boundaries |
 | Review historical Adaptive2 documents | [Actual review packets](adaptive2/results/README.md), [implementation assessment](adaptive2/IMPLEMENTATION.md) | [Proposal](adaptive2/PROPOSAL.md), [design](adaptive2/DESIGN.md), [trial plan](adaptive2/TRIALS.md); [default-build rollout](adaptive2/ROLLOUT.md) |
-| Use and evaluate the default adaptive3 model | [Default rollout](adaptive3/ROLLOUT.md); [implementation and tests](adaptive3/IMPLEMENTATION.md); [actual trial documents](adaptive3/results/README.md) | [Activity lifecycle and lessons to preserve](adaptive2/PROPOSAL_REUSABLE_ACTIVITIES.md); small includes, separate prompts, local hooks, same-job resolution |
+| Review the previous Adaptive3 rollout | [Default rollout](adaptive3/ROLLOUT.md); [implementation and tests](adaptive3/IMPLEMENTATION.md); [actual trial documents](adaptive3/results/README.md) | [Activity lifecycle and lessons to preserve](adaptive2/PROPOSAL_REUSABLE_ACTIVITIES.md); small includes, separate prompts, local hooks, same-job resolution |
 | Change creation's retained review helper | [Creation review briefs](REVIEW_BRIEF_PRODUCTION.md) | [Kernel helper scope](../recipes/kernel/README.md); these helpers are not the adaptive review implementation |
-| Consult cells and hand off execution | [Adaptive3 implementation](../recipes/adaptive3/README.md), [handoff assessment](ASSESSMENT_HANDOFF_ROUTING_AND_RECOVERY.md) | [Child-recipe operations](ops/RUN_RECIPE.md), [cell mandate](CELL_MANDATE_SPEC.md), [consultation design rationale](PROPOSAL_CONSULTATION_SESSIONS.md) |
+| Consult cells and hand off execution | [Adaptive4 implementation](../recipes/adaptive4/README.md), [handoff assessment](ASSESSMENT_HANDOFF_ROUTING_AND_RECOVERY.md) | [Child-recipe operations](ops/RUN_RECIPE.md), [cell mandate](CELL_MANDATE_SPEC.md), [consultation design rationale](PROPOSAL_CONSULTATION_SESSIONS.md) |
 | Ask people about manual publication or deployment | [Question recipe](ASK_RECIPE.md) | [Review v2 contract](REVIEW_V2.md), [question acceptance statements](../recipe-tests/ask-statements.md) |
 | Inspect jobs and recover evidence | [Job inspection playbook](JOB_INSPECTION_PLAYBOOK.md) | [Intermediate-result recovery](PROPOSAL_CHILD_RECOVERY_WITH_INTERMEDIATE_RESULTS.md), [parent recovery assessment](ASSESSMENT_AGENT_AUTONOMY_AND_PARENT_RECOVERY.md), [remaining runtime requirements](REQUIREMENTS_C2J_PARENT_RECOVERY.md) |
 | Audit jobs to select improvements | [Audit skill](../.agents/skills/audit-recipe-jobs/SKILL.md), [backgrounder index](self-improvement/README.md) | [Audit method](self-improvement/AUDITING.md), [findings to implementation](self-improvement/IMPROVING.md), [historical decisions](self-improvement/BACKGROUND.md) |

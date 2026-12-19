@@ -1,0 +1,235 @@
+id: adaptive4-landing
+inputs:
+  merge_state: ${{ inputs.?merge_state.orValue({}) }}
+  accepted: ${{ inputs.?accepted.orValue({}) }}
+  recovery: ${{ inputs.?recovery.orValue(false) }}
+  prior_publication: ${{ inputs.?prior_publication.orValue(null) }}
+  merge_queue: ${{ inputs.?merge_queue.orValue(false) }}
+  require_verification: ${{ inputs.?require_verification.orValue(false) }}
+  contribution: ${{ inputs.?contribution.orValue({}) }}
+  verification: ${{ inputs.?verification.orValue({}) }}
+  queue_history: ${{ inputs.?queue_history.orValue({}) }}
+  integration_action: ${{ inputs.?integration_action.orValue('') }}
+  request: ${{ inputs.request }}
+  target_directory: ${{ inputs.?target_directory.orValue('.') }}
+  documents: ${{ inputs.?documents.orValue({}) }}
+  finding: ${{ inputs.?finding.orValue({}) }}
+  settings: ${{ inputs.?settings.orValue({}) }}
+
+state:
+  initial:
+  - to: queue
+    when: >-
+      inputs.integration_action=='recover' || (inputs.integration_action=='' &&
+        (has(inputs.finding.queue_recovery) || (inputs.queue_history.?status.orValue('')=='stuck'
+          && inputs.queue_history.?receiver.orValue(null)!=null)))
+  - {to: receipt, when: 'true'}
+  states:
+    receipt:
+      include: ./merge-receipt.yaml
+      inputs:
+        merge_state: ${{ inputs.merge_state }}
+        accepted: ${{ inputs.accepted }}
+        recovery: ${{ inputs.recovery }}
+        prior_publication: ${{ inputs.prior_publication }}
+        documents: ${{ inputs.documents }}
+      transitions:
+      - to: done
+        when: outputs.result.status == 'stuck'
+        payload:
+          result: ${{ outputs.result }}
+      - to: done
+        when: inputs.integration_action=='submit' && size(outputs.merge_state)>0
+        payload:
+          result:
+            status: stuck
+            summary: A matching merge receipt is already recorded for this contribution. Inspect it without submitting again.
+      - to: inline_retry
+        when: outputs.merge_state.?queue_result.orValue({}).?publish.orValue({}).?status.orValue('')=='failed' &&
+          size(outputs.merge_state.queue_result.?inline_publication.orValue({}))>0
+      - to: queue_completed
+        when: size(outputs.merge_state.?queue_result.orValue({}))>0
+      - to: confirmed
+        when: size(outputs.merge_state)>0
+      - to: classify
+        when: 'true'
+    confirmed:
+      sequence: []
+      inputs:
+        merge_state: >-
+          ${{ size(states.receipt.outputs.merge_state)>0 ? states.receipt.outputs.merge_state :
+            {'binding':states.receipt.outputs.binding,
+             'publication':state_exists('queue') ? states.queue.outputs.result.publication : states.merge.outputs.result} }}
+      outputs:
+        merge_state: ${{ inputs.merge_state }}
+      transitions:
+      - to: publish
+        when: 'true'
+    classify:
+      include: ./publisher-scope.yaml
+      transitions:
+      - to: done
+        when: outputs.result.status == 'changes'
+        payload:
+          result: ${{ jq([outputs.result,{'initial_submitted_at':inputs.queue_history.?initial_submitted_at.orValue('')}],'add') }}
+      - to: done
+        when: outputs.result.status != 'passed'
+        payload:
+          result: ${{ outputs.result }}
+      - to: queue
+        when: inputs.merge_queue
+      - to: done
+        when: inputs.integration_action=='submit'
+        payload:
+          result:
+            status: stuck
+            summary: The merge queue is disabled. Explicit queue submission cannot fall back to a direct merge.
+      - to: merge
+        when: nonempty(inputs.verification.?commit_message.orValue(''))
+      - to: done
+        when: 'true'
+        payload:
+          result:
+            status: changes
+            stage: implementation
+            summary: Supply a commit title and body for the change to land.
+    queue:
+      include: ./merge-queue-submit.yaml
+      inputs:
+        request: ${{ inputs.request }}
+        inline: ${{ state_output('classify','kind','') == 'publisher' }}
+        contribution: ${{ inputs.contribution }}
+        queue_history: ${{ inputs.queue_history }}
+        integration_action: ${{ inputs.integration_action }}
+        recovery: ${{ inputs.finding.?queue_recovery.orValue({}) }}
+        recovering: ${{ has(inputs.finding.queue_recovery) }}
+        documents: ${{ inputs.documents }}
+        require_verification: ${{ inputs.require_verification }}
+        target_directory: ${{ inputs.target_directory }}
+        settings: ${{ inputs.settings }}
+      transitions:
+      - to: done
+        when: >-
+          inputs.integration_action=='recover' && outputs.result.status=='passed' &&
+          outputs.result.?changeid.orValue('')!=inputs.contribution.?changeid.orValue('')
+        payload:
+          result: >-
+            ${{ jq([outputs.result,{'status':'stuck','summary':
+              'The recorded queue entry was recovered. It is not the current contribution; nothing was submitted for that contribution.'}],'add') }}
+      - to: queue_completed
+        when: outputs.result.status == 'passed' || size(outputs.result.?inline_publication.orValue({}))>0
+      - to: done
+        when: 'true'
+        payload:
+          result: ${{ outputs.result }}
+    queue_completed:
+      sequence: []
+      inputs:
+        merge_state: >-
+          ${{ size(state_output('receipt','merge_state',{}).?queue_result.orValue({}))>0
+            ? states.receipt.outputs.merge_state
+            : {'binding':state_output('receipt','binding',{}),
+               'publication':states.queue.outputs.result.publication,
+               'queue_result':states.queue.outputs.result} }}
+      outputs:
+        merge_state: ${{ inputs.merge_state }}
+        result: ${{ inputs.merge_state.queue_result }}
+      transitions:
+      - to: done
+        when: 'true'
+    inline_retry:
+      # Only the receipt checker can admit this retained internal state. General
+      # feedback and queue history cannot authorize an inline publication retry.
+      include: ./hooks.yaml
+      inputs:
+        hook: publish
+        publication: ${{ states.receipt.outputs.merge_state.queue_result.inline_publication.context.source }}
+        publication_base: ${{ states.receipt.outputs.merge_state.queue_result.inline_publication.context.base }}
+        request: ${{ states.receipt.outputs.merge_state.queue_result.inline_publication.context.request }}
+        documents: ${{ states.receipt.outputs.merge_state.queue_result.inline_publication.context.documents }}
+        target_directory: ${{ states.receipt.outputs.merge_state.queue_result.inline_publication.policy.target_directory }}
+        settings: ${{ states.receipt.outputs.merge_state.queue_result.inline_publication.policy.settings }}
+      catch:
+      - when: failure.kind != 'cancellation'
+        continue:
+          outputs:
+            result:
+              api_version: c2.build-hook/v1
+              status: failed
+              summary: ${{ failure.message }}
+              artifact_refs: {}
+              failure: ${{ json_parse(json_stringify(failure)) }}
+            artifacts: {}
+      transitions:
+      - to: inline_recovered
+        when: 'true'
+    inline_recovered:
+      inputs:
+        merge_state: ${{ states.receipt.outputs.merge_state }}
+        result: >-
+          ${{ jq([states.receipt.outputs.merge_state.queue_result,{
+            'status':states.inline_retry.outputs.result.status=='failed' ? 'stuck' : 'passed',
+            'summary':states.inline_retry.outputs.result.summary,
+            'publish':states.inline_retry.outputs.result,
+            'queue_publication':jq([states.receipt.outputs.merge_state.queue_result.queue_publication,
+              {'result':states.inline_retry.outputs.result}],'add'),
+            'errors':jq([states.receipt.outputs.merge_state.queue_result.errors,states.inline_retry.outputs.artifacts],'add')
+          }],'add') }}
+      sequence: []
+      outputs:
+        result: ${{ inputs.result }}
+        merge_state: ${{ jq([inputs.merge_state,{'queue_result':inputs.result}],'add') }}
+      transitions:
+      - to: done
+        when: 'true'
+    merge:
+      include: ./integration.yaml
+      inputs:
+        operation: merge
+        message: ${{ inputs.verification.commit_message }}
+      transitions:
+      - to: confirmed
+        when: 'true'
+    publish:
+      include: ./hooks.yaml
+      inputs:
+        request: ${{ inputs.request }}
+        target_directory: ${{ inputs.target_directory }}
+        documents: ${{ inputs.documents }}
+        settings: ${{ inputs.settings }}
+        hook: publish
+        publication: ${{ states.confirmed.outputs.merge_state.publication }}
+      catch:
+      - when: failure.kind != 'cancellation'
+        continue:
+          outputs:
+            result:
+              status: failed
+              summary: ${{ failure.message }}
+              failure: ${{ json_parse(json_stringify(failure)) }}
+            artifacts: {}
+      transitions:
+      - to: done
+        when: 'true'
+    done:
+      sequence: []
+      outputs:
+        result: ${{ transition.payload.?result.orValue({}) }}
+outputs:
+  merge_state: ${{ state_output('inline_recovered','merge_state',state_output('queue_completed','merge_state',state_output('confirmed','merge_state',inputs.merge_state))) }}
+  response: >-
+    ${{ (state_exists('publish')
+        ? {'status':states.publish.outputs.result.status == 'failed' ? 'stuck' : 'ready',
+           'summary':states.publish.outputs.result.summary,
+           'publication':states.confirmed.outputs.merge_state.publication,
+           'initial_submitted_at':state_output('queue','result',{}).?initial_submitted_at.orValue(inputs.queue_history.?initial_submitted_at.orValue('')),
+           'publish':states.publish.outputs.result,'errors':states.publish.outputs.artifacts}
+        : (state_exists('inline_recovered')
+          ? jq([states.inline_recovered.outputs.result,{'status':states.inline_recovered.outputs.result.status=='passed' ? 'ready' : 'stuck'}],'add')
+          : (state_exists('queue_completed')
+            ? jq([states.queue_completed.outputs.result,{'status':states.queue_completed.outputs.result.status=='passed' ? 'ready' : 'stuck'}],'add')
+            : states.done.outputs.result))) }}
+  artifacts: >-
+    ${{ (state_exists('inline_recovered') ? states.inline_recovered.outputs.result.errors :
+        state_output('publish','artifacts',state_output('queue','result',{}).?errors.orValue(
+          state_output('queue','result',{}).?publish.orValue({}).?artifact_refs.orValue({})))) }}

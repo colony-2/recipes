@@ -1,0 +1,50 @@
+schema_version: 2
+id: upgrade-review
+input_schema:
+  reason: {type: string, required: true}
+  running: {type: string, default_value: ''}
+inputs:
+  running: ${{ inputs.?running.orValue('') }}
+  reason: ${{ inputs.reason }}
+sequence:
+- id: proposed
+  include: ./recipe-main.yaml
+- id: form
+  when: inputs.running!=sequence.proposed.outputs.commit
+  include: ./review-v2.yaml
+  inputs:
+    request:
+      title: Switch workflow
+      question: >-
+        ${{ inputs.reason + '\n\nSwitch this job to the updated workflow and continue where it left off?\n\n[Proposed revision ' +
+        sequence.proposed.outputs.commit + '](https://github.com/colony-2/recipes/commit/' + sequence.proposed.outputs.commit + ')' }}
+      conversation: []
+      documents: {}
+      settings: []
+      revision: 1
+      feedback: {label: Comment}
+      directions:
+      - {id: shown, label: 'Yes, use the revision shown', feedback_mode: optional, allow_attachments: false, continues_review: false}
+      - {id: latest, label: 'Yes, use the latest main when I reply', feedback_mode: optional, allow_attachments: false, continues_review: false}
+      - {id: keep, label: Keep the current workflow, feedback_mode: optional, allow_attachments: false, continues_review: false}
+- id: ask
+  when: has(sequence.form)
+  op: input
+  inputs: {form: "${{ sequence.form.outputs.form }}"}
+- id: latest
+  when: has(sequence.ask) && sequence.ask.outputs.receipt.actor.kind=='human' && sequence.ask.outputs.response.direction=='latest'
+  include: ./recipe-main.yaml
+  catch:
+  - when: failure.kind!='cancellation'
+    continue:
+      outputs: {commit: '', diagnostic: "${{ failure.message }}"}
+outputs:
+  decision:
+    running: ${{ inputs.running }}
+    proposed: ${{ sequence.proposed.outputs.commit }}
+    diagnostic: >-
+      ${{ inputs.running==sequence.proposed.outputs.commit ? 'Already running revision ' + inputs.running : sequence.?latest.orValue({}).?outputs.orValue({}).?diagnostic.orValue('') }}
+    selected: >-
+      ${{ !has(sequence.ask) || sequence.ask.outputs.receipt.actor.kind!='human' ? '' : sequence.ask.outputs.response.direction=='shown' ?
+      sequence.proposed.outputs.commit : sequence.?latest.orValue({}).?outputs.orValue({}).?commit.orValue('') }}
+    submission: ${{ sequence.?ask.orValue({}).?outputs.orValue({}) }}

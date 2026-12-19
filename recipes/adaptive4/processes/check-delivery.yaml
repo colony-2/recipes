@@ -1,0 +1,78 @@
+schema_version: 2
+id: adaptive4-process-check-delivery
+input_schema:
+  work_context: {type: string, default_value: ''}
+  check: {type: string, required: true}
+  job: {type: string, default_value: ''}
+  landed: {type: object, required: true}
+  publish: {type: object, required: true}
+  documents: {type: artifact_map, default_value: {}}
+  children: {type: array, items: {type: object}, default_value: []}
+  agent_settings: {type: object, required: true}
+  owner:
+    type: object
+    default_value: {}
+    properties:
+      session: {type: checkpoint, object_type: c2ops.codex.session/v1}
+inputs:
+  work_context: ${{ inputs.?work_context.orValue('') }}
+  check: ${{ inputs.check }}
+  job: ${{ inputs.?job.orValue('') }}
+  landed: ${{ inputs.landed }}
+  publish: ${{ inputs.publish }}
+  documents: ${{ inputs.documents }}
+  session: ${{ inputs.owner.?session.orValue({}) }}
+  children: ${{ inputs.?children.orValue([]) }}
+  agent_settings: ${{ inputs.agent_settings }}
+vars:
+  receipt: |-
+    . as [$result,$job,$merge] | $result + {merged_hash:$merge.merged_hash}
+    + (if ($job // "")!="" then {job:$job} else {} end)
+state:
+  initial: check
+  states:
+    check:
+      include: ../owner/session.yaml
+      inputs:
+        owner_mode: work
+        prompt: |-
+          Check the requested behavior against the delivered version in a fresh consumer workspace.
+          Report the command or run, the version consumed and the observed result. Save evidence under consumer/.
+          If blocked, describe the failed attempt. Choose finish only when the requested effect is demonstrated.
+          {{ inputs.check }}
+          ${{ nonempty(inputs.job) ? 'Child job: ' + inputs.job : '' }}
+          Merge receipt: ${{ json_stringify(inputs.landed) }}
+          Publication: ${{ json_stringify(inputs.publish) }}
+          {{ inputs.work_context }}
+        read_only: true
+        documents: ${{ inputs.documents }}
+        session: ${{ state_output('check','session',inputs.session) }}
+        agent_settings: ${{ inputs.agent_settings }}
+        schema:
+          type: object
+          additionalProperties: false
+          properties:
+            status: {type: string, enum: [passed, stuck]}
+            summary: {type: string, minLength: 1}
+          required: [status, summary]
+      transitions:
+      - to: done
+        when: 'true'
+    done:
+      sequence: []
+outputs:
+  continuation: >-
+    ${{ size(states.check.outputs.jobs)==0 ? states.check.outputs.?continuation.orValue({}) : {} }}
+  result: >-
+    ${{ jq([size(states.check.outputs.jobs)>0 ? {'status':'pending','summary':'Collect the consumer result and resume this check.', 'jobs':states.check.outputs.jobs} : states.check.outputs.response,
+      inputs.job,inputs.landed],vars.receipt) }}
+  documents: ${{ jq(states.check.outputs.artifacts,'with_entries(select(.key|startswith("consumer/")))') }}
+  session: ${{ states.check.outputs.session }}
+catch:
+- when: failure.kind != 'cancellation'
+  continue:
+    outputs:
+      continuation: {}
+      result: ${{ jq([{'status':'stuck','summary':failure.message},inputs.job,inputs.landed],vars.receipt) }}
+      documents: {}
+      session: ${{ inputs.session }}

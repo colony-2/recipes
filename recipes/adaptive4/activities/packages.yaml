@@ -1,0 +1,30 @@
+id: adaptive4-packages
+vars:
+  record_packages: |-
+    .[0] as $r | .[1] as $p |
+    (if $p.result.status=="stuck" and $r.approved_package.requests==$r.work.packages then ($r.approved_package // {}) else {} end) as $retry |
+    {probe_job:($p.result.probe_job // ""),probe_uncertain:($p.result.probe_uncertain // false),package_proposal:(if ($retry|length)>0 then $retry else ($p.proposal // {}) end),approved_package:$retry,documents:($r.documents + ($p.proposal.documents // {})),
+    sessions:(($r.sessions // {}) + {packages:$p.session})}
+    + (if $p.written then {verified:false,verification:{},assessment:{}} else {} end)
+inputs:
+  record: ${{ inputs.task.record }}
+  requests: ${{ inputs.task.record.?work.orValue({}).packages }}
+  retry_confirmed: ${{ inputs.task.action.?fresh.orValue(false) }}
+  reason: ${{ inputs.task.record.?work.orValue({}).summary }}
+  agent_settings: ${{ inputs.task.agent_settings }}
+sequence:
+- id: tools
+  include: ../processes/packages.yaml
+  inputs:
+    review_reply: ${{ inputs.record.?reply.orValue({}) }}
+    probe_job: ${{ inputs.record.?probe_job.orValue('') }}
+    uncertain: ${{ inputs.record.?probe_uncertain.orValue(false) && !inputs.retry_confirmed }}
+    approved_proposal: ${{ inputs.record.?approved_package.orValue({}) }}
+    requests: ${{ inputs.requests }}
+    reason: ${{ inputs.reason }}
+    session: ${{ inputs.record.?sessions.orValue({}).?packages.orValue({}) }}
+    agent_settings: ${{ inputs.agent_settings }}
+outputs:
+  result: ${{ sequence.tools.outputs.result }}
+  patch: >-
+    ${{ jq([inputs.record,sequence.tools.outputs], vars.record_packages) }}

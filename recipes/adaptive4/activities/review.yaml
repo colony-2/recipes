@@ -1,0 +1,40 @@
+id: adaptive4-review
+inputs:
+  task: ${{ inputs.task }}
+  record: ${{ inputs.task.record }}
+sequence:
+- id: verify
+  when: has(inputs.record.implementation)
+  include: ./verify.yaml
+  inputs:
+    task: ${{ inputs.task }}
+- id: report
+  when: "!has(sequence.verify) || sequence.verify.outputs.patch.verified"
+  include: ../owner/work.yaml
+  inputs:
+    stage: outcome
+    read_only: true
+    task: >-
+      ${{ jq([inputs.task,sequence.?verify.orValue({}).?outputs.orValue({}).?patch.orValue({})],
+          '.[1] as $p | .[0] | .record += $p | .local_documents += (.record.implementation_documents // {}) + (($p.documents // {}) | with_entries(select(.key|startswith("hooks/") or startswith("error/"))))') }}
+    brief: |-
+      Review the result against the request, decisions and verification evidence. Report what changed, what you tested and any gaps.
+      Use review/ for human-facing attachments and include distinct desktop and mobile screenshots for a UI change. A concise summary is enough for a simple result. Return the report for assessment.
+      ${{ has(sequence.verify) ? json_stringify(sequence.verify.outputs.result) : '' }}
+- id: assess
+  when: has(sequence.report) && sequence.report.outputs.result.status=='ready'
+  include: ../processes/assess.yaml
+  inputs:
+    stage: outcome
+    task: >-
+      ${{ jq([inputs.task,sequence.?verify.orValue({}).?outputs.orValue({}).?patch.orValue({}),sequence.report.outputs.patch],
+          '.[1] as $verified | .[2] as $report | .[0] | .record += ($verified + $report)') }}
+outputs:
+  session: ${{ sequence.?report.orValue({}).?outputs.orValue({}).?session.orValue(inputs.task.session) }}
+  result: >-
+    ${{ has(sequence.assess) ? jq([sequence.assess.outputs.result,sequence.report.outputs.result,sequence.?verify.orValue({}).?outputs.orValue({}).?result.orValue({})],
+        '.[0] + {report:.[1].summary,verification:.[2].verification} | with_entries(select(.value!=null))') : has(sequence.report) ? sequence.report.outputs.result : sequence.verify.outputs.result }}
+  patch: >-
+    ${{ jq([sequence.?verify.orValue({}).?outputs.orValue({}).?patch.orValue({}),
+          sequence.?report.orValue({}).?outputs.orValue({}).?patch.orValue({}),
+          sequence.?assess.orValue({}).?outputs.orValue({}).?patch.orValue({})],'add') }}

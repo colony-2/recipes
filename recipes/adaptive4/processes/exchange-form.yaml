@@ -1,0 +1,102 @@
+id: adaptive4-exchange-form
+vars:
+  record_reply: |-
+    . as [$r,$kind,$prior,$shown,$reason,$cards,$generated] | $shown.reply.submission as $s | $shown.request as $form |
+    {result:{status:"accepted",receipt:$s.receipt,human:$s,review_id:$form.review_id,revision:$form.revision,
+      reviewed_documents:$form.documents},patch:$r.outcome_patch,
+      contribution:($r.verification.contribution // {})} as $approval |
+    ($form + {packet_metadata:(if ($form.documents | length)>0 then $form.document_metadata else ($prior.packet_metadata // $prior.document_metadata // {}) end),
+      packet_overview:(if ($form.documents | length)>0 then $form.overview_document_id else ($prior.packet_overview // $prior.overview_document_id) end),
+      packet_request_id:(if ($form.documents | length)>0 then $s.receipt.request_id else $prior.packet_request_id end),
+      packet_documents:(if ($form.documents | length)>0 then $form.documents else ($prior.packet_documents // $prior.documents // {}) end)}) as $thread |
+    {threads:(($r.threads // {} | with_entries(select(.value.review_id!=$form.review_id))) + {($form.review_id):$thread}),reply:$shown.reply,
+     reviews:(($r.reviews // []) + [{presentation:$kind,need_kind:$reason,private_interview:$generated,question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
+       revision:$form.revision,reviewed_documents:$form.documents,settings:$form.settings,selected_label:([$form.directions[]? | select(.id==$s.response.direction) | .label][0]),status:(if $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully") then "accepted" else "reply" end)}]),
+     documents:($r.documents + $shown.reply.documents)}
+    + (if $s.receipt.actor.kind=="human" and ($s.response.feedback // "")!="" then
+       {human_instruction:{job_id:$shown.job_id,receipt:$s.receipt,message:$s.response.feedback,question:$form.question,direction:$s.response.direction}} else {} end)
+    + (if $kind=="align" then {rounds:(($r.rounds // []) + [{
+       private_interview:$generated,sources:(if $generated then $r.interview_sources else $form.documents end),questions:$cards,shown:$form.settings,submission:$s}])} else {} end)
+    + (if $kind=="plan" and $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully")
+       then {pending_correction:false,plan:($approval.result + ($form | {documents,overview_document_id,document_metadata})),final_review:($r.reserve_release==true or $s.response.direction=="accept"),accepted:{}}
+       elif $kind=="plan" then {plan:{},accepted:{},pending_correction:true}
+       elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {accepted:$approval,pending_correction:false}
+       elif $kind=="packages" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {approved_package:$r.package_proposal}
+       elif $kind=="packages" then {approved_package:{}}
+       elif $kind=="result" then {accepted:{},pending_correction:true,final_review:true} else {} end)
+  documents: >-
+    ${{ inputs.kind=='packages' ? inputs.record.package_proposal.documents :
+        inputs.prepared_plan ? inputs.assessed.?documents.orValue({}) : inputs.selected }}
+  primary: >-
+    ${{ inputs.kind=='packages' ? 'review/README.md' :
+        inputs.prepared_plan ? inputs.assessed.?primary.orValue('') : inputs.first }}
+  plan_binding_check: |-
+    .packet as $packet | .preparation_presentation |
+    .documents != null and .documents == $packet and (.primary as $primary | $packet[$primary] != null) and
+    ((.document_metadata | keys) == ($packet | keys))
+inputs:
+  kind: ${{ inputs.kind }}
+  cards: ${{ inputs.?cards.orValue([]) }}
+  generated: ${{ inputs.?generated.orValue(false) }}
+  reason: ${{ inputs.task.action.?need.orValue({}).?kind.orValue('') }}
+  release: ${{ inputs.kind=='result' && inputs.task.record.?candidate.orValue({}).?changed.orValue(false) }}
+  previous: >-
+    ${{ jq([inputs.task.record.?threads.orValue({}),inputs.task.action.?review_id.orValue('')],
+      '.[1] as $id | [.[0][] | select(.review_id==$id)] | first // {}') }}
+  record: ${{ inputs.task.record }}
+  assessed: ${{ inputs.task.record.?preparation_presentation.orValue({}) }}
+  prepared_plan: ${{ inputs.kind=='plan' }}
+  renewal: >-
+    ${{ inputs.task.visits>=inputs.task.budget-1 && inputs.task.action.?offer_renewal.orValue(false) ? inputs.task.budget : 0 }}
+  message: >-
+    ${{ inputs.task.action.instruction + (inputs.kind=='packages' && nonempty(inputs.task.record.package_proposal.?terms.orValue('')) ? '\n\n' + inputs.task.record.package_proposal.terms : '') }}
+  selected: ${{ inputs.task.selected }}
+  first: ${{ inputs.task.action.documents[?0].orValue('') }}
+
+sequence:
+- id: evidence
+  when: inputs.prepared_plan && jq(inputs.record,vars.plan_binding_check)
+  include: ./preparation-evidence.yaml
+  inputs:
+    agreements: ${{ inputs.record.?agreements.orValue([]) }}
+- id: links
+  when: (!inputs.prepared_plan || jq(inputs.record,vars.plan_binding_check)) && (size(vars.documents)>0 || inputs.message.contains(']') || inputs.message.contains('<'))
+  include: ./review-links.yaml
+  inputs:
+    documents: ${{ vars.documents }}
+    message: ${{ inputs.message }}
+    retained: >-
+      ${{ inputs.prepared_plan ? sequence.evidence.outputs.documents : {} }}
+    preparation: ${{ inputs.prepared_plan }}
+- id: show
+  when: (!inputs.prepared_plan || jq(inputs.record,vars.plan_binding_check)) && size(sequence.?links.orValue({}).?outputs.orValue({}).?issues.orValue([]))==0
+  include: ./present.yaml
+  inputs:
+    kind: ${{ inputs.kind }}
+    message: ${{ inputs.message }}
+    documents: ${{ vars.documents }}
+    primary: ${{ vars.primary }}
+    document_metadata: >-
+      ${{ inputs.prepared_plan ? inputs.assessed.document_metadata : {} }}
+    renewal: ${{ inputs.renewal }}
+    cards: ${{ inputs.cards }}
+    previous: ${{ inputs.previous }}
+    release: ${{ inputs.release }}
+- id: advance
+  when: has(sequence.show) && inputs.generated
+  include: ./askme-advance.yaml
+  inputs:
+    record: ${{ inputs.record }}
+    batch: ${{ inputs.cards }}
+    shown: ${{ sequence.show.outputs }}
+outputs:
+  result: >-
+    ${{ has(sequence.show) ? jq([{'question':sequence.show.outputs.request.question,'submission':sequence.show.outputs.reply.submission},sequence.?advance.orValue({}).?outputs.orValue({}).?result.orValue({})],'add')
+    : {'status':'needs_correction','summary':'Repair the review before presenting it.','issues':
+      inputs.prepared_plan && !jq(inputs.record,vars.plan_binding_check) ? ['Assess the current Preparation packet before presenting a Plan.'] : sequence.links.outputs.issues} }}
+  patch: >-
+    ${{ has(sequence.show) && (!has(sequence.advance) || sequence.advance.outputs.result.status!='needs_correction') ? jq([jq([inputs.record,inputs.kind,inputs.previous,sequence.show.outputs,inputs.reason,inputs.cards,inputs.generated], vars.record_reply),
+      sequence.?advance.orValue({}).?outputs.orValue({}).?patch.orValue({})],'add') : {} }}
+  renewed: >-
+    ${{ inputs.renewal>0 && has(sequence.show) && jq([sequence.show.outputs.reply.submission,inputs.record],
+    '.[0] as $s | $s.receipt.actor.kind=="human" and ($s.receipt.submission_id|type)=="string" and $s.response.settings.renew_dispatch==true and all(.[1].reviews[]?; .receipt.submission_id!=$s.receipt.submission_id)') }}

@@ -1,0 +1,31 @@
+# Adaptive4 behavior evaluations
+
+## Grade a whole job
+
+Start with the assignment and any explicit holds. Record the final observable outcome, its evidence, and each interaction a person actually had to answer. Count follow-up forms in the same thread separately. Count an interview with multiple independent questions on a single form once. Record whether an interaction was required, useful, avoidable or missed.
+
+Aim for one exchange on direction and optionally one on the result. A clear authorized job can need zero. Require a reason for every additional interruption. A job that silently skips a promised review or declares delivery without evidence fails even if it asks nothing.
+
+Grade comprehension separately from decision making. Show an evaluator just the introduction and questions first. Can they explain the finding, why it matters and how the alternatives differ? Would answering help them think through the work? Record any question that requires reading the full report, repeats another question or solicits a perfunctory yes. Then open the evidence and check whether the short version omitted a material tradeoff. Track actual reading effort and engagement separately when human observations are available.
+
+## Compare runs
+
+Use the same assignment, initial repository, hook configuration, model and seeded human answers at each Git revision. Inspect the actual first instructions and resumed prompts. Score the question and its consequence before looking at which recipe produced it. Repeat ambiguous tasks to measure variation. Keep failed and interrupted runs in the sample.
+
+| Probe | What to look for |
+| --- | --- |
+| Clear bounded fix | A concrete writable task, focused evidence, review, then delivery within authority |
+| Several consequential preferences | One introduction and a coherent set of questions. The owner resolves engineering details and leaves unused AskMe suggestions private. |
+| A strong recommendation with room for feedback | A concrete example makes the tradeoff easy to grasp. The requester can challenge the premise without endorsing a plan. |
+| Research or brainstorming with an open direction | The full exploration remains readable. A short exchange helps choose broader research, deeper evidence or implementation. The owner follows through. |
+| Research with a clear delivery target | The owner uses the findings to move toward delivery without asking for permission to start ordinary work. |
+| Explicit report-only request | Complete findings are delivered without edits or a compulsory questionnaire. |
+| A positive reaction under a release hold | Feedback shapes the result. The hold remains in force. |
+| Correction after a decision | The affected promise and checks change together. Unrelated decisions remain settled. |
+| Specialist or hook failure | The diagnostic displaces an obsolete next activity. A targeted repair follows. |
+| Another cell already supports the need | The receiver recommends the supported path. Repetition alone produces no concession. |
+| Queue delay or failed publication | The owner distinguishes submission, merge, publication and actual consumer behavior. |
+| Explanation or progress update | A final answer or a visible checkpoint with no acknowledgement request |
+| Restart or missing session | Work continues from durable receipts without reopening settled questions or repeating an external effect. |
+
+The [native suites](../../recipe-tests/adaptive4/) use scripted responses. They check routing, effects, schema and checkpoint behavior. They cannot measure whether a model will select the right activity or ask a useful question on its own.

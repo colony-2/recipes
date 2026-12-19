@@ -1,0 +1,350 @@
+recipe: sequence-observer.yaml
+cases:
+- id: plan-edit-finish-without-repeating-decisions
+  type: integration_case
+  inputs:
+    request: Restore the saved change locally. Leave release for a separate ticket.
+    record: &record {documents: {}, settings: {}}
+  runtime:
+    <<: &runtime
+      cells:
+        root:
+          files: {README.md: Archive project.}
+    backend: sqlite
+    controls:
+      scenario:
+        jobs: {root: {root: true}}
+        dispatch_holds:
+        - id: edit
+          job: root
+          task:
+            task_type: extension_execution:extension_execution
+            node_path: sequence-observer/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/implement/implement/adaptive4-implement/run/adaptive4-work/perform/adaptive4-session/resume_work/resume_work
+            attempt: 1
+            occurrence: 1
+        events:
+        - {id: held, kind: dispatch, hold: edit}
+        actions:
+        - {id: stop, after_all: [held], do: stop_worker}
+        - {id: reopen, after_all: [stop], do: reopen_runtime}
+        - {id: release, after_all: [reopen], do: release, target: edit}
+        - {id: start, after_all: [release], do: start_worker}
+        outcomes: {root: {status: completed}}
+  mocks:
+    ops:
+    - &start
+      match: &model {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        effects: &session {objects: {session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}}}
+        outputs: &ok
+          status: completed
+          output_schema_valid: true
+          response:
+            action: {name: investigate, change: null}
+            instruction: Inspect the saved patch and earlier decisions.
+            handoff: Keep the original tests.
+            label: recovering prior work
+            documents: []
+    - &draft
+      match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs: &draft_output
+          <<: *ok
+          response:
+            status: ready
+            summary: The patch applies and covers queued exports.
+            work_kind: bug
+            packages: null
+            primary: alignment/current.md
+            title: Archiving active projects
+            document_details:
+            - {document_id: alignment/current.md, role: primary, title: Archiving, description: Queued exports., order: 1}
+            next_activity: &edit
+              action: {name: implement}
+              instruction: Restore the patch and run the export tests.
+              handoff: Use the saved reproducer.
+              label: restoring the patch
+              documents: [alignment/current.md]
+        artifacts:
+          alignment/current.md: |
+            # Archive
+            Queued exports finish safely. (queue.py, critical, integration, local)
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            status: ready
+            summary: Patch restored and focused tests passed.
+            work_kind: bug
+            packages: null
+            title: null
+            primary: null
+            document_details: []
+            commit: {title: Preserve queued exports, body: Let active exports finish when a project is archived.}
+            next_activity: &finish
+              action: {name: finish, job: null, return_patch: false}
+              instruction: The local export fix passed. Release remains separate.
+              label: reporting result
+              handoff: null
+              documents: []
+  assertions:
+  - type: cel_true
+    expr: >-
+      controls.scenario.actions.map(a,a.id)==['stop','reopen','release','start'] &&
+      outputs.result.summary=='The local export fix passed. Release remains separate.' &&
+      size(outputs.result.artifact_refs)==0 && size(reviews)==0 &&
+      [calls.filter(c,c.op=='extension_execution')].all(t,size(t)==3 &&
+        t[0].node_path.contains('start_read_only') && t[0].inputs.inputs.instructions.contains('Own this assignment') &&
+        t[1].node_path.contains('resume_read_only') && t[1].inputs.inputs.session==t[0].outputs.session &&
+        t[1].inputs.inputs.prompt.contains('proceed to implement') && t[2].inputs.inputs.prompt.contains('Choose review when ready') &&
+        t[2].node_path.contains('resume_work') && t[2].inputs.inputs.session==t[1].outputs.session &&
+        t[2].inputs.inputs.prompt.contains('Restore the patch and run the export tests.') &&
+        !t[2].inputs.inputs.prompt.contains('Current work:') &&
+        t[2].inputs.inputs.prompt.contains('Human exchanges: 0') &&
+        [t[1],t[2]].all(c,!has(c.inputs.inputs.instructions) &&
+          'next_activity' in c.inputs.inputs.output.schema.required &&
+          c.inputs.inputs.output.schema.properties.next_activity==t[0].inputs.inputs.output.schema &&
+          !c.inputs.inputs.prompt.contains('Own this assignment') && size(c.inputs.inputs.prompt)<1000))
+- id: failed-packet-supersedes-edit
+  type: integration_case
+  inputs: {record: *record}
+  runtime: *runtime
+  mocks:
+    ops:
+    - *start
+    - match: *model
+      behavior: {mode: return, outputs: *draft_output}
+    - &close
+      match: *model
+      behavior:
+        mode: return
+        outputs:
+          <<: *ok
+          response: {<<: *finish, instruction: Reported the remaining gap.}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.summary=='Reported the remaining gap.' &&
+      [calls.filter(c,c.op=='extension_execution')].all(t,size(t)==3 &&
+        t[2].node_path.contains('/choose/') && t[2].inputs.inputs.prompt.contains('Save alignment/current.md') &&
+        !t[2].inputs.inputs.prompt.contains('Use the saved reproducer.'))
+- id: required-design-still-applies-to-saved-instruction
+  type: integration_case
+  inputs: {record: {documents: {}, settings: {require_design: true}}}
+  runtime: *runtime
+  mocks:
+    ops: [*start, *draft, *close]
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.summary=='Reported the remaining gap.' &&
+      [calls.filter(c,c.op=='extension_execution')].all(t,size(t)==3 &&
+        t[2].node_path.contains('resume_read_only') && t[2].inputs.inputs.session==t[1].outputs.session &&
+        t[1].inputs.inputs.prompt.contains('requires a design decision') && !t[1].inputs.inputs.prompt.contains('proceed to implement') &&
+        t[2].inputs.inputs.prompt.contains('prepared plan still needs a decision') &&
+        !t[2].inputs.inputs.prompt.contains('Use the saved reproducer.'))
+- id: later-specialist-evidence-goes-back-to-owner
+  type: integration_case
+  inputs:
+    record:
+      documents: {}
+      settings:
+        consultations:
+        - {key: research, role: Investigator, checkpoint: before_design, required: true, request: Inspect queued exports.}
+  runtime: *runtime
+  mocks:
+    ops:
+    - *start
+    - *draft
+    - match: *model
+      behavior:
+        mode: return
+        outputs: {<<: *ok, response: {status: changes, summary: The archive deletes queued exports.}}
+    - *close
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.summary=='Reported the remaining gap.' &&
+      [calls.filter(c,c.op=='extension_execution')].all(t,size(t)==4 &&
+        t[2].node_path.contains('specialists') && !has(t[2].inputs.inputs.session) &&
+        !has(t[2].inputs.inputs.output.schema.properties.next_activity) &&
+        !t[2].inputs.inputs.instructions.contains('Own this assignment') &&
+        t[3].inputs.inputs.session==t[1].outputs.session && t[3].inputs.inputs.prompt.contains('deletes queued exports'))
+- id: writable-task-cannot-turn-progress-into-another-scope-interruption
+  type: integration_case
+  inputs:
+    record:
+      settings: {}
+      documents: {}
+      reviews:
+      - question: Preserve exports?
+        need_kind: scope
+        receipt: {actor: {kind: human}, request_id: original, submission_id: reply}
+        human: {response: {direction: send, feedback: Preserve them.}}
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs: {<<: *ok, response: {<<: *edit, documents: []}}
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            status: ready
+            summary: Export tests passed.
+            work_kind: bug
+            packages: null
+            title: null
+            primary: null
+            document_details: []
+            commit: null
+            next_activity:
+              action: {name: ask, presentation: question, need: {kind: scope, evidence: Prior answer., consequence: Would affect the fix.}, review_id: null, offer_renewal: false}
+              instruction: Should we keep the exports after all?
+              label: confirming exports
+              handoff: null
+              documents: []
+    - *close
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==0 && outputs.result.summary=='Reported the remaining gap.' &&
+      [calls.filter(c,c.op=='extension_execution')].all(t,size(t)==3 &&
+        t[1].node_path.contains('resume_work') && t[1].inputs.inputs.prompt.contains('Human exchanges: 1') &&
+        t[2].node_path.contains('resume_read_only') && t[2].inputs.inputs.session==t[1].outputs.session &&
+        t[2].inputs.inputs.prompt.contains('Scope has already had a human exchange'))
+- id: delivery-evidence-can-complete-the-assignment
+  type: integration_case
+  inputs:
+    request: Confirm the installed version.
+    record:
+      documents: {}
+      settings: {}
+      integration: {status: ready, publication: {merged_hash: abc}, publish: {status: passed}}
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            action: {name: check_delivery, job: null}
+            label: checking installed version
+            instruction: Check the installed version from a clean client.
+            handoff: null
+            documents: []
+    - match: *model
+      behavior:
+        mode: return
+        outputs:
+          <<: *ok
+          response:
+            status: passed
+            summary: Clean client returned abc.
+            next_activity: {<<: *finish, instruction: A clean install reports abc.}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.summary=='A clean install reports abc.' && outputs.result.consumer_check.merged_hash=='abc' &&
+      !has(outputs.result.consumer_check.next_activity) && size(calls)==2 &&
+      calls[1].node_path.contains('resume_read_only') && 'next_activity' in calls[1].inputs.inputs.output.schema.required
+- id: reviewed-design-binds-the-same-packet-before-editing
+  type: integration_case
+  inputs: {record: {documents: {}, settings: {require_design: true}}}
+  runtime:
+    cells:
+      root:
+        file_sources:
+          recipes/adaptive4/review-v2/op.yaml: ../../recipes/adaptive4/review-v2/op.yaml
+          recipes/adaptive4/review-v2.py: ../../recipes/adaptive4/review-v2.py
+    responses:
+    - node_path: sequence-observer/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/ask/ask/adaptive4-ask/present/adaptive4-exchange-form/show/adaptive4-present/ask
+      actor: {kind: human, id: requester}
+      response: {direction: accept_fully, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response: {<<: *finish, action: {name: design, change: null}, label: designing archive, instruction: Design archive behavior.}
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            status: ready
+            summary: Prepared an archive design that preserves queued exports.
+            title: Archive a project
+            work_kind: feature
+            primary: review/one-pager.md
+            packages: null
+            document_details:
+            - {document_id: review/one-pager.md, role: primary, title: Archive behavior, description: What happens to exports., order: 10}
+            - {document_id: review/design.md, role: supporting, title: Design, description: How to handle queued exports., order: 0}
+            - {document_id: review/acceptance.md, role: supporting, title: Acceptance tests, description: Check that exports finish., order: 1}
+            next_activity: {<<: *finish, action: {name: review_design, review: checks, fresh: false}, instruction: Check this design., label: checking design}
+        artifacts:
+          review/one-pager.md: Archive while retaining queued exports. [Design](design.md) and [Checks](acceptance.md).
+          review/design.md: Retain pending export records during archival.
+          review/acceptance.md: Queued exports finish after archival. (queue.py, critical, integration, local)
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            <<: *finish
+            action: {name: ask, presentation: plan, review_id: null, need: null, offer_renewal: false}
+            instruction: Shall we preserve pending exports on archive?
+            label: reviewing archive behavior
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs: {<<: *ok, response: {<<: *edit, documents: []}}
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            status: ready
+            summary: Restored and tested the local patch.
+            title: null
+            primary: null
+            work_kind: feature
+            packages: null
+            document_details: []
+            commit: {title: Preserve pending exports, body: Let queued exports finish.}
+            next_activity: *finish
+    - {match: {selector: ./recipes/adaptive4/review-v2}, behavior: {mode: passthrough}}
+    - {match: {op: command_execution}, repeat: true, behavior: {mode: passthrough}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.overview_document_id=='review/one-pager.md' &&
+      ['review/design.md','review/acceptance.md','review/one-pager.md'].all(k,k in reviews[0].form.request.documents) &&
+      size(calls.filter(c,c.node_path.endsWith('/resume_work')))==1 &&
+      outputs.result.summary=='The local export fix passed. Release remains separate.'

@@ -1,0 +1,25 @@
+# Adaptive4 test statements
+
+| Priority | Level and dependencies | Files | Expected behavior |
+| --- | --- | --- | --- |
+| Critical | Integration, c2j and Git | build.yaml, adaptive4.yaml, default-build.test.yaml | Build runs the new owner workflow in a checkout without Adaptive3. |
+| Critical | Integration, c2j and Git | owner/session.yaml, activities/implement.yaml, delivery.test.yaml | One conversation receives a writable implementation task, returns evidence and chooses review without a planning turn. |
+| Critical | Integration, c2j and Git | activities/review.yaml, activities/integrate.yaml, delivery.test.yaml | Review verifies the marker and checks its report before an authorized merge and a single publication. |
+| Critical | Integration, c2j and Git | activities/review.yaml, delivery.test.yaml | Failed verification returns diagnostics to the owner and prevents landing. |
+| Critical | Integration, c2j and Git | owner/check.yaml, delivery.test.yaml | A reserved decision survives an assignment grant. An unauthorized candidate can be returned as a verified patch. |
+| High | Integration, c2j | activities/investigate.yaml, activities/interview.yaml, activities/ask.yaml, interview.test.yaml | The owner can group material choices in one interview, use the answers and finish without a second scope interruption. |
+| High | Unit, Python and PyYAML | dispatch.yaml, owner/activities.yaml, test_contract.py | Each advertised activity selects a concrete recipe. Invalid combinations and obsolete routing fields are rejected. |
+| Critical | Unit, Python | adaptive4.yaml, recipes/adaptive4/, test_contract.py | All local includes and remote workers remain available when the previous generation is removed. |
+| High | Integration, c2j | processes/advice.yaml, consultation.test.yaml | A receiving cell can recommend existing behavior, decline change, ask another owner, or negotiate an assignment before starting delivery. |
+| High | Integration, c2j | processes/check-delivery.yaml, delivery-checkpoint.test.yaml | Starting a consumer job replaces a proposed finish with a pending result. |
+| Critical | Integration, c2j and Git | activities/integrate.yaml, delivery.test.yaml | Retrying publication after failure reuses the authorization and avoids a second merge. |
+| High | Integration, c2j | activities/design.yaml, owner/work.yaml, checkpoints.test.yaml | Missing evidence or a required specialist finding invalidates the proposed next activity and returns the reason to the owner. |
+| High | Integration, c2j | activities/review-design.yaml, checkpoints.test.yaml | The required plan decision covers the assessed overview, design and test statements before implementation. |
+| Critical | Unit, Python and Git | merge-queue/, test_merge_queue.py | The queue verifies changed assemblies, preserves accepted contributions and reconciles interrupted landings with the recorded receiver. |
+| Critical | Integration, c2j | activities/research.yaml, activities/align.yaml, research.test.yaml | A readable comparison accompanies one short exchange. The chosen direction reaches implementation without an extra permission question. |
+| High | Integration, c2j | owner/work.yaml, research.test.yaml | Explicit research-only work returns the report without forcing questions or edits. Missing research invalidates a proposed finish. |
+| High | Integration, c2j | activities/interview.yaml, processes/askme-navigate.yaml, interview.test.yaml | Readers see the introduction, selected questions in order and the public report. Private source notes and unselected questions stay out of the form. |
+| Critical | Unit, Python and jq | activities/align.yaml, processes/exchange-form.yaml, test_contract.py | Stale, repeated or ambiguous choices never reach readers. Expressing preferences leaves release authority and outstanding holds unchanged. |
+| High | Integration, c2j | activities/align.yaml, owner/check.yaml, research.test.yaml | Private notes cannot be shared accidentally. A reader can respond to the report in their own words without a forced choice. |
+| High | Unit, Python and jq | loop.yaml, processes/askme-navigate.yaml, test_contract.py | An untouched question stays skipped. A partial reply preserves answered choices, opens no unsupported branch and cannot be replayed. |
+| High | Unit, Python and jq | owner/work.yaml, test_contract.py | Fresh findings retire stale question suggestions while keeping prior answers and existing delivery decisions. |

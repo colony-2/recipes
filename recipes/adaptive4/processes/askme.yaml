@@ -1,0 +1,106 @@
+id: askme
+# Pin the V1 generator. Only the chosen Markdown and submitted preferences
+# go to the provider. Graph state and source bindings stay in this job.
+inputs:
+  request: ${{ inputs.request }}
+  instruction: ${{ inputs.instruction }}
+  documents: ${{ inputs.documents }}
+  prior: >-
+    ${{ jq(inputs.record, '(.askme.prior // []) +
+    (if (.askme.active // {} | length)>0 then [{packet_id:.askme.packet.packet_id,answers:.askme.active}] else [] end)') }}
+sequence:
+- id: bundle
+  op: command_execution
+  const: true
+  execution_needs:
+    packages: [nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3]
+  artifacts:
+    material/: ${{ inputs.documents }}
+    context.json:
+      kind: value
+      name: context.json
+      format: json
+      value: >-
+        ${{ {'assignment':inputs.request,'focus':inputs.instruction,'prior':inputs.prior,'sources':inputs.documents} }}
+  inputs:
+    env:
+      INBOX: ${{ context.environment.op.inbox }}
+      OUTBOX: ${{ context.environment.op.outbox }}
+    run: |
+      python3 - <<'PY'
+      import json, os, re
+      from pathlib import Path
+
+      inbox, outbox = Path(os.environ['INBOX']), Path(os.environ['OUTBOX'])
+      context = json.loads((inbox / 'context.json').read_text())
+      documents = []
+      aliases = {}
+      def add(name, text):
+          if not text.strip() or len(text)>120000:
+              raise ValueError('Provide nonempty Markdown up to 120,000 characters per file.')
+          documents.append(dict(name=name, content=text))
+      try:
+          add('assignment.md', context['assignment'])
+          add('owner-focus.md', context['focus'] + '\n\nSuggest short, self-contained questions that help the reader think through the work. Explore priorities, assumptions and tradeoffs through concrete examples. For research, consider what to explore further or build next. Omit settled decisions, engineering mechanics, requests to begin and hypothetical failures. Only use dependencies when an answer changes which follow-up matters.')
+          if context['prior']:
+              fields = ('question', 'choices', 'kind', 'choice', 'words', 'feedback')
+              rounds = [[{k: answer[k] for k in fields if k in answer}
+                         for answer in item['answers'].values()] for item in context['prior']]
+              add('submitted-preferences.md', json.dumps(rounds, ensure_ascii=False))
+          if len(documents) + len(context['sources']) > 12:
+              raise ValueError('Choose fewer source documents. The total limit is 12 including assignment, focus and prior answers.')
+          for source, ref in sorted(context['sources'].items()):
+              if not source.lower().endswith('.md'):
+                  raise ValueError('Choose only Markdown files. Describe images in text and attach the originals to a human review.')
+              alias = Path(source).name
+              used = {doc['name'] for doc in documents}
+              if (not re.fullmatch(r'[\w .-]+\.md', alias) or alias.startswith('.') or
+                      '..' in alias or len(alias)>100 or alias in used):
+                  alias = next(f'material-{n}.md' for n in range(1, 13) if f'material-{n}.md' not in used)
+              aliases[alias] = dict(source=source, ref=ref)
+              add(alias, (inbox / 'material' / source).read_text(encoding='utf-8'))
+          if sum(len(doc['content']) for doc in documents)>200000:
+              raise ValueError('Select less material. The combined limit is 200,000 characters.')
+          (outbox / 'documents.json').write_text(json.dumps(documents, ensure_ascii=False), encoding='utf-8')
+          (outbox / 'sources.json').write_text(json.dumps(dict(aliases=aliases, prior=context['prior'])), encoding='utf-8')
+      except (OSError, UnicodeError):
+          print('Select readable UTF-8 Markdown files.')
+      except ValueError as issue:
+          print(issue)
+      PY
+  catch:
+  - when: failure.kind != 'cancellation'
+    continue:
+      outputs:
+        stdout: Could not stage the selected Markdown. Check the source artifacts or write questions directly with Align.
+- id: generate
+  when: "!nonempty(sequence.bundle.outputs.stdout)"
+  op: git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e
+  inputs:
+    documents_file: ${{ sequence.bundle.artifacts['documents.json'] }}
+    api_key: ${{ context.secrets.ask_api_key }}
+    # V1 requires a target of eight. The owner chooses which questions to show.
+    exploration: {depth: 1, target_questions: 8, max_questions: 16, max_requests: 24}
+  catch:
+  - when: failure.kind != 'cancellation'
+    continue:
+      outputs: {packet: null}
+- id: navigate
+  when: has(sequence.generate) && sequence.generate.outputs.packet!=null
+  include: ./askme-navigate.yaml
+  inputs:
+    mode: start
+    state:
+      packet: ${{ sequence.generate.outputs.packet }}
+      active: {}
+      receipts: []
+      prior: ${{ inputs.prior }}
+      sources: ${{ inputs.documents }}
+      bundle: ${{ sequence.bundle.artifacts }}
+outputs:
+  result: >-
+    ${{ has(sequence.navigate) ? sequence.navigate.outputs.result : has(sequence.generate) ?
+        {'status':'stuck','summary':'AskMe generation failed. Inspect the task and tenant settings, or write questions directly with Align. No answers were collected.'} :
+        {'status':'needs_correction','summary':sequence.bundle.outputs.stdout} }}
+  patch: >-
+    ${{ has(sequence.navigate) ? jq([sequence.navigate.outputs.patch,{'interview_sources':inputs.documents}],'add') : {} }}

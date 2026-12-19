@@ -1,0 +1,109 @@
+id: adaptive4-assess
+vars:
+  record_validation: |-
+    . as [$stage,$old,$v,$proof,$packet] |
+    (($old.accepted.contribution // {}) == ($v.verification.contribution // {})
+     and ($old.verification.identity.candidate // "") != "" and $old.verification.identity == $v.verification.identity) as $same_verified_contribution |
+    ($v.result.status=="passed" or $v.result.status=="checked") as $ok |
+    {review_due:(($old.review_due // {}) |
+       if $v.source!="independent review" then .
+       elif $ok or $v.result.status=="covered" then del(.[$stage])
+       else .[$stage]=$v.result end),
+     assessment:$v.result,assessed_stage:(if $v.result.status=="approved_rebase" then $old.assessed_stage else $stage end),documents:($old.documents + (if $stage=="alignment" then {} else $v.artifacts end)),
+    sessions:(($old.sessions // {}) + {specialists:$v.specialists})}
+    + (if ($stage=="alignment" or $stage=="preparation" ) then {proposal_checked:$ok} else {} end)
+    + (if $stage=="implementation" then {verified:($ok or $v.result.status=="approved_rebase"),verification:$v.verification,
+         accepted:(if $v.result.status=="approved_rebase" or ($ok and $same_verified_contribution) then ($old.accepted // {}) else {} end)}
+         + (if $v.result.status=="approved_rebase" then {} else {measured:{},candidate:{},outcome_patch:null} end)
+       elif $stage=="outcome" then {candidate:$v.candidate,outcome_patch:$v.patch,
+         accepted:(if $v.result.status=="covered" and $old.verified and ($old.final_review!=true and $old.reserve_release!=true and $old.pending_correction!=true) and $old.plan.human.response.direction=="accept_fully"
+          then {result:($old.plan + ($proof|fromjson|{source_job,source_task}) + {status:"accepted",authorization:"preparation"}),patch:$v.patch,contribution:$old.verification.contribution} elif $v.candidate.equivalent and $ok then ($old.accepted // {}) else {} end)}
+       elif $stage=="preparation" then {packet:$packet,preparation_presentation:
+         (if $ok then {documents:$packet,primary:$old.work.primary,document_metadata:$v.document_metadata} else {} end)}
+       else {} end)
+inputs:
+  checks_only: >-
+    ${{ inputs.task.action.?review.orValue('')=='checks' &&
+      !(inputs.stage in inputs.task.record.?review_due.orValue({})) }}
+  stage: ${{ inputs.stage }}
+  previous: ${{ inputs.task.record }}
+  sessions: ${{ inputs.task.record.?sessions.orValue({}) }}
+  work: >-
+    ${{ inputs.stage=='implementation' ? inputs.task.record.implementation : inputs.task.record.?work.orValue({}) }}
+  request: ${{ inputs.task.request }}
+  target_directory: ${{ inputs.task.target_directory }}
+  documents: >-
+    ${{ inputs.stage=='implementation' ? inputs.task.record.?implementation_documents.orValue({}) : inputs.task.record.?packet.orValue({}) }}
+  plan: ${{ inputs.task.record.?plan.orValue({}) }}
+  fresh: ${{ inputs.task.action.?fresh.orValue(false) }}
+  findings: ${{ {'summary':inputs.task.action.instruction,'documents':inputs.task.local_documents,'interviews':inputs.task.interviews} }}
+  review_request: >-
+    ${{ inputs.task.current_assignment + (inputs.stage in inputs.task.record.?review_due.orValue({}) ?
+        '\nRecheck this open finding against the current evidence: ' + json_stringify(inputs.task.record.review_due[inputs.stage]) : '') }}
+  reply: ${{ inputs.task.record.?reply.orValue({}) }}
+  settings: ${{ inputs.task.settings }}
+  merge_queue: ${{ inputs.task.merge_queue }}
+  require_verification: ${{ inputs.task.require_verification }}
+  agent_settings: ${{ inputs.task.agent_settings }}
+sequence:
+- id: evidence
+  when: inputs.stage=='preparation'
+  include: ./preparation-evidence.yaml
+  inputs:
+    agreements: ${{ inputs.previous.?agreements.orValue([]) }}
+- id: packet
+  when: inputs.stage=='preparation'
+  include: ./stored-documents.yaml
+  inputs:
+    documents: >-
+      ${{ jq(inputs.documents, 'with_entries(select(.key | test("^review/negotiations/[0-9a-f]{32}/(report|transcript)[.]md$") | not))') }}
+- id: validate
+  include: ./validate.yaml
+  inputs:
+    delegated: true
+    checks_only: ${{ inputs.checks_only }}
+    fresh: ${{ inputs.fresh }}
+    hook_documents: ${{ jq([inputs.documents,inputs.findings.documents],'add | with_entries(select(.key|startswith("alignment/")|not))') }}
+    purpose: ${{ inputs.stage }}
+    request: ${{ inputs.request }}
+    target_directory: ${{ inputs.target_directory }}
+    work: ${{ inputs.work }}
+    documents: >-
+      ${{ inputs.stage=='preparation' ? sequence.packet.outputs.documents : inputs.documents }}
+    retained: >-
+      ${{ inputs.stage=='preparation' ? sequence.evidence.outputs.documents : {} }}
+    measured: ${{ inputs.previous.?measured.orValue({}) }}
+    verification: ${{ inputs.previous.?verification.orValue({}) }}
+    approval: >-
+      ${{ inputs.previous.?accepted.orValue({}) }}
+    review_request: ${{ inputs.review_request }}
+    session: {}
+    specialists: ${{ inputs.sessions.?specialists.orValue({}) }}
+    finding: ${{ inputs.findings }}
+    plan: ${{ inputs.plan }}
+    review_reply: ${{ inputs.reply }}
+    settings: ${{ inputs.settings }}
+    agent_settings: ${{ inputs.agent_settings }}
+    require_verification: ${{ inputs.require_verification }}
+    merge_queue: ${{ inputs.merge_queue }}
+- id: confirm_coverage
+  when: inputs.stage=='outcome' && sequence.validate.outputs.result.status=='covered' && inputs.previous.?verified.orValue(false) && inputs.plan.?human.orValue({}).?response.orValue({}).?direction.orValue('')=='accept_fully'
+  op: command_execution
+  const: true
+  inputs:
+    env:
+      AUTHORIZATION: ${{ json_stringify({'receipt':inputs.plan.receipt,'review_id':inputs.plan.review_id,'revision':inputs.plan.revision,'documents':inputs.plan.documents,'patch':sequence.validate.outputs.patch}) }}
+    run: |
+      python3 - <<'PY'
+      import json, os, subprocess
+      proof = json.loads(os.environ['AUTHORIZATION'])
+      execution = json.loads(subprocess.check_output(['c2j', 'self', '--json']))['execution']
+      print(json.dumps({**proof, 'source_job': execution['job_id'], 'source_task': execution['task_id']}))
+      PY
+outputs:
+  result: >-
+    ${{ inputs.stage=='implementation' && has(sequence.validate.outputs.verification.reused)
+      ? jq([sequence.validate.outputs.result,sequence.validate.outputs.verification], '.[0] + {verification_reused:.[1].reused,verification:(.[1].result|{status,summary,checks})}') : sequence.validate.outputs.result }}
+  patch: >-
+    ${{ jq([inputs.stage,inputs.previous,sequence.validate.outputs,sequence.?confirm_coverage.orValue({}).?outputs.orValue({}).?stdout.orValue('{}'),
+      inputs.stage=='preparation' ? sequence.packet.outputs.documents : inputs.documents], vars.record_validation) }}

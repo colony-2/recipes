@@ -1,0 +1,128 @@
+schema_version: 2
+id: adaptive4-process-progress-review
+input_schema:
+  owner:
+    type: object
+    default_value: {}
+    properties:
+      session: {type: checkpoint, object_type: c2ops.codex.session/v1}
+  request: {type: string, required: true}
+  record: {type: object, required: true}
+  last: {type: object, required: true}
+  next_action: {type: object, required: true}
+  reason: {type: string, required: true}
+  budget: {type: number, required: true}
+  renewal: {type: boolean, required: true}
+  agent_settings: {type: object, required: true}
+inputs:
+  request: ${{ inputs.request }}
+  session: ${{ inputs.owner.?session.orValue({}) }}
+  record: ${{ inputs.record }}
+  last: ${{ inputs.last }}
+  reason: ${{ inputs.reason }}
+  next_action: ${{ inputs.next_action }}
+  budget: ${{ inputs.budget }}
+  renewal: ${{ inputs.renewal }}
+  agent_settings: ${{ inputs.agent_settings }}
+vars:
+  recent: ${{ inputs.record.?recent_dispatches.orValue([]) }}
+  allowance: >-
+    ${{ inputs.renewal ? 'Continuing authorizes up to ' + string(inputs.budget>0 ? inputs.budget : 64) + ' more activities.' : 'Continuing retries the owner with the remaining allowance.' }}
+  fallback: |-
+    . as [$reason,$attempts,$last,$issue] |
+    def brief: tostring | if length>500 then .[:220] + " … " + .[-240:] else . end;
+    [$reason | brief] + [(if $issue!="" and ($reason|contains($issue)|not) then "I could not assess progress. " + ($issue|brief)
+                          else "I could not confirm progress." end),
+     (if ($attempts|length)>0 then "Recent work:\n" + ($attempts | reduce .[] as $a ([]; ($a.action + ": " + ($a.summary|brief)) as $line |
+        if .[-1].text==$line then .[-1].count+=1 else . + [{text:$line,count:1}] end) |
+        map("- " + .text + (if .count>1 then " (" + (.count|tostring) + " times)" else "" end)) | join("\n"))
+      else "Last recorded result: " + (($last.summary // $last.status // "See the job history.") | tostring | .[:800]) end)]
+    | map(select(length>0)) | join("\n\n")
+state:
+  initial: assess
+  states:
+    assess:
+      include: ../owner/session.yaml
+      inputs:
+        read_only: true
+        session: ${{ inputs.session }}
+        agent_settings: ${{ inputs.agent_settings }}
+        prompt: |-
+          Review progress as the job owner. Apply human corrections over earlier proposals. Review the last several actions against the assignment. Inspect the job history if the saved window is incomplete. What changed for the requester? Distinguish a verified result, human direction or a recovered deliverable from repeated activity. Name the evidence, what remains owed (including promised reviews), and one feasible next action. If progress stalled, identify the blocker and a materially different repair if available. Write a short message directly to the requester. Do not claim delivery or approval.
+          Assignment: {{ inputs.request }}
+          Reason for review: {{ inputs.reason }}
+          Recent completed actions: ${{ json_stringify(vars.recent) }}
+          Latest result: ${{ json_stringify(inputs.last) }}
+          Proposed but unexecuted action: ${{ json_stringify(inputs.next_action) }}
+          Saved evidence: ${{ jq(inputs.record,'del(.receipts,.recent_dispatches) | tojson') }}
+        schema:
+          type: object
+          additionalProperties: false
+          required: [progress, message]
+          properties:
+            progress: {type: string, enum: [advancing, stalled, uncertain]}
+            message: {type: string, minLength: 1, maxLength: 3000}
+      catch:
+      - when: failure.kind!='cancellation'
+        continue:
+          outputs: {valid_response: false, diagnostic: "${{ failure.message }}"}
+      transitions:
+      - {to: form, when: 'true'}
+    form:
+      sequence: []
+      inputs:
+        request:
+          review_id: ${{ context.workflow.job_id + '-progress-' + string(size(inputs.record.?receipts.orValue([]))) }}
+          title: Decide how to continue
+          question: >-
+            ${{ (states.assess.outputs.?valid_response.orValue(false) && nonempty(states.assess.outputs.?response.orValue({}).?message.orValue(''))
+            ? inputs.reason + '\n\n' + (states.assess.outputs.response.?progress.orValue('uncertain')=='advancing' ? 'Recent work made progress. ' : states.assess.outputs.response.?progress.orValue('uncertain')=='stalled' ? 'Progress has stalled. ' : 'Progress is uncertain. ') + states.assess.outputs.response.message
+            : jq([inputs.reason,vars.recent,inputs.last,states.assess.outputs.?diagnostic.orValue(states.assess.outputs.?response.orValue({}).?summary.orValue('The progress review returned no usable assessment.'))],vars.fallback))
+            + '\n\n' + vars.allowance + ' How would you like to proceed?' }}
+          revision: 1
+          documents: {}
+          settings: []
+          conversation: []
+          feedback: {label: Instructions for the owner}
+          directions:
+          - {id: continue, label: Continue with the current assignment, feedback_mode: optional, allow_attachments: false, continues_review: false}
+          - {id: redirect, label: Continue with my instructions, feedback_mode: required, allow_attachments: false, continues_review: false}
+          - {id: withdraw, label: Withdraw this assignment, feedback_mode: optional, allow_attachments: false, continues_review: false}
+      # This fixed review can open even when the agent and worker packages cannot start.
+      outputs:
+        form:
+          title: ${{ inputs.request.title }}
+          presentation: {type: review/v2}
+          request: ${{ inputs.request }}
+          request_schema: ${{ {'const':inputs.request} }}
+          response_schema:
+            type: object
+            required: [direction, feedback, settings, attachments]
+            additionalProperties: false
+            properties:
+              direction: {enum: [continue, redirect, withdraw]}
+              feedback: {type: string}
+              settings: {type: object, additionalProperties: false}
+              attachments: {type: array, maxItems: 0}
+            if: {properties: {direction: {const: redirect}}}
+            then: {properties: {feedback: {pattern: '\S'}}}
+      transitions:
+      - {to: ask, when: 'true'}
+    ask:
+      id: ask
+      op: input
+      inputs: {form: "${{ states.form.outputs.form }}"}
+      transitions:
+      - to: done
+        when: >-
+          outputs.receipt.actor.kind=='human' && nonempty(outputs.receipt.submission_id) &&
+          !(outputs.receipt.submission_id in inputs.record.?receipts.orValue([])) &&
+          outputs.response.direction in ['continue','redirect','withdraw']
+      - {to: ask, when: 'true'}
+    done:
+      sequence: []
+outputs:
+  session: ${{ states.assess.outputs.?session.orValue(inputs.session) }}
+  decision: ${{ states.ask.outputs.response.direction }}
+  submission: ${{ states.ask.outputs }}
+  form: ${{ states.form.outputs.form.request }}

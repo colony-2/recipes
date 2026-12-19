@@ -1,0 +1,109 @@
+id: adaptive4-session
+inputs:
+  prompt: ${{ inputs.prompt }}
+  owner_mode: ${{ inputs.?owner_mode.orValue('') }}
+  schema: ${{ inputs.?schema.orValue({}) }}
+  documents: ${{ inputs.?documents.orValue({}) }}
+  session: ${{ inputs.?session.orValue({}) }}
+  read_only: ${{ inputs.?read_only.orValue(true) }}
+  agent_settings: ${{ inputs.?agent_settings.orValue({}) }}
+vars:
+  invocation: >-
+    ${{ inputs.read_only ? (size(inputs.session)>0 ? 'resume_read_only' : 'start_read_only') : (size(inputs.session)>0 ? 'resume_work' : 'start_work') }}
+  normalize: |-
+    walk(if type=="object" then with_entries(select(.value!=null)) else . end)
+  # Empty strings from older callers select the manifest defaults.
+  overrides: ${{ jq(inputs.agent_settings,'with_entries(select(.value != null and .value != ""))') }}
+state:
+  initial: context
+  states:
+    context:
+      include: ./instructions.yaml
+      inputs:
+        owner_mode: ${{ inputs.owner_mode }}
+        schema: ${{ inputs.schema }}
+      transitions:
+      - to: start_read_only
+        when: vars.invocation == 'start_read_only'
+      - to: resume_read_only
+        when: vars.invocation == 'resume_read_only'
+      - to: start_work
+        when: vars.invocation == 'start_work'
+      - to: resume_work
+        when: vars.invocation == 'resume_work'
+    start_read_only:
+      id: start_read_only
+      op: nix:github:colony-2/c2ops/published#codex
+      const: true
+      inputs:
+        api:
+          api_key: ${{ context.secrets.?codex_api_key.orValue(null) }}
+        prompt: &task_prompt |-
+          {{ inputs.prompt }}
+          {{ states.context.outputs.identity }}
+          {{ states.context.outputs.directories }}
+          inbox: {{ context.environment.op.inbox }}
+          outbox: {{ context.environment.op.outbox }}
+        output: &task_output
+          schema: ${{ states.context.outputs.schema }}
+        instructions: &initial_instructions >-
+          ${{ states.context.outputs.instructions + (inputs.owner_mode!='' ? '\n\n' + states.context.outputs.orientation : '') }}
+      optional_inputs: &overrides
+        model: ${{ vars.overrides.?model }}
+        reasoning_effort: ${{ vars.overrides.?reasoning_effort }}
+      artifacts:
+        work/: ${{ inputs.documents }}
+    resume_read_only:
+      id: resume_read_only
+      op: nix:github:colony-2/c2ops/published#codex
+      const: true
+      inputs:
+        api:
+          api_key: ${{ context.secrets.?codex_api_key.orValue(null) }}
+        prompt: *task_prompt
+        output: *task_output
+        session: ${{ inputs.session }}
+      optional_inputs: *overrides
+      artifacts:
+        work/: ${{ inputs.documents }}
+    start_work:
+      id: start_work
+      op: nix:github:colony-2/c2ops/published#codex
+      inputs:
+        api:
+          api_key: ${{ context.secrets.?codex_api_key.orValue(null) }}
+        prompt: *task_prompt
+        output: *task_output
+        instructions: *initial_instructions
+      optional_inputs: *overrides
+      artifacts:
+        work/: ${{ inputs.documents }}
+    resume_work:
+      id: resume_work
+      op: nix:github:colony-2/c2ops/published#codex
+      inputs:
+        api:
+          api_key: ${{ context.secrets.?codex_api_key.orValue(null) }}
+        prompt: *task_prompt
+        output: *task_output
+        session: ${{ inputs.session }}
+      optional_inputs: *overrides
+      artifacts:
+        work/: ${{ inputs.documents }}
+outputs:
+  valid_response: ${{ states[vars.invocation].outputs.status == 'completed' && states[vars.invocation].outputs.?output_schema_valid.orValue(false) }}
+  # Keep instructions and any recovery patch out of the work packet and hook inputs.
+  continuation: >-
+    ${{ inputs.owner_mode=='work' && states[vars.invocation].outputs.status=='completed' &&
+      states[vars.invocation].outputs.?output_schema_valid.orValue(false) &&
+      has(states[vars.invocation].outputs.response.next_activity) ?
+        {'choice':jq(states[vars.invocation].outputs.response.next_activity,vars.normalize),
+         'patch':states[vars.invocation].artifacts[?'recovery/approved.diff'].orValue(null)} : {} }}
+  response: >-
+    ${{ states[vars.invocation].outputs.status=='completed' && states[vars.invocation].outputs.?output_schema_valid.orValue(false) ?
+      jq(states[vars.invocation].outputs.response,(inputs.owner_mode=='work' ? 'del(.next_activity) | ' : '') + vars.normalize) :
+      {'status':states[vars.invocation].outputs.status=='completed' ? 'changes':'stuck',
+       'summary':states[vars.invocation].outputs.?errorMessage.orValue(states[vars.invocation].outputs.?error_message.orValue('The agent did not finish with a valid response; correct the report using its recorded work.'))} }}
+  session: ${{ states[vars.invocation].outputs.?session.orValue(inputs.session) }}
+  artifacts: ${{ states[vars.invocation].artifacts }}
+  jobs: ${{ states[vars.invocation].?jobs.orValue({}).?job_ids.orValue([]) }}

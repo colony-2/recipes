@@ -4,7 +4,7 @@
 
 | Task | First step |
 |---|---|
-| Understand who decides what in Adaptive3 | Read the [design principles](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/PRINCIPLES.md) or look up an [owner operation](https://github.com/colony-2/recipes/blob/main/guides/adaptive3/DELEGATE_ORCHESTRATION.md). |
+| Understand who decides what in Adaptive4 | Read the [design principles](https://github.com/colony-2/recipes/blob/main/guides/adaptive4/PRINCIPLES.md) or look up an [owner operation](https://github.com/colony-2/recipes/blob/main/recipes/adaptive4/README.md). |
 | Find your cell and permissions | Run `c2j self --json`. Read the assignment. Look in root PURPOSE.md for ownership and AGENTS.md for local practice. |
 | Find edits or attachments | Code goes in the managed worktree. Inspect inbox/work/. Put selected review files in outbox/review/. |
 | Use Docker or KVM | Run `c2j execution bases` to see declared worker configurations. For a Docker check use `execution_needs: {base: 'ubuntu*', capabilities: [docker]}`. An authorized diagnostic submission can use `--require-base 'ubuntu*' --require-capability docker`. |
@@ -33,18 +33,22 @@ a missing decision. If inspection failed, resolve that read first.
 
 ## Jobs, tasks and sessions
 
-A **job** is one durable run of a recipe in a cell. A **task** runs one operation in a workspace. A **session** is the conversation an agent can resume across tasks. In Adaptive3 the same owner chooses the next operation, works on it and reads the result. Restarting the conversation leaves the job’s work, decisions and merge history intact.
+A **job** is one durable run of a recipe in a cell. An **activity** is a process the owner requests, such as verification or consultation. It may involve several tasks. A **task** runs one operation in a workspace. A **session** is the conversation an agent can resume across tasks. In Adaptive4 the same owner chooses the next operation, works on it and reads the result. Restarting the conversation leaves the job’s work, decisions and merge history intact.
+
+When your task asks for `next_activity`, report the result and choose the next activity in the same response. For example, after saving an edit, report what the focused tests showed and request `review`. C2 records the result, runs verification and brings back the evidence. Inside a consultation you may be asked only for a reply to the other cell. The exchange determines when the job needs another decision.
 
 | When | The owner | The framework |
 | --- | --- | --- |
-| Working on a change | Edits during Act edit, runs focused checks and decides what to fix | Restores the managed worktree and saves edits between tasks |
-| Asking for a decision | Chooses the question, relevant files and review subject. Reads the answer in context | Presents the form, waits and records the submission and its source |
-| Verifying and landing | Chooses Check candidate and Act land when ready. Checks the actual effect against the request | Checks prerequisites, runs configured hooks and returns verification, merge and publication receipts |
+| Working on a change | Edits during `implement`, runs focused checks and decides what to fix | Restores the managed worktree and saves edits between tasks |
+| Researching options | Compares approaches, recommends a direction and follows through unless the request ends at the report | Saves the complete findings and the next activity |
+| Aligning with the requester | Introduces the work, selects useful questions and attachments, then applies the feedback | Can draft suggestions with AskMe. Shows one selected exchange and records what the person saw and said |
+| Asking for a decision | Names the specific effect, relevant files and review subject. Reads the answer in context | Presents the form, waits and records the submission and its source |
+| Verifying and landing | Chooses `review` and `integrate` when ready. Checks the actual effect against the request | Checks prerequisites, runs configured hooks and returns verification, merge and publication receipts |
 | Assigning work | Specifies the outcome, decisions and evidence. Chooses when to collect it and what remains | Starts or rejoins a job on Delegate. Wait collects the named job’s result |
 
-A job can answer a question without merging anything. An Adaptive3 build can revise one local contribution many times before merging it. For a second merge, give a separate job that work **before** opening its plan review. The job that presents a plan owes any final review the person chooses there.
+A job can answer a question without merging anything. An Adaptive4 build can revise one local contribution many times before merging it. For a second merge, give a separate job that work **before** opening its plan review. The job that presents a plan owes any final review the person chooses there.
 
-For example, inventory can land and publish successfully while the requested VM still does not exist. After authorization, assign the activation change to a same-cell child. Collect its result. If login proof is missing, use Check delivery with the child’s job ID and the exact check. Report the deployment with that ID on Finish. The original owner remains responsible for the complete answer.
+For example, inventory can land and publish successfully while the requested VM still does not exist. After authorization, assign the activation change to a same-cell child. Collect its result. If login proof is missing, use `check_delivery` with the child’s job ID and the exact check. Report the deployment with that ID on Finish. The original owner remains responsible for the complete answer.
 
 ## Workspaces and saved work
 
@@ -70,7 +74,7 @@ If the caller needs a published artifact, check the configured publication resul
 A merge can succeed before publication fails. For example, if a package build never
 started, ask the owner of the failing launch to fix it. Retry the build once that fix
 is available. Bring the requester a specific choice when their answer changes what can
-happen next. Use Ask for that decision in Adaptive3.
+happen next. Use Ask for that decision in Adaptive4.
 
 For workflows using the standalone question recipe, find its inputs and examples here:
 https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/ASK_RECIPE.md
@@ -156,11 +160,11 @@ An answer can finish the consultation. Only the requester opens negotiation when
 Small validation jobs through your tools are appropriate when useful
 for a concrete check; inspect submit --help, provide the actual recipe or use
 the supported workspace submission option for unpublished work. c2j records children.
-Use the normal build or inline consultation for owner work. Internal Execute
+Use the normal build or inline consultation for owner work. Internal activity
 includes need a containing lifecycle and caller-authorized secret inputs; copying
 one into a custom recipe does not provide those. Before using a foreign include,
 check its reuse guide. Adaptive's guide is at
-https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/adaptive3/REUSE.md
+https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/recipes/adaptive4/README.md#reuse-and-testing
 and c2j's node-permission guide is at
 https://raw.githubusercontent.com/colony-2/c2j/refs/heads/main/GUIDE-Node-Permissions.md
 A denied secret

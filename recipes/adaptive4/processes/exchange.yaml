@@ -1,0 +1,49 @@
+id: adaptive4-exchange
+vars:
+  exchange_source: |-
+    . as [$job,$record,$choice] | ($choice // "") as $selected |
+    (if $selected!="" then $selected else $record.reply.submission.receipt.submission_id end) as $id |
+    ([$record.reviews[]? | select(.receipt.submission_id==$id and .private_interview!=true)] | last) as $review |
+    (if $review then $review.human elif $selected=="" and $record.reply.submission.response.direction!="send" then $record.reply.submission elif $selected=="" then {} else error("Unknown review submission: " + $selected) end) as $s |
+    if $s.receipt.submission_id then {job:$job,receipt:$s.receipt,question:$review.question,selected_label:$review.selected_label,settings:$review.settings,direction:$s.response.direction,feedback:$s.response.feedback,response:$s.response}
+    else {} end
+  record_exchange: |-
+    . as [$r,$exchange] |
+    {agreements:$exchange.agreements,consulted:(($r.consulted // 0) + $exchange.started),
+     jobs:((($r.jobs // []) + ($exchange.result.jobs // []) + [$exchange.result.job // empty]) | unique),
+     documents:($r.documents + $exchange.documents + ([$exchange.agreements[].documents] | add // {}))}
+inputs:
+  mode: ${{ inputs.mode }}
+  session: ${{ inputs.task.session }}
+  call: ${{ inputs.task.action.coordination }}
+  record: ${{ inputs.task.record }}
+  selected: ${{ inputs.task.selected }}
+  request: ${{ inputs.task.request }}
+  agent_settings: ${{ inputs.task.agent_settings }}
+  limit: ${{ inputs.task.max_iterations }}
+sequence:
+- id: original
+  when: inputs.call.?review_source.orValue(null)!=null
+  include: ./review-exchange.yaml
+  inputs: {source: "${{ inputs.call.review_source }}"}
+- id: exchange
+  include: ./coordination.yaml
+  inputs:
+    objective: ${{ inputs.request }}
+    cell: ${{ inputs.call.cell }}
+    request: ${{ inputs.call.request }}
+    mode: ${{ inputs.mode }}
+    thread: ${{ inputs.call.?thread.orValue('') }}
+    shared_review: >-
+      ${{ has(sequence.original) ? sequence.original.outputs.exchange : inputs.call.?share_review.orValue(false) || nonempty(inputs.call.?submission_id.orValue('')) ? jq([context.workflow.job_id,inputs.record,inputs.call.?submission_id.orValue('')],vars.exchange_source) : {} }}
+    requester: ${{ inputs.session }}
+    remaining: >-
+      ${{ inputs.record.?consulted.orValue(0)>=10 ? 0 : 10-inputs.record.?consulted.orValue(0) }}
+    agreements: ${{ inputs.record.?agreements.orValue([]) }}
+    documents: ${{ inputs.selected }}
+    max_iterations: ${{ inputs.limit }}
+    agent_settings: ${{ inputs.agent_settings }}
+outputs:
+  session: ${{ sequence.exchange.outputs.?requester.orValue(inputs.session) }}
+  result: ${{ sequence.exchange.outputs.result }}
+  patch: ${{ jq([inputs.record,sequence.exchange.outputs],vars.record_exchange) }}

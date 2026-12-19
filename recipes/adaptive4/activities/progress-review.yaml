@@ -1,0 +1,46 @@
+id: adaptive4-progress-review
+inputs:
+  session: ${{ inputs.task.session }}
+  request: ${{ inputs.task.current_assignment }}
+  record: ${{ inputs.task.record }}
+  action: ${{ inputs.task.action }}
+  last: ${{ inputs.task.last }}
+  agent_settings: ${{ inputs.task.agent_settings }}
+  budget: ${{ inputs.task.budget }}
+  renewal: ${{ inputs.task.visits>=inputs.task.budget }}
+  reason: >-
+    ${{ (inputs.task.visits>inputs.task.budget ? 'This job has used its allowance of ' + string(inputs.task.budget) + ' activities.' :
+    'The owner could not choose a usable action after three attempts.') + (nonempty(inputs.task.issue) ? ' ' + inputs.task.issue : '') }}
+sequence:
+- id: review
+  include: ../processes/progress-review.yaml
+  inputs:
+    owner: >-
+      ${{ size(inputs.session)>0 ? {'session':inputs.session} : {} }}
+    reason: ${{ inputs.reason }}
+    renewal: ${{ inputs.renewal }}
+    budget: ${{ inputs.budget }}
+    request: ${{ inputs.request }}
+    next_action: ${{ inputs.action }}
+    record: >-
+      ${{ jq(inputs.record,'{recent_dispatches:(.recent_dispatches // []),receipts:[.reviews[]?.receipt.submission_id // empty],
+      verified,candidate:.verification.identity.candidate,publication:.integration.publish.status,merge:.integration.publication.merged_hash,
+      documents:(.documents|keys),jobs,final_review,latest_instruction:.human_instruction.message}') }}
+    last: >-
+      ${{ jq(inputs.last,'{status,summary,question,diagnostic:.failure.message}') }}
+    agent_settings: ${{ inputs.agent_settings }}
+outputs:
+  session: ${{ sequence.review.outputs.?session.orValue(inputs.session) }}
+  decision: ${{ sequence.review.outputs.decision }}
+  result: >-
+    ${{ {'status':sequence.review.outputs.decision,'summary':sequence.review.outputs.decision + ' ' + sequence.review.outputs.submission.response.feedback,
+    'decision':sequence.review.outputs.decision,'assessment':sequence.review.outputs.form.question} }}
+  patch: >-
+    ${{ jq([inputs.record,sequence.review.outputs,context.workflow.job_id],
+    '. as [$r,$review,$job] | $review.submission as $s |
+    {reviews:(($r.reviews // []) + [{presentation:"renewal",question:$review.form.question,review_id:$review.form.review_id,revision:$review.form.revision,
+    status:"reply",human:$s,receipt:$s.receipt,reviewed_documents:{},selected_label:([$review.form.directions[]? | select(.id==$s.response.direction) | .label][0])}]),
+    reply:{submission:$s,documents:{}}} +
+    (if $review.decision=="withdraw" or ($s.response.feedback // "")!="" then
+    {human_instruction:{job_id:$job,receipt:$s.receipt,message:$s.response.feedback,direction:$s.response.direction,question:$review.form.question}}
+    else {} end)') }}

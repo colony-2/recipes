@@ -10,6 +10,10 @@ practices without redefining ownership.
 
 ## Guidance and skills
 
+For Adaptive4, the default build, start with the [principles](guides/adaptive4/PRINCIPLES.md)
+and [activity reference](recipes/adaptive4/README.md). Keep included recipes, local
+operations and worker selectors self-contained in the Adaptive4 distribution.
+
 For Adaptive3 design, changes or audits, start with the [principles and primitives](guides/adaptive3/PRINCIPLES.md).
 They describe what we want. Compare the job’s pinned recipe and receipts to learn what happened.
 
@@ -99,7 +103,7 @@ You should start any work by reviewing the existing recipe yaml files under `/sr
 
 
 ## Key Software Development Concepts
-Use the parts of the development process that the assignment needs. The delegate chooses the next operation in Adaptive3.
+Use the parts of the development process that the assignment needs. The Adaptive4 owner chooses the next activity and C2 records the result.
 
 - triage: determining the validity of a request, it's appropriateness to the current cell versus others
 - requirements: iterative definition of the key outcomes/requirements

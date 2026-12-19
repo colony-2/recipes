@@ -1,0 +1,20 @@
+id: adaptive4-wait
+vars:
+  record_wait: |-
+    . as [$record,$wait,$job] | $wait.results[0] as $result |
+    {jobs:(($record.jobs // []) - [$job]), children:([($record.children // [])[] | select(.job_id!=$job)] + [$result]),
+     documents:($record.documents + $wait.documents)} +
+    ($result.withdrawal.source | if .receipt.actor.kind=="human" and .job_id and ((.message // "")|length)>0 then {human_instruction:.} else {} end)
+inputs: {record: "${{ inputs.task.record }}", job: "${{ inputs.task.action.job }}"}
+sequence:
+- id: collect
+  include: ../processes/children.yaml
+  inputs: {jobs: "${{ [inputs.job] }}"}
+outputs:
+  result: ${{ sequence.collect.outputs.results[0] }}
+  patch: ${{ jq([inputs.record,sequence.collect.outputs,inputs.job], vars.record_wait) }}
+catch:
+- when: failure.kind!='cancellation'
+  continue:
+    outputs:
+      result: ${{ {'status':'stuck','source':context.workflow.job_id,'target':inputs.job,'summary':failure.message} }}

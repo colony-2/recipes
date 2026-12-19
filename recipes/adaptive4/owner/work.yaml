@@ -1,0 +1,134 @@
+id: adaptive4-work
+inputs:
+  task: ${{ inputs.task }}
+  stage: ${{ inputs.stage }}
+  read_only: ${{ inputs.read_only }}
+  brief: ${{ inputs.brief }}
+  record: ${{ inputs.task.record }}
+  settings: ${{ inputs.task.settings }}
+  documents: ${{ inputs.task.local_documents }}
+  planning: ${{ inputs.stage in ['alignment','preparation'] }}
+vars:
+  record_work: |-
+    . as [$old,$stage,$turn] |
+    {source:$stage,work:$turn.response,packet:$turn.documents,kind:($turn.response.work_kind // $old.kind // "oversight"),
+     jobs:(($old.jobs // []) + $turn.jobs | unique),
+     documents:(if $stage=="alignment" then
+         if $turn.response.status=="ready" then
+           ($old.documents|with_entries(select(.key|startswith("alignment/")|not))) + $turn.documents
+         else $old.documents end
+       else $old.documents + $turn.documents + ($turn.artifacts | with_entries(select(.key|startswith("error/")))) end),
+     assessment:{},consulted:(if $stage==$old.source then ($old.consulted // 0) else 0 end)}
+    + (if $stage=="preparation" or $stage=="alignment" then
+         {preparation_presentation:{},proposal_checked:false,accepted:{}}
+       else {} end)
+    + (if $turn.response.status=="ready" and ($stage=="preparation" or $stage=="alignment" or $stage=="research") then
+         {interview:[],interview_sources:{},askme:(($old.askme // {}) + {pending:[]})}
+       else {} end)
+    + (if $stage=="alignment" and $turn.response.status=="ready" then
+         {alignment_revision:(($old.alignment_revision // 0)+1),
+          alignment_evidence:{current:$turn.documents["alignment/current.md"],previous:$old.documents["alignment/current.md"],
+            submissions:[$old.reviews[]?.receipt.submission_id // empty]}} else {} end)
+    + (if $turn.response.status=="ready" and ($stage=="preparation" or $stage=="implementation" or $stage=="alignment")
+       then {pending_correction:false} else {} end)
+    + (if $stage=="implementation" then {implementation:$turn.response,implementation_documents:$turn.documents,verified:false,candidate:{},measured:{}}
+       elif $stage=="outcome" then {measured:{},candidate:{}}
+       else {} end)
+  attachments: |-
+    . as [$purpose,$prior,$files,$reply] |
+    ($files | with_entries(select(.key|startswith("review/")))) as $review |
+    if $purpose=="alignment" then
+      if $reply.status=="ready" and $reply.primary=="alignment/current.md" and $files["alignment/current.md"] then
+        # Reuse an unchanged attachment only when selected by this revision.
+        ($reply.document_details // [] | map(.document_id)) as $ids |
+        (($prior | with_entries(select(.key as $id | $ids | index($id)))) + $files)
+        | with_entries(select(.key | startswith("alignment/") or startswith("review/")))
+      else {} end
+    elif $purpose=="research" then $review
+    elif ($review|length)>0 then
+      $review + ($prior | with_entries(select(.key|startswith("review/negotiations/"))))
+    elif $purpose=="outcome" and ($reply.primary // "")=="" then {}
+    else $prior | with_entries(select(.key|startswith("alignment/")|not)) end
+sequence:
+- id: schemas
+  include: ../processes/schemas.yaml
+- id: before_design
+  when: inputs.planning && !(inputs.record.?source.orValue('') in ['alignment','preparation'] && inputs.record.work.status=='ready')
+  include: ../processes/hooks.yaml
+  inputs:
+    hook: before_design
+    request: ${{ inputs.task.request }}
+    target_directory: ${{ inputs.task.target_directory }}
+    settings: ${{ inputs.settings }}
+    documents: ${{ jq(inputs.task.selected,'with_entries(select(.key|startswith("alignment/")|not))') }}
+- id: perform
+  include: ./session.yaml
+  inputs:
+    owner_mode: >-
+      ${{ inputs.stage=='outcome' ? 'report' : 'work' }}
+    session: ${{ inputs.task.session }}
+    read_only: ${{ inputs.read_only }}
+    agent_settings: ${{ inputs.task.agent_settings }}
+    prompt: |-
+      {{ inputs.brief }}
+      {{ inputs.task.action.instruction }}
+      ${{ size(inputs.task.session)==0 ? inputs.task.current_assignment + '\nCell configuration: ' + json_stringify(inputs.settings) : '' }}
+      ${{ inputs.planning ? jq(inputs.settings.?prompt_additions.orValue({}),'[.design,.test_plan] | map(select(length>0)) | join("\n")') : inputs.stage=='implementation' ? inputs.settings.?prompt_additions.orValue({}).?implementation.orValue('') : '' }}
+      ${{ has(sequence.before_design) && sequence.before_design.outputs.result.status!='skipped' ? json_stringify(sequence.before_design.outputs.result) : '' }}
+      {{ inputs.task.work_context }}
+    schema: >-
+      ${{ jq(sequence.schemas.outputs,'. as $schemas | .result' +
+        (inputs.stage=='implementation' ? ' | .properties.commit=$schemas.commit | .required+=["commit"]' :
+         inputs.stage=='research' ? ' | .properties.primary.enum=["review/research.md",null]' :
+         inputs.stage=='alignment' ? ' | .properties.primary.enum=["alignment/current.md",null]' :
+         inputs.stage=='outcome' ? ' | .properties.ui_screenshots=$schemas.ui_screenshots | .required+=["ui_screenshots"]' : '')) }}
+    documents: >-
+      ${{ jq([inputs.documents,inputs.record.?reply.orValue({}).?documents.orValue({}),
+        jq(inputs.record.?plan.orValue({}).?documents.orValue({}),'with_entries(.key = "approved/" + .key | .value.name = .key)'),
+        sequence.?before_design.orValue({}).?outputs.orValue({}).?artifacts.orValue({})], 'add') }}
+- id: specialists
+  when: >-
+    inputs.planning && sequence.perform.outputs.response.status=='ready' &&
+    inputs.settings.?consultations.orValue([]).exists(c,c.checkpoint=='before_design')
+  include: ../processes/specialists.yaml
+  inputs:
+    checkpoint: before_design
+    purpose: ${{ inputs.stage }}
+    request: ${{ inputs.task.request }}
+    settings: ${{ inputs.settings }}
+    agent_settings: ${{ inputs.task.agent_settings }}
+    guidance: ${{ inputs.settings.?prompt_additions.orValue({}).?plan_assessment.orValue('') }}
+    finding: ${{ {'summary':inputs.task.action.instruction,'interviews':inputs.task.interviews} }}
+    review_reply: ${{ inputs.record.?reply.orValue({}) }}
+    documents: ${{ jq([inputs.documents,sequence.perform.outputs.artifacts],'add') }}
+- id: checkpoint
+  inputs:
+    response: >-
+      ${{ has(sequence.before_design) && sequence.before_design.outputs.result.status=='failed' ?
+          {'status':'changes','summary':sequence.before_design.outputs.result.summary,'errors':sequence.before_design.outputs.artifacts} :
+        inputs.stage=='research' && sequence.perform.outputs.response.status=='ready' &&
+          (sequence.perform.outputs.response.?primary.orValue('')!='review/research.md' || !('review/research.md' in sequence.perform.outputs.artifacts)) ?
+          {'status':'changes','summary':'Save the full findings in outbox/review/research.md and select review/research.md as primary.'} :
+        inputs.stage=='alignment' && sequence.perform.outputs.response.status=='ready' &&
+          (sequence.perform.outputs.response.?primary.orValue('')!='alignment/current.md' || !('alignment/current.md' in sequence.perform.outputs.artifacts)) ?
+          {'status':'changes','summary':'Save alignment/current.md in the outbox and select it as primary.'} :
+        has(sequence.specialists) ? jq([sequence.perform.outputs.response,sequence.specialists.outputs.result],
+          '.[0] + {early_review:.[1]} + (if .[1].status=="changes" then (.[1] | {status,summary}) else {} end)') :
+          sequence.perform.outputs.response }}
+    documents: ${{ jq([inputs.stage,inputs.documents,sequence.perform.outputs.artifacts,sequence.perform.outputs.response],vars.attachments) }}
+    artifacts: ${{ jq([sequence.perform.outputs.artifacts,sequence.?specialists.orValue({}).?outputs.orValue({}).?artifacts.orValue({})],'add') }}
+    jobs: ${{ sequence.perform.outputs.jobs }}
+  sequence: []
+  outputs:
+    response: ${{ inputs.response }}
+    documents: ${{ inputs.documents }}
+    artifacts: ${{ inputs.artifacts }}
+    jobs: ${{ inputs.jobs }}
+outputs:
+  result: ${{ sequence.checkpoint.outputs.response }}
+  patch: ${{ jq([inputs.record,inputs.stage,sequence.checkpoint.outputs],vars.record_work) }}
+  session: ${{ sequence.perform.outputs.session }}
+  # A new finding invalidates the proposed next activity.
+  continuation: >-
+    ${{ !has(sequence.specialists) && sequence.checkpoint.outputs.response==sequence.perform.outputs.response ?
+        sequence.perform.outputs.continuation : {} }}

@@ -14,6 +14,8 @@ if [[ -z ${2:-} ]]; then
 fi
 python3 -B -m unittest discover -s recipe-tests/adaptive3 -p 'test_*.py' \
   2>&1 | tee "$results/validators.log"
+python3 -B -m unittest discover -s recipe-tests/adaptive4 -p 'test_*.py' \
+  2>&1 | tee "$results/adaptive4.log"
 # c2j owns repository-wide discovery, including live-suite exclusions.
 if ! c2j test validate --directory . --json >"$results/validate.json"; then
   cat "$results/validate.json" >&2

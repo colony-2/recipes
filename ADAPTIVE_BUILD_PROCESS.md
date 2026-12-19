@@ -1,94 +1,45 @@
 # Adaptive build process
 
-[build.yaml](build.yaml) now invokes [adaptive3.yaml](adaptive3.yaml). The public
-wrapper supplies inputs and returns the adaptive3 result. The activity definitions
-live in [recipes/adaptive3](recipes/adaptive3/README.md).
+[Build](build.yaml) invokes [Adaptive4](adaptive4.yaml). The job owner chooses the next useful activity. C2 records that choice, runs its recipe and keeps the evidence available to people following the job. An activity can involve several tasks. The owner normally resumes one conversation across them.
 
-## Stages
+## A typical change
 
 ```mermaid
 flowchart LR
-    D[Direction] --> P[Preparation]
-    P --> I[Implementation]
-    I --> O[Outcome acceptance]
-    O --> M[Integration and publication]
+    Start[Read assignment] --> I[Implement and test]
+    Start --> D[Investigate or design]
+    Start --> E[Research options]
+    E -->|Explore direction| A[Align with requester]
+    E -->|Direction clear| I
+    E -->|Findings only requested| F
+    D -->|Feedback useful| A
+    D -->|Ready| I
+    A -->|Explore further| E
+    A -->|Build or revise| I
+    A -->|Check the result| R
+    I --> R[Review]
+    R -->|Feedback on the result| A
+    R -->|Finding| I
+    R -->|Release decision due| Q[Ask about the result]
+    Q -->|Revision| I
+    Q -->|Authorized| M[Integrate]
+    R -->|Already authorized| M
+    M -->|Consumer proof needed| C[Check delivery]
+    C --> F[Finish]
+    M --> F
+    Start -->|Complete explanation| F
 ```
 
-Each stage uses the same activity cycle:
+This is one possible route. A straightforward request can go directly to implementation. A disputed requirement may need investigation or negotiation before editing. A corrective finding can change the next step at any point.
 
-```mermaid
-flowchart LR
-    E[Execute] --> V[Full Validate]
-    V -->|Passed| R[Review]
-    V -->|Correction| E
-    R -->|Changes| E
-    R -->|Question and answer| R
-    R -->|Accepted| N[Next stage or completion]
-    E -->|Owner work needed| C[Consultation]
-    C --> E
-    E -->|Stuck| S[Backstop in this job]
-    V -->|Stuck| S
-    R -->|Stuck| S
-    S -->|Correction| E
-```
+## What a checkpoint means
 
-A scope change can return to Direction. Every return begins at Execute and runs
-that stage's full validation. An accepted explanation can finish after Direction.
+The owner reports the task result and the next requested activity together when the work itself supplies the evidence. C2 saves the result first. It checks the instruction against that record and starts a separate task with the selected activity’s capabilities. If an intervening process supplies new evidence, the owner receives that evidence before making a new choice. A specialist finding, a failed verification or a queued submission can all change what should happen next.
 
-| Stage | Work | Review |
-| --- | --- | --- |
-| Direction | Investigate and write a one-pager, consulting owners when needed. | Human decides the direction. |
-| Preparation | Develop useful design details and test statements. | Independent agent assesses the plan. |
-| Implementation | Change code, run meaningful checks and obtain needed external work. | Independent agent assesses the verified candidate. |
-| Outcome acceptance | Explain changes, external work, tests, omissions and API changes. | Human accepts the result. |
-| Integration/publication | Use native Git operations and the publication hook. | Agent checks the actual outcome. |
+People can follow a checkpoint without replying. Use `align` when a conversation would help them understand or shape the work. Start with a short paragraph and a few concrete questions. A reader can explore the tradeoffs quickly and open the supporting work for detail. Preserve the words, scope and source of the reply. Use `ask` for specific decisions such as a reserved release. A child job can complete while its parent still owes a promised review.
 
-## Human review and files
+Research and brainstorming normally lead to delivery. Keep the complete findings available to read. If the direction is open, use the same exchange to explore whether to look farther, examine one approach in depth or start building. Continue toward the outcome once the direction is clear. When the requester explicitly wants findings only, deliver them and stop.
 
-Questions stay with a read-only review agent. Requested changes carry the original
-human words and current uploads to Execute. Human discussion does not consume
-an automatic attempt allowance. Only native human input records human acceptance.
+The configured [build hooks](guides/BUILD_HOOKS_USER_GUIDE.md) supply cell-specific research, preparation, verification and publication. Review checks the actual candidate and outcome. Integration uses the queue by default. A merge receipt, publication result and successful consumer check each establish a different fact.
 
-The producing agent selects a current `review/` collection and primary document.
-Validation checks local links and readable images; agents assess relevance and
-truthful claims. Review receives the same artifact identities. Errors remain in
-files, and useful older work can be retrieved through native job inspection.
-
-The [todo list](guides/adaptive3/TODO_ARCHIVE.md#earlier-implementation-checklist) records the agreed follow-ups for human-
-directed model changes, incomplete-result correction, and qualitative per-cell
-scope in the one-pager with measured code changes in the final review.
-
-## Owners, hooks and recovery
-
-Owner advice runs inline in the receiving workspace, including nested advice.
-The receiver writes the delivery assignment. Native child submission and waiting
-retain the actual outcome. A child failure returns the parent to resolution.
-Helping a still-open child remains a [runtime requirement](guides/adaptive3/RUNTIME_REQUIREMENTS.md).
-
-The configure, before-design, prepare, verify and publish hooks retain the
-[existing cell-owned API](guides/BUILD_HOOKS_USER_GUIDE.md). Required verification
-cannot be waived by model judgment. Package requests receive policy or human
-approval before a fresh probe job runs, then the tested configuration is adopted.
-
-An unchanged rebase can reuse its native approval after full validation. Publication
-recovery preserves an already completed merge. Ordinary caught failures enter the
-same-job backstop; human cancellation stays terminal. Template/schema failures
-and unavailable runtime infrastructure are not universally recoverable yet.
-
-Backstop diagnoses completed effects, remaining work and separate failure
-boundaries before recommending recovery. It investigates within existing authority
-and resumes concrete available corrections within the existing limits. Apply is
-offered only for an available action at an allowed stage with readable evidence;
-diagnosis and external prerequisites support discussion without execution. Questions,
-settings changes and fresh approval cannot supply missing technical capabilities.
-New human text and attachments are reconsidered while retaining completed effects
-and prior approvals.
-
-## Implementation and validation
-
-See the [implementation assessment](guides/adaptive3/IMPLEMENTATION.md),
-[tests and environment limits](guides/adaptive3/TEST_RESULTS.md),
-[actual review examples](guides/adaptive3/results/README.md), and
-[default rollout](guides/adaptive3/ROLLOUT.md).
-
-The [Adaptive2 process](ADAPTIVE2_BUILD_PROCESS.md) documents the retired workflow.
+See the [activity reference](recipes/adaptive4/README.md), [design principles](guides/adaptive4/PRINCIPLES.md), [behavior evaluations](guides/adaptive4/BEHAVIOR_EVALUATIONS.md) and [native tests](recipe-tests/adaptive4/).

@@ -1,0 +1,200 @@
+"""Check the public entrypoint, concrete activity vocabulary and dependency boundary."""
+from pathlib import Path
+import json
+import re
+import subprocess
+import unittest
+
+import jsonschema
+import yaml
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+RECIPES = ROOT / "recipes/adaptive4"
+
+
+def recipe(name):
+    return yaml.safe_load((RECIPES / (name + ".yaml")).read_text())
+
+
+def run_filter(program, data):
+    return json.loads(subprocess.run(
+        ["jq", "-ce", program], input=json.dumps(data), text=True,
+        capture_output=True, check=True,
+    ).stdout)
+
+
+def nodes(data):
+    if isinstance(data, list):
+        for item in data:
+            yield from nodes(item)
+    elif isinstance(data, dict):
+        yield data
+        for item in data.values():
+            yield from nodes(item)
+
+
+SCHEMA = recipe("owner/activities")["outputs"]["schema"]
+CHOICE = recipe("owner/decide")["vars"]["choice"]
+
+
+class ActivityContract(unittest.TestCase):
+    def test_one_recipe_per_choice(self):
+        options = SCHEMA["properties"]["action"]["anyOf"]
+        names = [name for option in options for name in option["properties"]["name"]["enum"]]
+        self.assertEqual(len(names), len(set(names)))
+        dispatch = recipe("dispatch")["state"]
+        routes = {item["to"] for item in dispatch["initial"]}
+        self.assertEqual(routes, set(dispatch["states"]))
+        terminal = recipe("loop")["state"]["states"]
+        for name in names:
+            with self.subTest(name=name):
+                route = "complete" if name == "finish" else name
+                state = terminal[route] if route in terminal else dispatch["states"][route]
+                self.assertEqual(state["include"], f"./activities/{name.replace('_', '-')}.yaml")
+        self.assertEqual(routes - set(names), {"progress_review", "export_patch", "rejected"})
+
+    def test_strict_choice_shapes(self):
+        jsonschema.Draft202012Validator.check_schema(SCHEMA)
+        for field in nodes(SCHEMA):
+            if "properties" in field:
+                self.assertFalse(field["additionalProperties"])
+                self.assertEqual(set(field["required"]), set(field["properties"]))
+        choice = dict(action={"name": "implement"}, instruction="Fix the missing record.",
+                      documents=[], label="fixing record", handoff=None)
+        for action in [
+            {"name": "act", "effect": "edit"},
+            {"name": "implement", "integration_action": "submit"},
+            {"name": "ask", "presentation": "answer", "need": None,
+             "review_id": None, "offer_renewal": False},
+            {"name": "align", "questions": ["channel", {"question": "Where?", "choices": ["A", "B"]}]},
+            {"name": "align", "questions": [{"question": "Where?", "choices": ["A"]}]},
+            {"name": "align", "questions": [], "presentation": "result"},
+            {"name": "review"},
+            {"name": "wait", "job": ""},
+        ]:
+            with self.subTest(action=action), self.assertRaises(jsonschema.ValidationError):
+                jsonschema.validate(dict(choice, action=action), SCHEMA)
+
+    def test_scripted_choices_use_actual_schema_and_resolver(self):
+        # Mocked operation responses can claim validity without checking the JSON.
+        seen = set()
+        validator = jsonschema.Draft202012Validator(SCHEMA)
+        for suite in HERE.glob("*.test.yaml"):
+            for item in nodes(yaml.safe_load(suite.read_text())):
+                if "action" not in item or "instruction" not in item:
+                    continue
+                with self.subTest(suite=suite.name, action=item["action"]):
+                    validator.validate(item)
+                    name = item["action"]["name"]
+                    if name not in seen:
+                        self.assertEqual(run_filter(CHOICE, [item, True])["name"], name)
+                        seen.add(name)
+        self.assertTrue({"investigate", "implement", "review", "integrate", "ask",
+                         "research", "align", "interview", "finish", "check_delivery"} <= seen)
+
+    def test_alignment_checks_suggestions_and_authored_questions_before_sending(self):
+        select = recipe("activities/align")["vars"]["select_cards"]
+        card = {"id": "channel", "question": "Where?", "choices": ["Push", "Email"]}
+        record = {"askme": {"pending": [card]}}
+
+        def choose(questions, documents=None):
+            action = dict(questions=questions, documents=list(documents or {}), instruction="Try a digest.")
+            return run_filter(select, dict(action=action, record=record, selected=documents or {}))
+
+        self.assertEqual(choose(["channel"]), dict(generated=True, cards=[card]))
+        own = {"question": "When?", "choices": ["Now", "Tomorrow"]}
+        self.assertEqual(choose([own]), dict(generated=False, cards=[own]))
+        self.assertEqual(choose([], {"review/report.md": {}}), dict(generated=False, cards=[]))
+        for questions in [[], ["unknown"], ["channel", "channel"], [own, own],
+                          [dict(own, choices=["Now", " now "])], [dict(own, choices=["Now", "Other"])]]:
+            with self.subTest(questions=questions):
+                self.assertIn("issue", choose(questions))
+        record["reviews"] = [dict(presentation="align", receipt={"actor": {"kind": "human"}},
+                                  question="Try a digest.", reviewed_documents={},
+                                  settings=[dict(control="choice", label="When?")])]
+        self.assertIn("issue", choose([own]))
+
+    def test_alignment_preserves_holds_and_does_not_authorize_delivery(self):
+        record = dict(documents={}, pending_correction=True, reserve_release=True,
+                      holds={"release": "Wait for a separate decision."})
+        form = dict(question="Try batching.", review_id="draft", revision=1, documents={},
+                    settings=[], directions=[dict(id="send", label="Share feedback")])
+        receipt = dict(actor={"kind": "human"}, request_id="feedback", submission_id="selection")
+        submission = dict(receipt=receipt, response=dict(direction="send", feedback="Build it."))
+        shown = dict(request=form, reply=dict(submission=submission, documents={}), job_id="job")
+        for generated in [False, True]:
+            patch = run_filter(recipe("processes/exchange-form")["vars"]["record_reply"],
+                               [record, "align", {}, shown, "", [], generated])
+            self.assertEqual(patch["reviews"][0]["status"], "reply")
+            self.assertEqual(patch["human_instruction"]["message"], "Build it.")
+            self.assertFalse({"accepted", "approved_package", "plan", "delivery_authority",
+                              "reserve_release", "final_review", "pending_correction", "holds"} & patch.keys())
+
+    def test_sparse_answers_preserve_choices_and_skip_untouched_questions(self):
+        suite = yaml.safe_load((HERE / "interview.test.yaml").read_text())
+        packet = next(item["packet"] for item in nodes(suite) if "packet" in item)
+        packet["questions"].append(dict(packet["questions"][1], id="email_sender", requires=[
+            dict(question_id="channel", option_id="email")]))
+        navigate = recipe("processes/askme-navigate")["vars"]["navigate"]
+        state = dict(packet=packet, active={}, receipts=[])
+        state = run_filter(navigate, dict(mode="start", state=state))["patch"]["askme"]
+        batch = [state["pending"][2], state["pending"][0]]
+        fields = run_filter(recipe("processes/present")["vars"]["fields"], batch)
+        receipt = dict(actor={"kind": "human"}, request_id="feedback", submission_id="selection")
+        submission = dict(receipt=receipt, response=dict(direction="send", settings={"q0": "1"}))
+        shown = dict(request=dict(settings=fields), reply=dict(submission=submission))
+        inputs = dict(mode="advance", state=state, batch=batch, shown=shown)
+        after = run_filter(navigate, inputs)["patch"]["askme"]
+        self.assertEqual(after["active"]["frequency"]["choice"], "Daily")
+        self.assertEqual(after["active"]["channel"]["kind"], "skip")
+        self.assertEqual([card["id"] for card in after["pending"]], ["sender"])
+        replay = run_filter(navigate, dict(inputs, state=dict(state, receipts=[receipt])))
+        self.assertEqual(replay["result"]["status"], "needs_correction")
+        self.assertEqual(replay["patch"], {})
+        reviews = [dict(receipt=receipt, settings=fields, human=submission)]
+        decisions = run_filter(recipe("loop")["vars"]["decisions"], dict(reviews=reviews))
+        self.assertEqual([p["choice"] for p in decisions["replies"][0]["preferences"]], ["Daily", "Skip"])
+
+    def test_research_retires_suggestions_without_erasing_answers_or_decisions(self):
+        old = dict(documents={}, accepted={"result": {"status": "accepted"}},
+                   askme={"pending": [{"id": "old"}], "active": {"frequency": {"choice": "Daily"}}})
+        turn = dict(response={"status": "ready"}, documents={"review/research.md": {}}, artifacts={}, jobs=[])
+        patch = run_filter(recipe("owner/work")["vars"]["record_work"], [old, "research", turn])
+        self.assertEqual(patch["askme"]["pending"], [])
+        self.assertEqual(patch["askme"]["active"], old["askme"]["active"])
+        self.assertNotIn("accepted", patch)
+
+    def test_default_closure_includes_remote_workers_and_ops(self):
+        build = yaml.safe_load((ROOT / "build.yaml").read_text())
+        self.assertEqual(build["sequence"][0]["include"], "./adaptive4.yaml")
+        seeds = [ROOT / "adaptive4.yaml", RECIPES / "continue.yaml",
+                 RECIPES / "merge-batch.yaml", RECIPES / "merge-check.yaml",
+                 RECIPES / "processes/package-probe.yaml"]
+        visited = set()
+        pending = list(seeds)
+        while pending:
+            path = pending.pop()
+            if path in visited:
+                continue
+            visited.add(path)
+            self.assertTrue(path == seeds[0] or path.is_relative_to(RECIPES), path)
+            source = path.read_text()
+            for node in nodes(yaml.safe_load(source)):
+                include = node.get("include")
+                if isinstance(include, str) and include.startswith("."):
+                    pending.append((path.parent / include).resolve())
+                op = node.get("op")
+                if isinstance(op, str) and op.startswith("./"):
+                    pending.append((ROOT / op / "op.yaml").resolve())
+        self.assertEqual(set(RECIPES.rglob("*.yaml")) - visited, set())
+        sources = "\n".join(path.read_text() for path in visited)
+        for path in seeds:
+            self.assertIn(f"//{path.relative_to(ROOT)}@", sources)
+        for path in [*visited, *RECIPES.rglob("*.py")]:
+            self.assertNotRegex(path.read_text(), re.compile(r"adaptive3\b", re.I), str(path))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,42 @@
+id: review-exchange
+inputs:
+  source: ${{ inputs.source }}
+sequence:
+- id: read
+  op: command_execution
+  const: true
+  execution_needs:
+    packages: [nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#jq]
+  inputs:
+    env:
+      JOB: ${{ inputs.source.job }}
+      REQUEST_ID: ${{ inputs.source.request_id }}
+    run: |
+      set -eu
+      cursor=""
+      while :; do
+        if [ -n "$cursor" ]; then
+          page=$(c2j job inputs list "$JOB" --cursor "$cursor" --json)
+        else
+          page=$(c2j job inputs list "$JOB" --json)
+        fi
+        entry=$(printf '%s' "$page" | jq -r --arg id "$REQUEST_ID" '.page.entries[] | select(.request_id==$id) | .entry_id')
+        if [ -n "$entry" ]; then
+          snapshot=$(printf '%s' "$page" | jq -er '.page.snapshot_token')
+          c2j job inputs show "$JOB" --entry "$entry" --snapshot "$snapshot" --json |
+            jq -ce --arg job "$JOB" --arg id "$REQUEST_ID" '
+              .entry | select(.request_id==$id and .state=="answered") |
+              .raw_form.request as $form | .raw_accepted_output as $reply |
+              select($reply.receipt.request_id==$id and $reply.receipt.submission_id!=null) |
+              if $reply.response.direction=="send" then error("Interview responses stay in the originating job.") else . end |
+              {job:$job,question:$form.question,receipt:$reply.receipt,response:$reply.response,
+               selected_label:([$form.directions[] | select(.id==$reply.response.direction) | .label][0]),
+               settings:$form.settings,source:.response_source,provenance:.actor.provenance,
+               chapter:.locator.accepted_ordinal}'
+          exit
+        fi
+        cursor=$(printf '%s' "$page" | jq -r '.page.next_page_token // empty')
+        if [ -z "$cursor" ]; then echo "The selected review was not found in the source job." >&2; exit 1; fi
+      done
+outputs:
+  exchange: ${{ json_parse(sequence.read.outputs.stdout) }}

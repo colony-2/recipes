@@ -1,0 +1,297 @@
+recipe: ../../adaptive4.yaml
+cases:
+- &delivery
+  id: explicit-assignment-lands-once
+  type: integration_case
+  inputs: &request
+    title: Completion marker
+    prompt: Add a marker and land it when authorized. Otherwise return a patch.
+    merge_queue: false
+    require_verification: true
+    delivery_authority: {effect: merge_and_publish, branch: main}
+  runtime: &runtime
+    observe_files: [marker.txt]
+    cells:
+      root: &cell
+        files:
+          README.md: A small project.
+          .c2/recipes/hooks/build/verify.yaml: |
+            id: verify-fixture
+            sequence:
+            - id: verify_marker
+              op: command_execution
+              inputs: {run: "grep -Fx done marker.txt"}
+            outputs:
+              api_version: c2.build-hook/v1
+              artifact_refs: {}
+              status: passed
+              summary: Marker verified.
+          .c2/recipes/hooks/build/publish.yaml: |
+            id: publish-fixture
+            sequence:
+            - id: publish_effect
+              op: command_execution
+              inputs: {run: printf published}
+            outputs:
+              api_version: c2.build-hook/v1
+              artifact_refs: {}
+              status: passed
+              summary: Published.
+  mocks:
+    ops:
+    - &edit
+      match: &owner {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: &choice
+            action: {name: implement}
+            instruction: Record the completed marker.
+            label: writing marker
+            handoff: null
+            documents: []
+        effects: &session
+          objects:
+            session:
+              type: c2ops.codex.session/v1
+              metadata: {label: Marker delivery.}
+    - &implementation
+      match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            status: ready
+            commit:
+              title: Record the completed marker
+              body: Write the marker so completion is visible.
+            summary: Wrote the marker.
+            next_activity:
+              <<: *choice
+              action: {name: review, review: checks, fresh: false}
+              label: checking marker
+              instruction: Run verification for the marker.
+            title: Completed marker
+            primary: review/README.md
+            packages: null
+            work_kind: feature
+            document_details: &details
+            - {document_id: review/README.md, title: Marker, description: Record completion., role: primary, order: 10}
+        effects:
+          <<: *session
+          worktree:
+            marker.txt: "done\n"
+        artifacts:
+          review/README.md: '# Marker implementation'
+    - &outcome
+      match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            status: ready
+            summary: The marker is present and verification passed.
+            title: Completed marker
+            primary: review/README.md
+            packages: null
+            work_kind: feature
+            document_details: *details
+            ui_screenshots: null
+        effects: *session
+        artifacts:
+          review/README.md: '# The completion marker is present.'
+    - &land
+      match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *choice
+            action: {name: integrate, integration_action: null, recovery: null}
+            label: preparing merge
+            instruction: Merge the verified marker.
+        effects: *session
+    - &finish
+      match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *choice
+            action: {name: finish, job: null, return_patch: false}
+            label: finishing delivery
+            instruction: The verified marker was published.
+        effects: *session
+    - &command
+      match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &squash
+      match: {op: squash}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &merge
+      match: {op: merge}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: repositories.root.files["marker.txt"]=="done\n" && size(calls.filter(c,c.op=="merge"))==1
+  - type: cel_true
+    expr: >-
+      !calls.exists(c,c.node_path.endsWith("/adaptive4-present/ask")) && !calls.exists(c,c.op=="input") && outputs.publication.status=="passed"
+  - type: cel_true
+    expr: calls.exists(c,c.node_path.endsWith("/adaptive4-authority-bind/bind")) && calls.exists(c,c.node_path.endsWith("/verify_marker")) && calls.exists(c,c.node_path.endsWith("/publish_effect"))
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.endsWith('/start_read_only')))==1 &&
+      size(calls.filter(c,c.node_path.endsWith('/resume_work')))==1 &&
+      size(calls.filter(c,c.node_path.contains('/choose/')))==2 + size(calls.filter(c,c.node_path.endsWith('/publish_effect'))) &&
+      calls.exists(c,c.node_path.endsWith('/resume_work') && c.inputs.inputs.prompt.contains('Proceed with implementation') &&
+      !c.inputs.inputs.prompt.contains('Own this assignment') && !has(c.inputs.inputs.instructions)) &&
+      calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.prompt.contains('Review the result'))
+- <<: *delivery
+  id: no-grant-no-publication
+  inputs:
+    <<: *request
+    delivery_authority: {}
+  mocks:
+    ops:
+    - *edit
+    - *implementation
+    - *outcome
+    - *land
+    - match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *choice
+            action: {name: finish, job: null, return_patch: true}
+            label: returning patch
+            instruction: Returned the verified patch without publishing.
+        effects: *session
+    - *command
+  assertions:
+  - type: cel_true
+    expr: '!calls.exists(c,c.op=="merge" || c.node_path.endsWith("/publish_effect") || c.node_path.endsWith("/adaptive4-authority-bind/bind"))'
+  - type: cel_true
+    expr: calls.exists(c,c.node_path.endsWith("/verify_marker")) && outputs.artifact_refs.exists(k,k.endsWith(".diff"))
+- <<: *delivery
+  id: publication-retry-reuses-native-authorization
+  mocks:
+    ops:
+    - *edit
+    - *implementation
+    - *outcome
+    - *land
+    - *land
+    - *finish
+    - match:
+        op: command_execution
+        node_path: adaptive4/work/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/integrate/integrate/adaptive4-integrate/land/adaptive4-landing/publish/publish/adaptive4-hooks/publish/publish/invoke/publish-fixture/publish_effect
+      behavior:
+        mode: fail
+        error: {message: Temporary publication failure}
+    - *command
+    - *squash
+    - *merge
+- <<: *delivery
+  id: reserved-release-overrides-assignment-until-human-decision
+  inputs:
+    <<: *request
+    reserve_release: true
+  runtime:
+    <<: *runtime
+    cells:
+      root:
+        <<: *cell
+        file_sources:
+          recipes/adaptive4/review-v2/op.yaml: ../../recipes/adaptive4/review-v2/op.yaml
+          recipes/adaptive4/review-v2.py: ../../recipes/adaptive4/review-v2.py
+    responses:
+    - node_path: adaptive4/work/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/ask/ask/adaptive4-ask/present/adaptive4-exchange-form/show/adaptive4-present/ask
+      actor: {id: requester, kind: human}
+      response: {direction: accept, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *edit
+    - *implementation
+    - *outcome
+    - *land
+    - match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *choice
+            action: {name: ask, presentation: result, need: null, review_id: null, offer_renewal: false}
+            label: asking about release
+            instruction: 'Merge the verified marker to main and publish it?'
+        effects: *session
+    - *land
+    - *finish
+    - {match: {selector: ./recipes/adaptive4/review-v2}, behavior: {mode: passthrough}}
+    - *command
+    - *squash
+    - *merge
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.directions.exists(d,d.label=='Merge and run configured publication') &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('reserved this release')) &&
+      !calls.exists(c,c.node_path.endsWith('/adaptive4-authority-bind/bind')) &&
+      size(calls.filter(c,c.op=='merge'))==1 && outputs.publication.status=='passed'
+
+- <<: *delivery
+  id: failed-verification-returns-diagnostics-before-report
+  runtime:
+    cells:
+      root:
+        files:
+          README.md: A small project.
+          .c2/recipes/hooks/build/verify.yaml: |
+            id: failing-verification
+            sequence: []
+            outputs:
+              api_version: c2.build-hook/v1
+              artifact_refs: {}
+              status: failed
+              summary: Marker has incorrect contents.
+  mocks:
+    ops:
+    - *edit
+    - *implementation
+    - *land
+    - match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *choice
+            action: {name: finish, job: null, return_patch: false}
+            label: reporting failed check
+            instruction: Marker verification failed. Nothing was delivered.
+        effects: *session
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('Marker has incorrect contents')) &&
+      !calls.exists(c,c.op=='merge' || c.node_path.contains('/report/') || c.node_path.endsWith('/publish_effect'))

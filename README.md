@@ -6,33 +6,27 @@ describes this cell's responsibilities.
 
 ## Build
 
-[`build.yaml`](build.yaml) runs [adaptive3](recipes/adaptive3/README.md).
-It frames the request as a feature, bug, explanation, or oversight assignment.
-The delegate chooses the next operation and what to hand over. For a moderate
-change, the human reviews the 1P, Design and Tests before implementation. A
-bounded change can go straight to implementation and result review. An explanation
-can finish once the person has their answer. [Design principles](guides/adaptive3/PRINCIPLES.md) · [Operations and handoffs](guides/adaptive3/DELEGATE_ORCHESTRATION.md)
+[`build.yaml`](build.yaml) runs [Adaptive4](recipes/adaptive4/README.md).
+One owner chooses discrete activities and keeps responsibility for the result.
+A work task can report the result and select the next activity in a single turn.
+C2 records progress, runs the activity and returns any new evidence. A simple
+change can start with implementation. See the [build process](ADAPTIVE_BUILD_PROCESS.md)
+and [principles](guides/adaptive4/PRINCIPLES.md).
 
 ```sh
 c2j submit --recipe-file ./build.yaml \
   --inputs-json '{"title":"Retry handling","prompt":"Add retry handling"}' --run --embed
 ```
 
-`prompt` is required. Optional inputs are `title`, `target_directory`, `documents`,
-`require_verification`, `max_iterations` and `resume_from`. `type: build` is also
-accepted from CLI callers. The cell encompasses the whole repository. The
-[rollout notes](guides/adaptive3/ROLLOUT.md) explain the changed public contract.
+`prompt` is required. The [public inputs](build.yaml) also support a title, target
+directory, documents, verification and queue settings, model overrides, recovery
+and delivery authority. A release reservation requires its own human decision.
 
-Prompts live in `recipes/adaptive3/prompts/`, using empty-sequence includes.
-Standing context is supplied when a session starts. Agents can use `c2j self`
-and the job inspection commands to retrieve selected earlier work. Native outputs
-carry workflow state; files carry actual work, diagnostics and human review content.
-
-Consultation runs inline in the receiving cell's workspace. The receiver writes
-any delivery assignment, which can start a child job. A caught failure enters
-resolution inside the parent job. The [workflow guide](recipes/adaptive3/README.md)
-and [runtime requirements](guides/adaptive3/RUNTIME_REQUIREMENTS.md) distinguish
-implemented recovery from remaining runtime limitations.
+Edit a task brief in [activities/](recipes/adaptive4/activities/). The owner receives
+[standing instructions](recipes/adaptive4/owner/instructions.yaml) at session start.
+An organization can supply build hooks and ask for specialist checks.
+The owner can consult another cell, negotiate an assignment and collect a child
+job's result when needed.
 
 Use the [documentation map](guides/README.md) and
 [general improvement guidance](guides/RECIPE_IMPROVEMENT_GUIDE.md) for recipe work.
@@ -62,7 +56,7 @@ See [creation behavior and failure handling](recipes/create/README.md).
 The helpers still needed by creation remain in [`recipes/kernel/`](recipes/kernel/README.md).
 The old heavy/light build, ticket/job workflows, superpowers family, and their
 exclusive helpers and tests have been removed.
-Adaptive3 is the default build path. The retained Adaptive workflow and shared
+Adaptive4 is the default build path. The retained Adaptive workflow and shared
 helpers live in `recipes/adaptive/`. Adaptive2 has been retired.
 
 ## Tests
@@ -79,7 +73,7 @@ c2j test run --directory . --case-timeout 10m --out-dir .c2/test-results
 
 Deterministic suites mock model responses and declare human answers while exercising
 native artifacts, Git, reviews, child jobs and publication. Public build coverage
-lives in `recipe-tests/adaptive3/`, including repository-improvement hook coverage.
+lives in `recipe-tests/adaptive4/`. Previous-generation regressions have their own fixtures.
 Older Adaptive and shared-helper regressions live in `recipe-tests/adaptive/`.
 Creation coverage is in `recipe-tests/`. Documentation examples are also discovered. Live model/skill checks
 are opt-in with `--include-live` and require configured authentication.
