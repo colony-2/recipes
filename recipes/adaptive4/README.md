@@ -16,7 +16,7 @@ For an authorized change the next activity can be `integrate`. The queue owns as
 | [implement](activities/implement.yaml) | Managed edits, focused checks and the next activity |
 | [verify](activities/verify.yaml) | A standalone candidate check with the exact verification identity |
 | [review](activities/review.yaml) | Candidate verification when applicable, an outcome report, assessment and evidence for delivery |
-| [interview](activities/interview.yaml), [revisit](activities/revisit.yaml) | Private AskMe suggestions or a previously answered question selected for correction |
+| [generate_questions](activities/generate-questions.yaml), [revisit](activities/revisit.yaml) | Private AskMe suggestions or a previously answered question selected for correction |
 | [align](activities/align.yaml) | An introduction, selected work, questions and feedback from one exchange |
 | [ask](activities/ask.yaml) | A specific blocker or required decision and the native reply |
 | [consult](activities/consult.yaml), [negotiate](activities/negotiate.yaml) | Another cell’s evidence, refusal, counterproposal or agreed assignment |
@@ -42,9 +42,22 @@ label: discussing export options
 handoff: null
 ```
 
-The reader can choose, skip, write an alternative, comment or attach an annotated copy. The owner receives the answer and chooses the next activity. A request for more evidence can lead to another research task. A clear direction can lead straight to implementation. An explicit findings-only assignment can finish with the report.
+The reader can choose, skip, write an alternative or comment. The owner receives the answer and chooses the next activity. A request for more evidence can lead to another research task. A clear direction can lead straight to implementation. An explicit findings-only assignment can finish with the report.
 
-Use `interview` when speculative questions would help. It sends the selected Markdown to AskMe and returns suggestions privately. Review them, then write the introduction around the useful subset. In `align`, supply their IDs in reading order, for example `questions: [timing, channel]`. For open comments on attached work use `questions: []`. Select reader-facing files explicitly, overview first. The recipe keeps private working notes out of the form. Generating suggestions and saving a document both leave the choice to contact the reader with the owner.
+Use [`generate_questions`](../../guides/adaptive4/ASKME.md) when speculative questions would help. It sends the selected Markdown to AskMe and returns suggestions privately. Review them, then write the introduction around the useful subset. In `align`, supply their IDs in reading order, for example `questions: [timing, channel]`. Both generated and owner-written questions support up to eight cards. For open comments and annotated uploads use `questions: []`. Select reader-facing files explicitly, overview first. The recipe keeps private working notes out of the form. Generating suggestions and saving a document both leave the choice to contact the reader with the owner.
+
+## Decisions and feedback
+
+Use `align` for feedback. When the job needs a specific decision, select `ask` and name the intended effect in `decision`. C2 chooses the corresponding form.
+
+| Decision | What the reader can do |
+| --- | --- |
+| `clarify` | Supply a missing fact or resolve a blocker. Selecting files gives them a document review. |
+| `start_work` | Decide whether to proceed with a prepared plan and whether to see the result. |
+| `use_tools` | Decide whether to use the proposed packages. |
+| `deliver` | Decide on the reviewed result. For a change, the action explicitly names merge and publication. |
+
+If the assignment already covers delivery and the requester has no release hold, choose `integrate` directly after verification and review. If a release decision is due, put the outcome and the decision in the same exchange. A comment such as “yes” on a revision request leaves the correction open.
 
 ## Change the recipe
 

@@ -1,7 +1,8 @@
 id: adaptive4-decide
 status: >-
-  ${{ sequence.?check.orValue({}).?outputs.orValue({}).?issue.orValue('invalid') == ''
-    ? sequence.resolve.outputs.action.?label.orValue('choosing next step') : 'reconsidering next step' }}
+  ${{ sequence.?check.orValue({}).?outputs.orValue({}).?issue.orValue('invalid') != '' ? 'reconsidering next step' :
+      sequence.resolve.outputs.action.name=='generate_questions' ? 'preparing questions' :
+      sequence.resolve.outputs.action.?label.orValue('choosing next step') }}
 inputs:
   # Only the immediately preceding owner task can supply this instruction.
   continuation: ${{ inputs.?continuation.orValue({}) }}
@@ -26,6 +27,7 @@ sequence:
   include: ./session.yaml
   inputs:
     owner_mode: decision
+    generation_failed: ${{ inputs.last.?generation_failed.orValue(false) }}
     read_only: true
     session: ${{ inputs.session }}
     agent_settings: ${{ inputs.agent_settings }}
@@ -40,6 +42,7 @@ sequence:
         'Preferences: ' + json_stringify(jq([inputs.decisions,inputs.last], '.[1].submission.receipt.submission_id as $id | [.[0].replies[]? | select(.submission==$id) | .preferences[]?]')) : '' }}
       ${{ inputs.record.?recent_dispatches.orValue([]).size()>0 && inputs.record.recent_dispatches[inputs.record.recent_dispatches.size()-1].action=='configure' ? 'Updated cell configuration: ' + json_stringify(inputs.settings) : '' }}
       ${{ vars.landing_guidance }}
+      ${{ jq(inputs.record,vars.decision_context) }}
       ${{ size(inputs.record.?interview.orValue([]))>0 && !has(inputs.last.questions) && (size(inputs.session)==0 || inputs.last.?status.orValue('')=='needs_correction') ? 'Optional AskMe suggestions: ' + json_stringify(inputs.record.interview) : '' }}
       ${{ size(inputs.record.?threads.orValue({}))>0 ? 'Review threads: ' + json_stringify(jq(inputs.record.threads,'[.[] | {review_id,revision,title}] | unique_by(.review_id)')) : '' }}
       ${{ vars.resources }}
@@ -83,12 +86,36 @@ catch:
       session: ${{ inputs.session }}
       visits: ${{ inputs.visits }}
 vars:
-  # Flatten only the schema envelope. The name is already the dispatch state.
+  # Map the requested effect to a form before checking its prerequisites.
   choice: |-
     . as [$reply,$valid] |
     if $valid and ($reply.action.name|type)=="string" and ($reply.instruction|type)=="string" and ($reply.documents|type)=="array"
-    then ($reply | del(.action)) + $reply.action
+    then ($reply | del(.action)) + $reply.action |
+      if .name=="ask" then
+        .presentation=({deliver:"result",start_work:"plan",use_tools:"packages",
+          clarify:(if (.documents|length)>0 then "document" else "question" end)}[.decision])
+        | if .presentation==null then {name:"invalid",instruction:"",documents:[]} else . end
+      else . end
     else {name:"invalid",instruction:"",documents:[]} end
+  decision_context: |-
+    (.recent_dispatches // [] | last) as $last |
+    if $last==null then "" else
+      "Last selection: "+$last.action+(if ($last.status // "")!="" then " ("+$last.status+")" else "" end)+". " +
+      (if .integration.publication.merged_hash then
+         if .consumer.status=="stuck" then "For further diagnosis choose investigate. Respect the requested delivery boundary." else "" end
+       elif .integration.submission_uncertain then ""
+       elif .source=="outcome" and .verified and .candidate.changed and .assessed_stage=="outcome" and .review_due.outcome==null and
+            (.assessment.status|IN("passed","checked","covered","approved_rebase")) then
+         if .pending_correction or (.holds // {} | length)>0 then "Address outstanding corrections or holds before landing."
+         elif .accepted.result.status=="accepted" and
+              (((.reserve_release or .final_review)|not) or
+               (.accepted.result.receipt.actor.kind=="human" and .accepted.result.authorization!="preparation"))
+           then "Delivery is authorized. Choose integrate to land the change when ready."
+         elif .reserve_release or .final_review or (.delivery_authority // {} | length)==0 then
+           "The verified change still needs a delivery decision before merge. Choose ask with decision deliver. Clarification and feedback cannot authorize delivery."
+         else "Check the assignment grant. Choose integrate to land the change within its scope." end
+       else "" end)
+    end
   resources: |-
     Human exchanges: ${{ inputs.interactions }}. ${{ size(inputs.record.documents)>0 ? 'Files: ' + json_stringify(jq(inputs.record.documents,'keys')) : '' }}
   exhausted: The automatic allowance is exhausted. Choose the work you would dispatch with a renewed allowance. The workflow itself opens progress review with that proposed action and asks for renewal. Finish only when the assignment is fulfilled.

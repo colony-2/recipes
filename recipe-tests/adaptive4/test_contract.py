@@ -65,11 +65,15 @@ class ActivityContract(unittest.TestCase):
                       documents=[], label="fixing record", handoff=None)
         for action in [
             {"name": "act", "effect": "edit"},
+            {"name": "interview"},
+            {"name": "ask", "presentation": "question", "need": None,
+             "review_id": None, "offer_renewal": False},
             {"name": "implement", "integration_action": "submit"},
             {"name": "ask", "presentation": "answer", "need": None,
              "review_id": None, "offer_renewal": False},
             {"name": "align", "questions": ["channel", {"question": "Where?", "choices": ["A", "B"]}]},
             {"name": "align", "questions": [{"question": "Where?", "choices": ["A"]}]},
+            {"name": "align", "questions": [str(index) for index in range(9)]},
             {"name": "align", "questions": [], "presentation": "result"},
             {"name": "review"},
             {"name": "wait", "job": ""},
@@ -81,7 +85,7 @@ class ActivityContract(unittest.TestCase):
         # Mocked operation responses can claim validity without checking the JSON.
         seen = set()
         validator = jsonschema.Draft202012Validator(SCHEMA)
-        for suite in HERE.glob("*.test.yaml"):
+        for suite in [*HERE.glob("*.test.yaml"), *HERE.glob("*.live.yaml")]:
             for item in nodes(yaml.safe_load(suite.read_text())):
                 if "action" not in item or "instruction" not in item:
                     continue
@@ -92,7 +96,40 @@ class ActivityContract(unittest.TestCase):
                         self.assertEqual(run_filter(CHOICE, [item, True])["name"], name)
                         seen.add(name)
         self.assertTrue({"investigate", "implement", "review", "integrate", "ask",
-                         "research", "align", "interview", "finish", "check_delivery"} <= seen)
+                         "research", "align", "generate_questions", "finish", "check_delivery"} <= seen)
+
+    def test_decision_effect_selects_form_independently_of_the_message(self):
+        for decision, docs, kind in [
+            ("deliver", [], "result"), ("deliver", ["review/outcome.md"], "result"),
+            ("clarify", [], "question"), ("clarify", ["review/report.md"], "document"),
+            ("start_work", [], "plan"), ("use_tools", [], "packages"),
+        ]:
+            need = None
+            if decision == "clarify":
+                need = dict(kind="blocker", evidence="Cannot reach the target.", consequence="Delivery is blocked.")
+            message = dict(action=dict(name="ask", decision=decision, need=need, review_id=None,
+                                       offer_renewal=False), label="awaiting decision", documents=docs,
+                           instruction="What should happen before we merge?", handoff=None)
+            with self.subTest(decision=decision, docs=docs):
+                jsonschema.validate(message, SCHEMA)
+                self.assertEqual(run_filter(CHOICE, [message, True])["presentation"], kind)
+
+    def test_guidance_tracks_the_actual_release_and_consumer_state(self):
+        program = recipe("owner/decide")["vars"]["decision_context"]
+        approval = dict(status="accepted", authorization="preparation", receipt={"actor": {"kind": "human"}})
+        outcome = dict(source="outcome", verified=True, assessed_stage="outcome",
+                       assessment={"status": "passed"}, candidate={"changed": True},
+                       reserve_release=True, accepted={"result": approval},
+                       recent_dispatches=[{"action": "integrate", "status": "needs_correction"}])
+        guidance = run_filter(program, outcome)
+        self.assertIn("integrate (needs_correction)", guidance)
+        self.assertIn("decision deliver", guidance)
+        outcome["accepted"]["result"].pop("authorization")
+        self.assertIn("Choose integrate", run_filter(program, outcome))
+        outcome.update(integration={"publication": {"merged_hash": "abc"}}, consumer={"status": "stuck"})
+        guidance = run_filter(program, outcome)
+        self.assertIn("choose investigate", guidance)
+        self.assertNotIn("Choose integrate", guidance)
 
     def test_alignment_checks_suggestions_and_authored_questions_before_sending(self):
         select = recipe("activities/align")["vars"]["select_cards"]

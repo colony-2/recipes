@@ -33,6 +33,7 @@ and deployment checks. The [Adaptive4 activity reference](../recipes/adaptive4/R
 | --- | --- | --- |
 | Understand the current build | [Adaptive process](../ADAPTIVE_BUILD_PROCESS.md), [Adaptive4 implementation](../recipes/adaptive4/README.md) | [Public build inputs](../build.yaml), [cell creation](../recipes/create/README.md) |
 | Evolve the default build | [Design principles](adaptive4/PRINCIPLES.md) | [Behavior evaluations](adaptive4/BEHAVIOR_EVALUATIONS.md), [owner instructions](../recipes/adaptive4/owner/instructions.yaml) |
+| Configure AskMe | [Compatible gateways and tenant settings](adaptive4/ASKME.md) | [Provider and Cortex checks](adaptive4/ASKME.md#reproduce-the-checks) |
 | Maintain Adaptive3 | [Design principles and primitives](adaptive3/PRINCIPLES.md), [retirement inventory](adaptive3/RETIREMENT.md) | Approval scope, test statements, stage handoffs and module boundaries |
 | Author or change a recipe | [Authoring guide](RECIPE_AUTHORING_GUIDE.md), [starter guide](RECIPE_STARTER_GUIDE.md) | [CLI guide](C2J_USER_GUIDE.md), [schema v2 migration](IMPLEMENTATION_RECIPE_SCHEMA_V2.md) |
 | Wire state, sequences, and values | [Node scope](NODE_SCOPE_SPEC.md), [template cheatsheet](TEMPLATE_REFERENCE_CHEATSHEET.md) | [State machines](STATE_MACHINE_GUIDE.md), [sequences](SEQUENCE_GUIDE.md), [template resolution](template_resolution.md), [CEL functions](CEL_FUNCTIONS.md) |

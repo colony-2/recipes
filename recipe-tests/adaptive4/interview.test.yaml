@@ -2,14 +2,14 @@ recipe: sequence-observer.yaml
 cases:
 - id: owner-generates-interviews-and-reports-without-exposing-private-sources
   type: integration_case
-  inputs:
+  inputs: &request
     request: Ask me about notification preferences, then summarize.
     record:
       settings: {}
       documents:
         review/research.md: {kind: value, name: review/research.md, format: text, value: 'Delivery channel comparison.'}
         alignment/current.md: {kind: value, name: alignment/current.md, format: text, value: 'Private alert planning.'}
-  runtime:
+  runtime: &runtime
     cells:
       root:
         file_sources:
@@ -24,14 +24,15 @@ cases:
       response: {direction: send, feedback: '', attachments: [], settings: {q1: other, other1: Work email only.}}
   mocks:
     ops:
-    - match: &owner {selector: 'nix:github:colony-2/c2ops/published#codex'}
+    - &generate
+      match: &owner {selector: 'nix:github:colony-2/c2ops/published#codex'}
       behavior:
         mode: return
         outputs:
           status: completed
           output_schema_valid: true
           response: &ask
-            action: {name: interview}
+            action: {name: generate_questions}
             instruction: Explore notification choices.
             handoff: null
             label: preparing questions
@@ -52,10 +53,11 @@ cases:
           output_schema_valid: true
           response:
             <<: *ask
-            action: {name: ask, presentation: question, need: {kind: scope, evidence: Confirm alerts., consequence: Determines timing.}, review_id: null, offer_renewal: false}
+            action: {name: ask, decision: clarify, need: {kind: scope, evidence: Confirm alerts., consequence: Determines timing.}, review_id: null, offer_renewal: false}
             instruction: Are those the preferences you meant?
             documents: []
-    - match: *owner
+    - &finish
+      match: *owner
       behavior:
         mode: return
         outputs:
@@ -67,10 +69,11 @@ cases:
             handoff: null
             label: finishing
             documents: []
-    - match: {op: command_execution}
+    - &command
+      match: {op: command_execution}
       repeat: true
       behavior: {mode: passthrough}
-    - match: {selector: 'git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e'}
+    - match: &askme {selector: 'git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e'}
       behavior:
         mode: return
         outputs:
@@ -94,7 +97,8 @@ cases:
               text: How soon?
               options: [{id: immediately, label: Right away}, {id: daily, label: Daily}]
               requires: []
-    - match: {selector: ./recipes/adaptive4/review-v2}
+    - &form
+      match: {selector: ./recipes/adaptive4/review-v2}
       repeat: true
       behavior: {mode: passthrough}
   assertions:
@@ -106,9 +110,71 @@ cases:
       reviews[0].form.request.question.startsWith('A daily digest') &&
       reviews[0].form.request.overview_document_id=='review/research.md' &&
       size(reviews[0].form.request.documents)==1 &&
-      reviews[0].form.request.directions.map(d,d.id)==['send'] &&
+      reviews[0].form.request.directions.map(d,d.id)==['send'] && !reviews[0].form.request.directions[0].allow_attachments &&
       calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('Work email only.') &&
         c.inputs.inputs.prompt.contains('"kind":"skip"') &&
         c.inputs.inputs.prompt.contains('Human exchanges: 1')) &&
       calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('Scope has already had')) &&
       size(outputs.result.reviews)==0 && size(outputs.result.artifact_refs)==1 && 'review/research.md' in outputs.result.artifact_refs
+- id: missing-tenant-key-offers-direct-alignment-without-an-immediate-retry
+  type: integration_case
+  inputs: *request
+  runtime: &unavailable
+    <<: *runtime
+    secrets: {}
+    responses:
+    - <<: *answer
+      response: {direction: send, feedback: '', attachments: [], settings: {q0: '1'}}
+  mocks:
+    ops:
+    - *generate
+    - &authored
+      match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *ask
+            action:
+              name: align
+              questions: [{question: 'Where should alerts go?', choices: [Push, Email]}]
+            instruction: We can send alerts to your phone or inbox.
+            label: discussing alert delivery
+            documents: []
+    - *finish
+    - *command
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && !calls.exists(c,c.node_path.endsWith('/askme/generate')) &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('could not access the tenant secret ask_api_key') &&
+        !c.inputs.inputs.output.schema.properties.action.anyOf.exists(v,'generate_questions' in v.properties.name.enum)) &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('Email') &&
+        c.inputs.inputs.output.schema.properties.action.anyOf.exists(v,'generate_questions' in v.properties.name.enum)) &&
+      outputs.result.summary=='Recorded your notification choices.'
+- id: provider-error-does-not-expose-response-or-trigger-a-retry
+  type: integration_case
+  inputs: *request
+  runtime:
+    <<: *unavailable
+    secrets: {ask_api_key: synthetic-key}
+  mocks:
+    ops:
+    - *generate
+    - *authored
+    - *finish
+    - *command
+    - match: *askme
+      behavior: {mode: fail, error: {message: private-provider-response}}
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && size(calls.filter(c,c.node_path.endsWith('/askme/generate')))==1 &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('ask_api_base_url') &&
+        !c.inputs.inputs.output.schema.properties.action.anyOf.exists(v,'generate_questions' in v.properties.name.enum)) &&
+      !calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('private-provider-response')) &&
+      outputs.result.summary=='Recorded your notification choices.'

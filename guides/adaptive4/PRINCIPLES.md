@@ -56,7 +56,7 @@ Delegating a step leaves the owner responsible for the whole job. Keep the reque
 
 When work comes back half done, use what succeeded and own the gap. Repair the work, choose another authorized route, or involve the cell that can finish it. For example, if Infra owes a deployed VM and the worker delivers an inventory plan, keep the inventory work and carry deployment through to evidence that the VM exists. A worker needing direction is ordinarily the owner’s responsibility.
 
-Use `align` at any point to invite feedback on the work. Use `ask` when the job needs a specific decision or an action only the requester can take. If blocked, explain what remains owed, what the owner tried, the viable options and which one it recommends. Carry the answer through the remaining work. At completion, compare the delivered result and evidence with the current assignment.
+Use `align` at any point to invite feedback on the work. Use `ask` when the job needs a specific decision or an action only the requester can take. Choose the [decision by its effect](../../recipes/adaptive4/README.md#decisions-and-feedback). If a release decision is due, offer it alongside the verified result in one exchange. If blocked, explain what remains owed, what the owner tried, the viable options and which one it recommends. Carry the answer through the remaining work. At completion, compare the delivered result and evidence with the current assignment.
 
 The owner compares the proposed revision with the last version the person saw and reads their approval and latest reply. It can continue under that approval, repair the work, or ask about a new tradeoff. Honor a request to see the final result.
 
@@ -84,7 +84,7 @@ A job is one durable recipe execution in a cell. A primary job tracks its ticket
 | Research | Reader-facing findings, alternatives, uncertainties and recommendation |
 | Implement | Edited candidate, focused checks and the next activity |
 | Verify or review | Verification identity, hook results, report and applicable findings |
-| Interview | Optional private AskMe suggestions |
+| Generate questions | Optional private [AskMe suggestions](ASKME.md) |
 | Align or ask | The material presented and a sourced reply, with preferences separate from authority |
 | Consult, negotiate or delegate | Peer position, agreement or child assignment |
 | Integrate or check delivery | Merge, publication or consumer receipts |

@@ -1,6 +1,6 @@
 id: askme
-# Pin the V1 generator. Only the chosen Markdown and submitted preferences
-# go to the provider. Graph state and source bindings stay in this job.
+# The provider receives the assignment, focus, selected Markdown and prior
+# submitted preferences. Graph state and source bindings stay in this job.
 inputs:
   request: ${{ inputs.request }}
   instruction: ${{ inputs.instruction }}
@@ -84,7 +84,10 @@ sequence:
   catch:
   - when: failure.kind != 'cancellation'
     continue:
-      outputs: {packet: null}
+      # Return a bounded diagnosis without copying provider errors or request data.
+      outputs:
+        packet: null
+        missing_key: ${{ failure.message.contains('required secret unavailable') }}
 - id: navigate
   when: has(sequence.generate) && sequence.generate.outputs.packet!=null
   include: ./askme-navigate.yaml
@@ -100,7 +103,11 @@ sequence:
 outputs:
   result: >-
     ${{ has(sequence.navigate) ? sequence.navigate.outputs.result : has(sequence.generate) ?
-        {'status':'stuck','summary':'AskMe generation failed. Inspect the task and tenant settings, or write questions directly with Align. No answers were collected.'} :
+        {'status':'stuck','generation_failed':true,'summary':
+          (sequence.generate.outputs.?missing_key.orValue(false) ?
+           'AskMe could not access the tenant secret ask_api_key.' :
+           'AskMe generation failed. Check ask_model, ask_api_base_url and access to ask_api_key.') +
+          ' No questions were sent and no other activity ran. Choose the intended work or write questions directly with align.'} :
         {'status':'needs_correction','summary':sequence.bundle.outputs.stdout} }}
   patch: >-
     ${{ has(sequence.navigate) ? jq([sequence.navigate.outputs.patch,{'interview_sources':inputs.documents}],'add') : {} }}

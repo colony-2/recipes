@@ -1,0 +1,84 @@
+# Use the pinned AskMe HTTPS fixture. See guides/adaptive4/ASKME.md.
+live: true
+recipe: sequence-observer.yaml
+cases:
+- id: compatible-chat-completions-generates-a-real-alignment-form
+  type: integration_case
+  inputs:
+    request: Explore alert timing and history.
+    record:
+      settings: {}
+      documents:
+        alignment/alerts.md: {kind: value, name: alignment/alerts.md, format: text, value: Choose an alert frequency and delivery channel.}
+        review/history.md: {kind: value, name: review/history.md, format: text, value: Decide how long to keep old alerts.}
+  runtime:
+    config:
+      ask_model: fixture-model
+      ask_api_base_url: https://localhost:8443/v1
+      ask_cache_mode: implicit
+      ask_provider: test_gateway
+    secrets: {ask_api_key: synthetic-key}
+    cells:
+      root:
+        file_sources:
+          recipes/adaptive4/review-v2/op.yaml: ../../recipes/adaptive4/review-v2/op.yaml
+          recipes/adaptive4/review-v2.py: ../../recipes/adaptive4/review-v2.py
+    responses:
+    - node_path: sequence-observer/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/align/align/adaptive4-align/present/adaptive4-exchange-form/show/adaptive4-present/ask
+      actor: {kind: human, id: requester}
+      response: {direction: send, feedback: '', attachments: [], settings: {q0: '0', q1: '1'}}
+  mocks:
+    ops:
+    - match: &owner {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs: &ok
+          status: completed
+          output_schema_valid: true
+          response: &choice
+            action: {name: generate_questions}
+            label: preparing questions
+            documents: [alignment/alerts.md, review/history.md]
+            handoff: null
+            instruction: Explore notification timing and retention.
+    - match: *owner
+      behavior:
+        mode: return
+        outputs:
+          <<: *ok
+          response:
+            <<: *choice
+            action: {name: align, questions: [frequency, history]}
+            label: discussing alerts
+            documents: [review/history.md]
+            instruction: A daily digest reduces interruptions. A longer history helps readers retrieve older alerts.
+    - match: *owner
+      behavior:
+        mode: return
+        outputs:
+          <<: *ok
+          response:
+            <<: *choice
+            action: {name: finish, job: null, return_patch: false}
+            label: reporting choices
+            documents: []
+            instruction: Recorded the alert preferences.
+    - match: {selector: 'git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e'}
+      behavior: {mode: passthrough}
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {selector: ./recipes/adaptive4/review-v2}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && size(reviews[0].form.request.settings)==4 &&
+      calls.exists(c,c.node_path.endsWith('/askme/generate') &&
+        c.inputs.inputs.model=='fixture-model' && c.inputs.inputs.provider=='test_gateway' &&
+        c.inputs.inputs.api_base_url=='https://localhost:8443/v1' && c.inputs.inputs.cache_mode=='implicit') &&
+      reviews[0].form.request.settings[0].label=='How soon should alerts arrive?' &&
+      !reviews[0].form.request.directions[0].allow_attachments &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('provider_audited') &&
+        c.inputs.inputs.prompt.contains('One year')) &&
+      outputs.result.summary=='Recorded the alert preferences.'

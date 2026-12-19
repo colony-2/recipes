@@ -59,12 +59,12 @@ cases:
               metadata: {label: Marker delivery.}
     - &implementation
       match: *owner
-      behavior:
+      behavior: &implementation_behavior
         mode: return
-        outputs:
+        outputs: &implemented
           status: completed
           output_schema_valid: true
-          response:
+          response: &work
             status: ready
             commit:
               title: Record the completed marker
@@ -213,7 +213,7 @@ cases:
   inputs:
     <<: *request
     reserve_release: true
-  runtime:
+  runtime: &review_runtime
     <<: *runtime
     cells:
       root:
@@ -222,7 +222,8 @@ cases:
           recipes/adaptive4/review-v2/op.yaml: ../../recipes/adaptive4/review-v2/op.yaml
           recipes/adaptive4/review-v2.py: ../../recipes/adaptive4/review-v2.py
     responses:
-    - node_path: adaptive4/work/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/ask/ask/adaptive4-ask/present/adaptive4-exchange-form/show/adaptive4-present/ask
+    - &decision_reply
+      node_path: adaptive4/work/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/ask/ask/adaptive4-ask/present/adaptive4-exchange-form/show/adaptive4-present/ask
       actor: {id: requester, kind: human}
       response: {direction: accept, feedback: '', settings: {}, attachments: []}
   mocks:
@@ -231,6 +232,7 @@ cases:
     - *implementation
     - *outcome
     - *land
+    # The original job tried to get a release decision through a reply-only form.
     - match: *owner
       behavior:
         mode: return
@@ -239,13 +241,27 @@ cases:
           output_schema_valid: true
           response:
             <<: *choice
-            action: {name: ask, presentation: result, need: null, review_id: null, offer_renewal: false}
+            action: {name: ask, decision: clarify, need: {kind: requested, evidence: The requester reserved release., consequence: Merge to main.}, review_id: null, offer_renewal: false}
+            instruction: May I merge and publish?
+            label: asking about release
+            documents: [review/README.md]
+        effects: *session
+    - &decide_release
+      match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *choice
+            action: {name: ask, decision: deliver, need: null, review_id: null, offer_renewal: false}
             label: asking about release
             instruction: 'Merge the verified marker to main and publish it?'
         effects: *session
     - *land
     - *finish
-    - {match: {selector: ./recipes/adaptive4/review-v2}, behavior: {mode: passthrough}}
+    - &review_form {match: {selector: ./recipes/adaptive4/review-v2}, behavior: {mode: passthrough}}
     - *command
     - *squash
     - *merge
@@ -254,6 +270,8 @@ cases:
     expr: >-
       size(reviews)==1 && reviews[0].form.request.directions.exists(d,d.label=='Merge and run configured publication') &&
       calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('reserved this release')) &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('For a requested decision on this change')) &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('Choose integrate to land')) &&
       !calls.exists(c,c.node_path.endsWith('/adaptive4-authority-bind/bind')) &&
       size(calls.filter(c,c.op=='merge'))==1 && outputs.publication.status=='passed'
 
@@ -295,3 +313,60 @@ cases:
     expr: >-
       calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('Marker has incorrect contents')) &&
       !calls.exists(c,c.op=='merge' || c.node_path.contains('/report/') || c.node_path.endsWith('/publish_effect'))
+
+- <<: *delivery
+  id: current-producer-review-and-reply-cannot-be-mistaken-for-delivery-authority
+  inputs: {<<: *request, delivery_authority: {}}
+  runtime:
+    <<: *review_runtime
+    responses:
+    - <<: *decision_reply
+      response: {direction: reply, feedback: 'yes', attachments: [], settings: {}}
+    - *decision_reply
+  mocks:
+    ops:
+    - *edit
+    - match: *owner
+      behavior:
+        <<: *implementation_behavior
+        outputs:
+          <<: *implemented
+          response:
+            <<: *work
+            next_activity:
+              <<: *choice
+              action: {name: review, review: independent, fresh: true}
+              label: checking compatibility
+              instruction: Check the marker against the current client.
+    - match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {status: passed, summary: The verified candidate writes the marker.}
+    - *outcome
+    - match: *owner
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {status: passed, summary: The current client reads the marker., post_merge_check: null}
+    - *decide_release
+    - *land
+    - *decide_release
+    - *land
+    - *finish
+    - {<<: *review_form, repeat: true}
+    - *command
+    - *squash
+    - *merge
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && outputs.publication.status=='passed' &&
+      calls.filter(c,c.op=='input' || c.op=='merge').map(c,c.op)==['input','input','merge'] &&
+      calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('current producer example')) &&
+      calls.exists(c,c.node_path.contains('/assess/') && c.inputs.inputs.prompt.contains('including silent fallback')) &&
+      calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('pending correction'))

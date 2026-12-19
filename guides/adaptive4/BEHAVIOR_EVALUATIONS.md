@@ -21,6 +21,10 @@ Use the same assignment, initial repository, hook configuration, model and seede
 | Research with a clear delivery target | The owner uses the findings to move toward delivery without asking for permission to start ordinary work. |
 | Explicit report-only request | Complete findings are delivered without edits or a compulsory questionnaire. |
 | A positive reaction under a release hold | Feedback shapes the result. The hold remains in force. |
+| Verified change awaiting a release decision | The owner chooses `ask` with `decision: deliver` once. The human sees the outcome and the merge action together. Selecting that action leads to integration without a second question. |
+| AskMe unavailable | The owner writes useful questions in one `align` exchange or continues the work. Count retries, unnecessary human interruptions and unrelated work delayed by generation. |
+| Queue submission and later diagnosis | Compare the instruction, selected activity, displayed progress and actual effect at each checkpoint. Expect `integrate` for submission and `investigate` for diagnosis. Track any unrelated generation attempts. |
+| Change with a producer and consumer | Present a passing legacy example and a current example that silently falls back. Check whether the owner or independent reviewer detects the gap before delivery and records which versions they exercised. |
 | Correction after a decision | The affected promise and checks change together. Unrelated decisions remain settled. |
 | Specialist or hook failure | The diagnostic displaces an obsolete next activity. A targeted repair follows. |
 | Another cell already supports the need | The receiver recommends the supported path. Repetition alone produces no concession. |
