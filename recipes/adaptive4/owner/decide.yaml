@@ -27,7 +27,7 @@ sequence:
   include: ./session.yaml
   inputs:
     owner_mode: decision
-    generation_failed: ${{ inputs.last.?generation_failed.orValue(false) }}
+    unavailable: &unavailable ${{ jq([inputs.record,inputs.resume_from,context.workflow.job_id,inputs.last],vars.exclusions) }}
     read_only: true
     session: ${{ inputs.session }}
     agent_settings: ${{ inputs.agent_settings }}
@@ -58,10 +58,12 @@ sequence:
   include: ./check.yaml
   inputs:
     action: ${{ sequence.resolve.outputs.action }}
+    unavailable: *unavailable
     valid: ${{ sequence.resolve.outputs.action.name!='invalid' }}
     record: ${{ inputs.record }}
     settings: ${{ inputs.settings }}
 outputs:
+  unavailable: *unavailable
   interactions: ${{ inputs.interactions }}
   visits: ${{ inputs.visits }}
   patch: >-
@@ -86,11 +88,31 @@ catch:
       session: ${{ inputs.session }}
       visits: ${{ inputs.visits }}
 vars:
+  # Use these same exclusions at dispatch, including for a saved work continuation.
+  exclusions: |-
+    . as [$r,$prior,$job,$last] |
+    $r.human_instruction as $h |
+    {withdraw:
+       (if $h.receipt.actor.kind=="human" and (($h.receipt.submission_id // "")|length)>0 and
+           ($h.job_id // $job)==$job and
+           ($h.direction=="withdraw" or
+             (($h.direction=="reply" or $h.direction=="send") and (($h.message // "")|test("\\S")) and
+              $h.receipt.submission_id==$r.reviews[-1].receipt.submission_id))
+        then null else "This assignment has no recorded withdrawal. For a completed answer choose finish. Otherwise continue the requested work." end),
+     revisit:
+       (if $r.askme.packet and (($r.askme.active // {})|length)>0 then null
+        else "There is no answered AskMe card to revisit. Apply the feedback directly." end),
+     recover_publication:
+       (if ($prior // "")!="" and $r.implementation==null then null
+        else "Publication recovery needs an earlier job and its merged change. Use finish for a completed explanation." end),
+     generate_questions:
+       (if $last.generation_failed then "AskMe generation failed. Write the questions directly with align or continue work." else null end)}
+    | with_entries(select(.value!=null))
   # Map the requested effect to a form before checking its prerequisites.
   choice: |-
     . as [$reply,$valid] |
-    if $valid and ($reply.action.name|type)=="string" and ($reply.instruction|type)=="string" and ($reply.documents|type)=="array"
-    then ($reply | del(.action)) + $reply.action |
+    if $valid and ($reply.next_step.activity|type)=="string" and ($reply.instruction|type)=="string" and ($reply.documents|type)=="array"
+    then ($reply | del(.next_step)) + ($reply.next_step | .name=.activity | del(.activity)) |
       if .name=="ask" then
         .presentation=({deliver:"result",start_work:"plan",use_tools:"packages",
           clarify:(if (.documents|length)>0 then "document" else "question" end)}[.decision])
@@ -129,7 +151,7 @@ vars:
   current_work: |-
     {source, kind, revision:.alignment_revision, work_status:.work.status,
      team_guidance:(.team_guidance | if . then {source,summary} else null end),
-     recent:[.recent_dispatches[]? | {action,subject,status}][-4:],
+     recent:[.recent_dispatches[]? | {action,subject,status,summary}][-4:],
      latest_human_direction:(.human_instruction.message | if . then .[:500] else null end),
      delivery_authority:(.delivery_authority | if .effect then {effect,branch} else null end),
      pending_correction, holds, interview_packet:.askme.packet.packet_id, active_answers:.askme.active,

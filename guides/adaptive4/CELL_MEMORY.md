@@ -40,7 +40,7 @@ Keep source receipts and discussion in the job. Omit names, email addresses and 
 For example, the owner can return this next activity from implementation.
 
 ```yaml
-action: {name: remember, source: assignment}
+next_step: {activity: remember, source: assignment}
 instruction: Compare alternatives before recommending a design for nontrivial changes.
 label: recording team preferences
 documents: []

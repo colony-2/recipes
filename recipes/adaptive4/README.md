@@ -31,6 +31,16 @@ The last activity, `finish`, publishes a [final result](../../guides/RESULT_V1.m
 | [recover_publication](activities/recover-publication.yaml), [upgrade](activities/upgrade.yaml) | An earlier landing with its authorization or a revision handoff |
 | [finish](activities/finish.yaml), [withdraw](activities/withdraw.yaml) | The final account, selected evidence and any sourced withdrawal |
 
+## How a choice reaches C2
+
+The owner writes the objective or answer in `instruction` and selects `next_step.activity` with its parameters. Work reports put the same choice in `then`. C2 records the result and checks the proposed activity against the updated job before dispatch. It never guesses the action from the prose.
+
+Keep `activity` first in **every** variant, including when properties are alphabetized. For example, an owner choosing `finish` sees `activity`, `job`, then `return_patch`. The [selection evaluations](../../guides/adaptive4/BEHAVIOR_EVALUATIONS.md#next-activity-selection) explain why this order matters.
+
+Revisit requires an answered AskMe card. Publication recovery requires an earlier job. Withdraw needs a human receipt for this assignment. For a stop request typed in the latest feedback, quote the complete comment in `withdrawal_quote`. C2 verifies the source and exact text. The owner judges whether those words actually stop the assignment. A child's cancellation applies to the child.
+
+The same checks apply to saved choices. Two consecutive rejections start a fresh owner session with the job's evidence and human replies. A third rejection opens progress review. The requester can continue, redirect or withdraw.
+
 ## Team preferences
 
 Use [cell memory](../../guides/adaptive4/CELL_MEMORY.md) for recurring preferences such as comparing alternatives before a substantial design or attaching the full document to a short alignment exchange. One clear contributor statement can be enough. After an implementation change, choose `remember` before `review` when a new default belongs in `AGENTS.md`. Review checks the combined change. A preference never authorizes delivery.
@@ -40,8 +50,8 @@ Use [cell memory](../../guides/adaptive4/CELL_MEMORY.md) for recurring preferenc
 Use `research` to explore options for a person to read. Keep the full report even when the next activity is implementation. If the direction is open, return the report and an `align` instruction together. For example, the following next activity gives the reader enough context to respond without opening the report.
 
 ```yaml
-action:
-  name: align
+next_step:
+  activity: align
   questions:
   - question: Where should we take this next?
     choices: [Explore other options, Benchmark both approaches, Build the batched exporter]

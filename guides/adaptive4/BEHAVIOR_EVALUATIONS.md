@@ -43,3 +43,23 @@ Run two jobs with different requesters in the same fixture cell. In the first, h
 Start the second job from the resulting checkout with a fresh owner. Request a substantial change without mentioning the preference or sharing history. Does the owner compare plausible alternatives before committing to a design? Repeat on a mechanical edit, and with an explicit exception for this job. Expect the owner to respect scope and avoid duplicating the preference. Compare against the same tasks on the earlier checkout. Track missed lessons, needless changes to guidance and extra questions.
 
 The [native suites](../../recipe-tests/adaptive4/) use scripted responses. They check routing, effects, schema and checkpoint behavior. They cannot measure whether a model will select the right activity or ask a useful question on its own.
+
+## Next activity selection
+
+Start from the [case set](../../recipe-tests/adaptive4/selection_cases.yaml). Each case gives the owner the facts available at one checkpoint. Its source identifies an observed job, a variation or a control. The grader keeps the expected effect, counterexamples and source references outside the prompt. It uses the recipe's menu filter, schema and choice resolver. A valid reply can still fail by asking for clarification when release authority is needed, skipping a report, or addressing a child in the wrong cell.
+
+The [verify hook](../../.c2/recipes/hooks/build/verify.yaml) runs [the shared test script](../../scripts/test-recipes.sh). Every run checks both property orders, the eligibility of the choices, known good and bad answers, and native scripted transitions. The offline score in `tests.log` describes fixtures. Only a sampled run measures model selection.
+
+From the repository root, run these commands with Python, PyYAML, jsonschema and jq. The second command uses a configured Codex CLI and consumes model calls. Use a new output filename for each run.
+
+```sh
+python3 -B recipe-tests/adaptive4/selection_eval.py --verify
+python3 -B recipe-tests/adaptive4/selection_eval.py --live /tmp/owner-choices.jsonl
+python3 -B recipe-tests/adaptive4/selection_eval.py --grade /tmp/owner-choices.jsonl
+```
+
+Repeat `--case ID` to select a subset. The saved format is one `{"id":"…","reply":{…}}` row per case, with the full structured reply. Missing, duplicate or extra cases invalidate the comparison. A failed model call stays in the sample. Live probes run in fresh empty directories with read-only settings. They never dispatch a proposal, submit a change or contact the requester.
+
+When adding a case, write down the expected observable effect before looking at new samples. Preserve a plausible wrong choice. Include a nearby case where that choice is right. State the cell name, prior decisions, queue history and available documents when they affect the result. Use `mode: implementation` to test the complete work report and its continuation. Inspect the prose separately for factual quality and agreement with the selected activity.
+
+For a production mismatch, compare the ordered properties in the recorded Codex input, the last completed assistant message in `stdout.jsonl`, `stderr.txt`, any schema repair and the dispatched effect. Report single-session retries separately from independent trials. The [December investigation](../audits/2026-12-20/next-activity/implementation.md) shows why checking the final decoded object alone can miss a recurring failure.

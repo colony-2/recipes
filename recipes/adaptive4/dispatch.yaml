@@ -1,5 +1,6 @@
 id: adaptive4-dispatch
 inputs:
+  unavailable: ${{ inputs.?unavailable.orValue({}) }}
   work_context: ${{ inputs.?work_context.orValue('') }}
   action: ${{ inputs.action }}
   session: ${{ inputs.?session.orValue({}) }}
@@ -20,7 +21,7 @@ inputs:
   agent_settings: ${{ inputs.agent_settings }}
 vars:
   update_record: |-
-    . as [$record,$patch,$action,$result,$failures] |
+    . as [$record,$patch,$action,$result] |
     (if $result.submission.receipt then
       (($result.question // "") + " — " + ($result.submission.response.direction // "") + " " + ($result.submission.response.feedback // ""))
      else ($result.summary // $result.status // $action.instruction // "") end) as $summary |
@@ -31,11 +32,13 @@ vars:
     (if $action.name=="integrate" and ($record.delivery_authority // {} | length)>0 and $result.status!="needs_correction" then
        {landing_due:($result.status!="ready")} else {} end) +
     (if $result.status!="needs_correction" and ($action.handoff // "")!="" then {handoff:$action.handoff} else {} end) +
-    {choice_failures:$failures,
+    {choice_failures:(if $result.status=="needs_correction" and $result.submission.receipt.actor.kind!="human"
+                       then ($record.choice_failures // 0)+1 else 0 end),
       recent_dispatches:((($record.recent_dispatches // []) +
         [{action:$action.name,subject:$action.presentation,revision:($patch.alignment_revision // $record.alignment_revision),status:($result.status // ""),summary:($summary|tostring|.[:600]),job:($action.job // ($result.job | select(type=="string")) // null)}]) | .[-6:])}
   route: >-
-    ${{ inputs.visits>inputs.budget || (inputs.action.name=='invalid' && inputs.record.?choice_failures.orValue(0)>=2) ? 'progress_review' :
+    ${{ inputs.visits>inputs.budget || inputs.record.?choice_failures.orValue(0)>=3 ||
+        (inputs.issue!='' && inputs.record.?choice_failures.orValue(0)>=2) ? 'progress_review' :
         inputs.issue!='' ? 'rejected' : inputs.action.name=='finish' && inputs.action.?return_patch.orValue(false) ? 'export_patch' : inputs.action.name }}
   selected: >-
     ${{ jq([inputs.record.documents,inputs.action.documents], '.[1] as $keys | .[0] | with_entries(select(.key as $k | $keys | index($k)))') }}
@@ -162,8 +165,7 @@ outputs:
     ${{ size(states[vars.route].outputs.?session.orValue({}))>0 ? states[vars.route].outputs.session : inputs.session }}
   record: >-
     ${{ jq([inputs.record,states[vars.route].outputs.?patch.orValue({}),
-      vars.route=='progress_review' ? {'name':'progress_review','handoff':inputs.action.?handoff.orValue('')} : inputs.action,states[vars.route].outputs.result,
-      vars.route!='progress_review' && inputs.action.name=='invalid' ? inputs.record.?choice_failures.orValue(0)+1 : 0],vars.update_record) }}
+      vars.route=='progress_review' ? {'name':'progress_review','handoff':inputs.action.?handoff.orValue('')} : inputs.action,states[vars.route].outputs.result],vars.update_record) }}
   visits: >-
     ${{ (vars.route=='progress_review' && inputs.visits>=inputs.budget) || states[vars.route].outputs.?renewed.orValue(false) ? 0 : inputs.visits }}
   budget: >-
@@ -182,7 +184,7 @@ catch:
         subject:$a.presentation,status:"stuck",need:$a.need,change:$a.change,summary:$message} | with_entries(select(.value!=null))') }}
       record: >-
         ${{ jq([inputs.record,inputs.action.name in ['implement','verify','review','packages'] ? {'verified':false,'verification':{},'assessment':{} } : {},
-          inputs.action,{'status':'stuck','summary':failure.message},inputs.record.?choice_failures.orValue(0)],vars.update_record) }}
+          inputs.action,{'status':'stuck','summary':failure.message}],vars.update_record) }}
       visits: ${{ inputs.visits }}
       budget: ${{ inputs.budget }}
       exported: false

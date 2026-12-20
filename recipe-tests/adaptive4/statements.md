@@ -2,6 +2,17 @@
 
 | Priority | Level and dependencies | Files | Expected behavior |
 | --- | --- | --- | --- |
+| High | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | A human can withdraw through direct feedback. A fabricated stop instruction or an ordinary response without cited withdrawal evidence cannot close the job. |
+| High | Integration, c2j | loop.yaml, checkpoints.test.yaml | Three rejected questions without a human receipt lead directly to progress review before the owner can propose a fourth activity. |
+| High | Unit, Python and jq | selection_eval.py, test_selection.py | A new same-cell assignment must target the actual cell and start a new thread. A placeholder or an existing thread fails this probe. |
+| High | Unit, Python and jq | selection_eval.py, test_selection.py | A first queue submission can use the configured default or explicit submit. Recovery requires an earlier attempt. |
+| Critical | Unit, Python and jq | owner/activities.yaml, test_selection.py | Every activity stays selectable after the same first property. The instruction precedes selection, and the result precedes the next choice in work reports. |
+| Critical | Integration, c2j | owner/decide.yaml, checkpoints.test.yaml | Without a prior publication, answered interview or withdrawal, owners can deliver explanations and cannot select recovery, revisit or withdrawal. |
+| Critical | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | Ordinary feedback and child cancellation cannot withdraw the assignment. A sourced withdrawal of this assignment still closes it. |
+| Critical | Integration, c2j | dispatch.yaml, loop.yaml, checkpoints.test.yaml | After two rejected selections a fresh owner receives the original question and can deliver the answer without another human exchange. |
+| High | Integration, c2j | dispatch.yaml, checkpoints.test.yaml | A third rejected selection opens progress review. Continuing preserves the work. Withdrawing ends the assignment without executing the rejected action. |
+| Critical | Unit, Python and jq | selection_eval.py, selection_cases.yaml, test_selection.py | Verification distinguishes correct choices from recorded failures, including unnecessary questions, premature completion, false withdrawal, incorrect release decisions and failure to investigate. |
+| High | Integration, Python, jq and Codex | selection_eval.py, owner/instructions.yaml | Blind evaluation withholds expected outcomes and grades structured model responses without dispatching any proposed actions. |
 | Critical | Integration, c2j and Git | activities/remember.yaml, delivery.test.yaml | A team preference gets a separate local edit. Review sees the feature and guidance together, with a separate guidance diff and one landing. |
 | Critical | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | An unsourced preference or a read-only assignment cannot start a secondary edit. The owner can continue without another form. |
 | High | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | Completed reports without local changes and contributions already submitted for delivery cannot start a memory edit. |

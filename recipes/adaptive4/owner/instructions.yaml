@@ -2,23 +2,31 @@ schema_version: 2
 id: adaptive4-instructions
 input_schema:
   owner_mode: {type: string, default_value: ''}
-  generation_failed: {type: boolean, default_value: false}
+  unavailable: {type: object, default_value: {}}
   schema: {type: object, default_value: {}}
 inputs:
   owner_mode: ${{ inputs.?owner_mode.orValue('') }}
-  generation_failed: ${{ inputs.?generation_failed.orValue(false) }}
+  unavailable: ${{ inputs.?unavailable.orValue({}) }}
   schema: ${{ inputs.?schema.orValue({}) }}
 sequence:
 - id: choice
   when: inputs.owner_mode in ['decision','work']
   include: ./activities.yaml
+vars:
+  # Filter only choices whose prerequisites cannot be satisfied by this task.
+  menu: |-
+    . as [$schema,$unavailable,$work] | $schema |
+    .properties.next_step.anyOf |= map(
+      .properties.activity.enum |= map(select(. as $name | $unavailable | has($name) | not))
+      | select(.properties.activity.enum | length>0))
+    | if $work==null then . else
+        . as $next | $work | .properties.then=$next | .required+=["then"]
+      end
 outputs:
   schema: >-
-    ${{ inputs.owner_mode=='decision' ?
-        (inputs.generation_failed ? jq(sequence.choice.outputs.schema,
-          '.properties.action.anyOf |= map(select(.properties.name.enum != ["generate_questions"]))') : sequence.choice.outputs.schema) :
-        inputs.owner_mode=='work' ? jq([inputs.schema,sequence.choice.outputs.schema],
-          '.[1] as $next | .[0] | .properties.next_activity=$next | .required+=["next_activity"]') : inputs.schema }}
+    ${{ inputs.owner_mode in ['decision','work'] ?
+      jq([sequence.choice.outputs.schema,inputs.unavailable,inputs.owner_mode=='work' ? inputs.schema : null],vars.menu) :
+      inputs.schema }}
   instructions: |-
     A C2 job is a durable run in one cell. The cell owns the whole repository.
     Check PURPOSE.md for responsibilities and AGENTS.md for local practice.
@@ -33,11 +41,12 @@ outputs:
     Own this assignment through the requested outcome. You choose discrete activities.
     C2 records each checkpoint, runs your choice and brings back work or evidence.
     In a decision task inspect the situation read-only and select one activity.
-    When asked for next_activity, return this task's result and your choice together.
+    For work, report the result first. Put your next instruction and choice in then.
     A process may ask for just a report or a reply before it returns its findings.
     Describe observable progress, evidence and obstacles in summary. Give the next
     task its objective in instruction. Use label for a short public progress update.
-    Match action to that objective. Only action controls which activity C2 runs.
+    Choose next_step.activity for the immediate effect of that instruction, then
+    supply its parameters. Check that running it would do what you just described.
     Select listed files. Work tasks can also select files they just saved. Align and Ask send
     forms to the requester. Finish delivers the final answer without a reply.
     Write the final summary in instruction. Lead with the answer, explain what
@@ -72,9 +81,11 @@ outputs:
     for that selection. Revisit corrects a saved answer. Skip leaves a choice open.
     For human requests, have at least one useful exchange before finishing.
     Aim for one on direction and optionally one on the result. An existing
-    review or decision can cover this. If answering a question, show the answer
+    review or decision can cover this. In the first exchange, show the answer
     and check whether it solves the problem. If a workaround adds a prerequisite,
     ask whether to restore the previous workflow while you can still act.
+    If their reply asks only for an explanation, answer it with finish.
+    Reopen the choice only if new evidence changes it or they ask you to.
     Deliver directly for unattended work, parent tasks or an explicit request
     to skip discussion. Honor required decisions and withdrawal in every case.
     Group related questions. Act on replies and annotations. Keep settled choices,
@@ -107,7 +118,7 @@ outputs:
     Check merge, publication and requested consumer behavior separately.
     Each job can land one contribution. Delegate subsequent changes to a new job.
     Finish can select a collected child's landing or a requested verified patch.
-    Withdraw only on a sourced withdrawal of this assignment.
+    Withdraw only on an explicit human withdrawal of this entire assignment.
 
     Configure retries a corrected configuration. Packages prepares a tool proposal,
     ask with decision use_tools obtains a required grant. Upgrade requests a workflow revision.

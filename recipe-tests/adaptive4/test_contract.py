@@ -1,5 +1,4 @@
 """Check the public entrypoint, concrete activity vocabulary and dependency boundary."""
-from pathlib import Path
 import json
 import re
 import subprocess
@@ -8,21 +7,7 @@ import unittest
 import jsonschema
 import yaml
 
-
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-RECIPES = ROOT / "recipes/adaptive4"
-
-
-def recipe(name):
-    return yaml.safe_load((RECIPES / (name + ".yaml")).read_text())
-
-
-def run_filter(program, data):
-    return json.loads(subprocess.run(
-        ["jq", "-ce", program], input=json.dumps(data), text=True,
-        capture_output=True, check=True,
-    ).stdout)
+from selection_eval import HERE, ROOT, RECIPES, SCHEMA, DECIDE, recipe, run_filter
 
 
 def nodes(data):
@@ -35,8 +20,7 @@ def nodes(data):
             yield from nodes(item)
 
 
-SCHEMA = recipe("owner/activities")["outputs"]["schema"]
-CHOICE = recipe("owner/decide")["vars"]["choice"]
+CHOICE = DECIDE["choice"]
 
 
 class ActivityContract(unittest.TestCase):
@@ -124,8 +108,8 @@ class ActivityContract(unittest.TestCase):
             self.assertEqual(run_filter(recipe("result-v1")["vars"]["present"], args), result)
 
     def test_one_recipe_per_choice(self):
-        options = SCHEMA["properties"]["action"]["anyOf"]
-        names = [name for option in options for name in option["properties"]["name"]["enum"]]
+        options = SCHEMA["properties"]["next_step"]["anyOf"]
+        names = [name for option in options for name in option["properties"]["activity"]["enum"]]
         self.assertEqual(len(names), len(set(names)))
         dispatch = recipe("dispatch")["state"]
         routes = {item["to"] for item in dispatch["initial"]}
@@ -144,27 +128,27 @@ class ActivityContract(unittest.TestCase):
             if "properties" in field:
                 self.assertFalse(field["additionalProperties"])
                 self.assertEqual(set(field["required"]), set(field["properties"]))
-        choice = dict(action={"name": "implement"}, instruction="Fix the missing record.",
+        choice = dict(next_step={"activity": "implement"}, instruction="Fix the missing record.",
                       documents=[], label="fixing record", handoff=None)
         for action in [
-            {"name": "act", "effect": "edit"},
-            {"name": "interview"},
-            {"name": "ask", "presentation": "question", "need": None,
+            {"activity": "act", "effect": "edit"},
+            {"activity": "interview"},
+            {"activity": "ask", "presentation": "question", "need": None,
              "review_id": None, "offer_renewal": False},
-            {"name": "implement", "integration_action": "submit"},
-            {"name": "remember"},
-            {"name": "remember", "source": ""},
-            {"name": "ask", "presentation": "answer", "need": None,
+            {"activity": "implement", "integration_action": "submit"},
+            {"activity": "remember"},
+            {"activity": "remember", "source": ""},
+            {"activity": "ask", "presentation": "answer", "need": None,
              "review_id": None, "offer_renewal": False},
-            {"name": "align", "questions": ["channel", {"question": "Where?", "choices": ["A", "B"]}]},
-            {"name": "align", "questions": [{"question": "Where?", "choices": ["A"]}]},
-            {"name": "align", "questions": [str(index) for index in range(9)]},
-            {"name": "align", "questions": [], "presentation": "result"},
-            {"name": "review"},
-            {"name": "wait", "job": ""},
+            {"activity": "align", "questions": ["channel", {"question": "Where?", "choices": ["A", "B"]}]},
+            {"activity": "align", "questions": [{"question": "Where?", "choices": ["A"]}]},
+            {"activity": "align", "questions": [str(index) for index in range(9)]},
+            {"activity": "align", "questions": [], "presentation": "result"},
+            {"activity": "review"},
+            {"activity": "wait", "job": ""},
         ]:
             with self.subTest(action=action), self.assertRaises(jsonschema.ValidationError):
-                jsonschema.validate(dict(choice, action=action), SCHEMA)
+                jsonschema.validate(dict(choice, next_step=action), SCHEMA)
 
     def test_scripted_choices_use_actual_schema_and_resolver(self):
         # Mocked operation responses can claim validity without checking the JSON.
@@ -172,11 +156,11 @@ class ActivityContract(unittest.TestCase):
         validator = jsonschema.Draft202012Validator(SCHEMA)
         for suite in [*HERE.glob("*.test.yaml"), *HERE.glob("*.live.yaml")]:
             for item in nodes(yaml.safe_load(suite.read_text())):
-                if "action" not in item or "instruction" not in item:
+                if "next_step" not in item or "instruction" not in item:
                     continue
-                with self.subTest(suite=suite.name, action=item["action"]):
+                with self.subTest(suite=suite.name, action=item["next_step"]):
                     validator.validate(item)
-                    name = item["action"]["name"]
+                    name = item["next_step"]["activity"]
                     if name not in seen:
                         self.assertEqual(run_filter(CHOICE, [item, True])["name"], name)
                         seen.add(name)
@@ -192,7 +176,7 @@ class ActivityContract(unittest.TestCase):
             need = None
             if decision == "clarify":
                 need = dict(kind="blocker", evidence="Cannot reach the target.", consequence="Delivery is blocked.")
-            message = dict(action=dict(name="ask", decision=decision, need=need, review_id=None,
+            message = dict(next_step=dict(activity="ask", decision=decision, need=need, review_id=None,
                                        offer_renewal=False), label="awaiting decision", documents=docs,
                            instruction="What should happen before we merge?", handoff=None)
             with self.subTest(decision=decision, docs=docs):
