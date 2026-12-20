@@ -1,42 +1,56 @@
-# Cell memory through reviewed repository changes
+# Cell memory and team preferences
 
-**Proposal.** Give the next owner a better starting point when a requester corrects an assumption. Most jobs should leave no memory edit. The test is whether we can name a future decision that would go differently and explain why the lesson applies across this cell.
+A contributor can teach the next owner how this team likes to work. Assume the contributors to a cell are generally consistent. **One clear statement about recurring work is enough.** Apply it to the current job first. Preserve it when it would change a future decision in this repository.
 
-## A correction that matters
+A team preference is a default. A specific instruction for the current job takes precedence. Established requirements, verification, release holds and delivery authority still apply.
 
-In [the Cortex install job](https://jobs.colony2.com/c2/jobs/C23NiGgb1DybdlrQcnRFH9r6XBKC9), a helper made the build pass. It also added a step to the existing workflow. The requester later explained that adding the dependency should preserve the existing `pnpm install` command. That correction came **after** the job. It illustrates what an Other reply could have changed.
+## What to keep
 
-First, act on the correction. Reproduce the original command from a clean checkout. Within the assignment, restore it and check it again. If the requester asked only for an explanation, discuss extending the work while the job is open. Recording a lesson alone leaves the defect in place.
-
-A candidate for the Cortex development guide, once supported by the cell's decision and tests, is this sentence.
-
-> From a clean checkout, `pnpm install` must prepare all web dependencies. Adding a local dependency must preserve that command without a separate bootstrap step.
-
-The most useful protection is a clean-checkout test that runs the command. A new owner should find the rule where they would look when changing dependencies. The name of today's missing package and the workaround can stay in the job.
-
-## What deserves to persist
-
-| Evidence | Owner action |
+| What the contributor says | What a future owner should do |
 | --- | --- |
-| A requester establishes a recurring cell convention, or corrects a shared workflow confirmed by the repository | Update the narrowest existing test, development guide or relevant `AGENTS.md` section. Preserve the reason when it helps future decisions. |
-| A preference about this person's experience, such as “show me a screenshot before landing” | Honor it in this job. A future private preference store could key it by requester and cell. Keep it out of shared Git history. |
-| A one-off exception, a guess, a skipped question or an unselected AskMe suggestion | Leave it in the job. A suggested option is weak evidence even when it sounds plausible. |
-| The rule is already covered, contradicted by current guidance or owned by another cell | Reuse existing coverage, resolve the conflict or consult the owner. Avoid duplicate or competing instructions. |
+| “I usually want to see the full documents.” | Include the full documents with the short introduction and questions. The reader can choose how much to read. |
+| “For anything nontrivial, brainstorm alternatives before settling on a design.” | Compare plausible approaches before recommending one. A small mechanical edit can proceed directly. |
+| “We already use `pnpm install`. Adding this dependency should keep that working.” | Preserve the clean install command and verify it when changing dependencies. Protect the behavior with an appropriate regression test. |
+| “Just send me a summary this time.” | Apply the exception to this job. Leave existing defaults in place. |
+| “For my account only, always show the full document.” | Honor the individual request here. The current shared guidance has no per-person entries. |
 
-Use the original question, reply and source receipt to check the interpretation. Read Other in context. Keep this provenance with the job, including when the session resumes. Put only the general rule and rationale into the repository. Never turn a preference into a standing grant, a weakened check or a change in cell purpose.
+The scope of the statement matters more than the pronoun. A person saying “I prefer” can establish a team default. A chosen implementation option, a skipped question or an unselected AskMe suggestion gives little evidence about future jobs. Use the original question with its reply, including any explanation in Other. If the evidence conflicts with existing guidance, resolve the current work on its merits and leave the default alone until the change is clear.
 
-## How the owner and framework would share the work
+## What goes in Git
 
-1. **At feedback**, apply the reply to the current assignment. If it suggests a durable change, keep the proposed rule, scope, source, target file and future check in the existing handoff. Fold meaningful ambiguity into the current exchange. Skip speculative additions without opening a “remember this?” form.
-2. **Before review**, compare the proposal with the cell's current guidance and tests. If the change belongs in this assignment, use a separate writable `implement` task for the guidance edit. C2 records its own local commit. Keep the feature's regression test with the fix. Preserve the original outcome, evidence and proposed combined commit message across the second task.
-3. **At review**, show the small guidance diff separately and explain the future behavior it changes. Verify the combined candidate. If feedback arrives after verification, refresh affected checks, review and delivery decisions for the new candidate. A rejected memory edit should be removable without losing the fix.
-4. **At completion**, say what was retained and where, only when it changed. A finding from a read-only job, a withdrawn request or a job that already landed cannot silently produce another merge. Leave a concrete proposal for separate work when appropriate.
-5. **On the next job**, read the relevant cell guidance during ordinary preparation and exercise the existing check. Reconcile it with current evidence and newer instructions. Update a superseded rule in place. Avoid a chronological log of conversations.
+Use a **Team preferences** section in the applicable `AGENTS.md`. Keep guidance short, scoped and useful without its original conversation. For example, a cell might have the following section.
 
-Today [implementation](../../recipes/adaptive4/owner/work.yaml) replaces the previous implementation report, and [candidate preparation](../../recipes/adaptive4/processes/prepare-candidate.yaml) and [queue preparation](../../recipes/adaptive4/processes/merge-queue-prepare.yaml) can squash commits. A first implementation needs to preserve both reports and expose the separate diff through review. The recommended boundary is **two local commits, one verified contribution**. A second commit visible on the target branch would need a separate contribution under today's one-landing-per-job rule. Do not extend Finish with repository writes.
+```markdown
+## Team preferences
 
-## How to evaluate it
+- For a nontrivial design, compare viable alternatives before recommending one.
+- When sharing a proposal, include the complete document with the short introduction and questions.
+```
 
-Run two jobs in a fixture cell. In the first, send the install correction through Other. Inspect the corrected work, isolated guidance diff, combined verification, final recap and interaction count. In the second, use a fresh owner with only the resulting checkout and request another local dependency. The owner should preserve the install command and run the regression test without rediscovering the rule from the first conversation.
+Keep source receipts and discussion in the job. Omit names, email addresses and quotations from shared preferences. Update a superseded preference in place. Reuse existing coverage. Put product guarantees in the relevant tests and development guide during implementation. Add a team preference only when it teaches the next owner something further.
 
-Repeat with a personal preference, an existing equivalent rule, conflicting feedback and a correction after landing. Expect no unsolicited shared edit, duplicate rule, extra approval form or second landing. Measure both missed lessons and unnecessary changes.
+## How Adaptive4 records a preference
+
+1. Apply the feedback now. In [the Cortex install job](https://jobs.colony2.com/c2/jobs/C23NiGgb1DybdlrQcnRFH9r6XBKC9), a helper worked but added a prerequisite. The later correction would have changed the task to investigating how to preserve the original command. A note by itself would leave the regression unresolved.
+2. After a local implementation change, choose [`remember`](../../recipes/adaptive4/activities/remember.yaml) before review when a durable lesson remains. Give the proposed future behavior in `instruction`. Use `source: assignment` for a direct request, or the submission ID from a human reply. An agent's parent assignment alone cannot establish the default.
+3. C2 resumes the owner in a separate writable task with the source. The owner checks existing guidance and can leave it unchanged. C2 records any edit as a local commit and captures the isolated Git diff in `review/team-guidance.diff`. The original implementation report and attachments stay available.
+4. [Review](../../recipes/adaptive4/activities/review.yaml) verifies the combined candidate and sees the guidance diff separately. Preserve the original tests and any reserved decision. Mention the new default and its location in the final recap. There is no routine “remember this?” form.
+5. A later owner reads the relevant `AGENTS.md` in its checkout. The next job needs no access to the earlier conversation.
+
+For example, the owner can return this next activity from implementation.
+
+```yaml
+action: {name: remember, source: assignment}
+instruction: Compare alternatives before recommending a design for nontrivial changes.
+label: recording team preferences
+documents: []
+handoff: null
+```
+
+This is an optional secondary edit. Read-only jobs, work without a local change, already accepted results and submitted or landed changes cannot use it to create another contribution. An explicit assignment to maintain guidance can use ordinary implementation. The [queue](../../recipes/adaptive4/processes/merge-queue-prepare.yaml) and [direct merge](../../recipes/adaptive4/processes/integration.yaml) can squash local commits into one reviewed contribution.
+
+## Future individual preferences
+
+A later version could store scoped exceptions in the same repository. For example, one contributor might always want the full documents and another might want alternatives before any substantial design. Match the requester through a reliable identity, then apply an explicit request first, an individual preference second and the team default last. This version records shared defaults only.
+
+[Behavior evaluations](BEHAVIOR_EVALUATIONS.md) describe how to check whether a fresh owner makes a better decision.

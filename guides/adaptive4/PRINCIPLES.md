@@ -85,6 +85,7 @@ A job is one durable recipe execution in a cell. A primary job tracks its ticket
 | Investigate or design | Requested outcome, current evidence, decisions, assumptions and proposed tests |
 | Research | Reader-facing findings, alternatives, uncertainties and recommendation |
 | Implement | Edited candidate, focused checks and the next activity |
+| Remember | Optional guidance edit sourced from the assignment or a human reply, with a separate diff for review |
 | Verify or review | Verification identity, hook results, report and applicable findings |
 | Generate questions | Optional private [AskMe suggestions](ASKME.md) |
 | Align or ask | The material presented and a sourced reply, with preferences separate from authority |
@@ -102,7 +103,7 @@ Keep evolving working notes in `alignment/current.md`. Write questions directly 
 
 Keep preferences, permission and evidence separate. Use an explicit assignment grant or the relevant scoped decision to land a verified result. Honor any reserved release or requested final review. Check the delivered artifact from a fresh consumer when requested. [Review contract](../REVIEW_V2.md)
 
-The [cell memory proposal](CELL_MEMORY.md) describes how a recurring correction could become shared guidance and how personal preferences would stay private.
+Assume contributors generally share working preferences. One clear human statement can establish a default for similar tasks in this cell. Record it in the applicable `AGENTS.md` when it would change a future decision. Apply one-off exceptions to the current job. [Cell memory and team preferences](CELL_MEMORY.md)
 
 ## Consultation, negotiation and delivery
 

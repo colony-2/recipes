@@ -18,6 +18,7 @@ The last activity, `finish`, publishes a [final result](../../guides/RESULT_V1.m
 | [research](activities/research.yaml) | A readable comparison or brainstorm in `review/research.md` and a recommended direction |
 | [design](activities/design.yaml), [review_design](activities/review-design.yaml) | Formal overview, design, test statements, file checks and configured findings |
 | [implement](activities/implement.yaml) | Managed edits, focused checks and the next activity |
+| [remember](activities/remember.yaml) | A separate local edit for a shared convention or team preference, with its source and isolated diff |
 | [verify](activities/verify.yaml) | A standalone candidate check with the exact verification identity |
 | [review](activities/review.yaml) | Candidate verification when applicable, an outcome report, assessment and evidence for delivery |
 | [generate_questions](activities/generate-questions.yaml), [revisit](activities/revisit.yaml) | Private AskMe suggestions or a previously answered question selected for correction |
@@ -29,6 +30,10 @@ The last activity, `finish`, publishes a [final result](../../guides/RESULT_V1.m
 | [configure](activities/configure.yaml), [packages](activities/packages.yaml) | Updated configuration or the proposal and result of a tool probe |
 | [recover_publication](activities/recover-publication.yaml), [upgrade](activities/upgrade.yaml) | An earlier landing with its authorization or a revision handoff |
 | [finish](activities/finish.yaml), [withdraw](activities/withdraw.yaml) | The final account, selected evidence and any sourced withdrawal |
+
+## Team preferences
+
+Use [cell memory](../../guides/adaptive4/CELL_MEMORY.md) for recurring preferences such as comparing alternatives before a substantial design or attaching the full document to a short alignment exchange. One clear contributor statement can be enough. After an implementation change, choose `remember` before `review` when a new default belongs in `AGENTS.md`. Review checks the combined change. A preference never authorizes delivery.
 
 ## From research to delivery
 

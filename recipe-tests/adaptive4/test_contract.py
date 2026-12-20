@@ -40,6 +40,42 @@ CHOICE = recipe("owner/decide")["vars"]["choice"]
 
 
 class ActivityContract(unittest.TestCase):
+    def test_team_preference_uses_the_question_and_human_source(self):
+        check = recipe("owner/check")["vars"]["guidance_source"]
+        prompt = recipe("activities/remember")["vars"]["source"]
+        reply = dict(question="How should we review designs?", settings=[{"label": "Format"}],
+                     receipt=dict(actor=dict(kind="human"), submission_id="reply-5"),
+                     human=dict(response=dict(settings=dict(q0="other", other0="Include the full design."))))
+        record = dict(reviews=[reply], parent_request=True)
+        choice = dict(name="remember", source="reply-5")
+        self.assertTrue(run_filter(check, [choice, record]))
+        source = run_filter(prompt, dict(action=choice, record=record))
+        self.assertEqual(source, dict(question=reply["question"], settings=reply["settings"],
+                                      answer=reply["human"]["response"]))
+        for source in ["assignment", "wrong-id", ""]:
+            with self.subTest(source=source):
+                self.assertFalse(run_filter("[(" + check + ")]", [dict(choice, source=source), record])[0])
+        self.assertTrue(run_filter(check, [dict(choice, source="assignment"), {}]))
+
+    def test_guidance_edit_preserves_implementation_and_invalidates_verification(self):
+        program = recipe("activities/remember")["vars"]["record"]
+        original = dict(implementation=dict(summary="Fixed the install.", commit=dict(title="Fix install")),
+                        implementation_documents={"review/install.md": "report"},
+                        verified=True, candidate=dict(changed=True), final_review=True,
+                        holds={"release": "Check the published artifact."}, pending_correction=True)
+        args = [dict(source="reply-5"), dict(summary="Include full designs."), {}, {"review/install.md": "report"}]
+        self.assertEqual(run_filter(program, args), {})
+        args[2] = {"review/team-guidance.diff": "delta"}
+        updated = original | run_filter(program, args)
+        self.assertFalse(updated["verified"])
+        self.assertEqual(updated["candidate"], {})
+        for field in ["implementation", "implementation_documents", "final_review", "holds", "pending_correction"]:
+            self.assertEqual(updated[field], original[field])
+        self.assertEqual(updated["team_guidance"]["source"], "reply-5")
+        self.assertEqual(updated["documents"], args[2] | args[3])
+        restored = run_filter(recipe("owner/decide")["vars"]["current_work"], updated)
+        self.assertEqual(restored["team_guidance"], dict(source="reply-5", summary=args[1]["summary"]))
+
     def test_final_result_uses_only_current_public_evidence(self):
         finish = recipe("activities/finish")["vars"]
         present = recipe("result-v1")["vars"]["present"]
@@ -116,6 +152,8 @@ class ActivityContract(unittest.TestCase):
             {"name": "ask", "presentation": "question", "need": None,
              "review_id": None, "offer_renewal": False},
             {"name": "implement", "integration_action": "submit"},
+            {"name": "remember"},
+            {"name": "remember", "source": ""},
             {"name": "ask", "presentation": "answer", "need": None,
              "review_id": None, "offer_renewal": False},
             {"name": "align", "questions": ["channel", {"question": "Where?", "choices": ["A", "B"]}]},

@@ -2,6 +2,12 @@
 
 | Priority | Level and dependencies | Files | Expected behavior |
 | --- | --- | --- | --- |
+| Critical | Integration, c2j and Git | activities/remember.yaml, delivery.test.yaml | A team preference gets a separate local edit. Review sees the feature and guidance together, with a separate guidance diff and one landing. |
+| Critical | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | An unsourced preference or a read-only assignment cannot start a secondary edit. The owner can continue without another form. |
+| High | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | Completed reports without local changes and contributions already submitted for delivery cannot start a memory edit. |
+| High | Integration, c2j and Git | activities/remember.yaml, checkpoints.test.yaml | An Other reply can establish a default for sharing complete documents. The owner receives the question and the reply together, without reopening the interview. |
+| High | Unit, Python and jq | activities/remember.yaml, test_contract.py | Only a direct assignment or human reply can support team guidance. Existing evidence survives, changed work needs verification, and unchanged guidance creates no new obligation. |
+| High | Integration, c2j and Git | owner/instructions.yaml, delivery.test.yaml | A fresh owner receives the existing team guidance in its checkout. Recognizing an equivalent preference leaves the file alone, with no duplicate diff or additional interaction. |
 | Critical | Integration, c2j | build.yaml, adaptive4.yaml, result.test.yaml | A summary-only answer preserves Markdown, verified facts and remaining gaps. It reaches the public result without another owner turn or input request. |
 | Critical | Integration, c2j | owner/check.yaml, result.test.yaml | An empty recap cannot finish a job. The same owner can correct it without interrupting the requester. |
 | Critical | Integration, c2j | activities/finish.yaml, result.test.yaml | Readers see selected evidence once in reading order. Private notes stay private and other exported files remain available for inspection. |

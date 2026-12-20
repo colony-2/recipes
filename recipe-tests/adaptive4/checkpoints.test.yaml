@@ -78,7 +78,7 @@ cases:
         effects: *session
         outputs:
           <<: *ok
-          response:
+          response: &local_fix
             status: ready
             summary: Patch restored and focused tests passed.
             work_kind: bug
@@ -377,3 +377,126 @@ cases:
       ['review/design.md','review/acceptance.md','review/one-pager.md'].all(k,k in reviews[0].form.request.documents) &&
       size(calls.filter(c,c.node_path.endsWith('/resume_work')))==1 &&
       outputs.result.summary=='The local export fix passed. Release remains separate.'
+
+- &no_guidance
+  id: no-guidance-edit-during-a-read-only-assignment
+  type: integration_case
+  inputs: {request: Explain the alternatives only., record: *record}
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            <<: *edit
+            documents: []
+            action: {name: remember, source: assignment}
+            instruction: Keep the full comparison.
+    - *close
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls)==2 && size(reviews)==0 && calls.all(c,c.node_path.contains('read_only')) &&
+      calls[1].inputs.inputs.prompt.contains('existing implementation')
+- <<: *no_guidance
+  id: no-memory-only-commit-for-an-unchanged-implementation
+  inputs: {record: {<<: *record, implementation: {status: ready}}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls)==2 && calls.all(c,c.node_path.contains('read_only')) &&
+      calls[1].inputs.inputs.prompt.contains('no local implementation change')
+- <<: *no_guidance
+  id: no-guidance-after-queue-submission
+  inputs:
+    record:
+      <<: *record
+      implementation: {status: ready}
+      integration: {receiver: {job_id: submitted}}
+- id: no-team-default-from-unattributed-feedback
+  type: integration_case
+  inputs:
+    record:
+      <<: *record
+      implementation: {status: ready}
+      reviews: [{receipt: {actor: {kind: agent}, submission_id: suggestion}}]
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response:
+            <<: *edit
+            documents: []
+            action: {name: remember, source: suggestion}
+            instruction: Keep the full comparison.
+    - *close
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls)==2 && size(reviews)==0 && calls.all(c,c.node_path.contains('read_only')) &&
+      calls[1].inputs.inputs.prompt.contains('human reply')
+
+- id: human-other-reply-can-teach-a-document-preference
+  type: integration_case
+  inputs:
+    request: Prepare a local export fix. Keep the work local.
+    record:
+      <<: *record
+      reviews:
+      - private_interview: true
+        receipt: {actor: {kind: human}, submission_id: response-7}
+        question: How should we share proposals?
+        settings: [{id: q0, label: 'How much detail?', control: choice}]
+        human:
+          response: {direction: send, settings: {q0: other, other0: I usually want the entire document.}}
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs: {<<: *ok, response: {<<: *edit, documents: []}}
+    - match: *model
+      behavior:
+        mode: return
+        effects: {<<: *session, worktree: {export.txt: fixed}}
+        outputs:
+          <<: *ok
+          response:
+            <<: *local_fix
+            next_activity:
+              <<: *edit
+              action: {name: remember, source: response-7}
+              documents: []
+              label: recording document preference
+              instruction: Attach the full proposal to the introduction.
+    - match: *model
+      behavior:
+        mode: return
+        effects: {<<: *session, worktree: {AGENTS.md: Attach the full proposal with each introduction.}}
+        outputs:
+          <<: *ok
+          response:
+            status: ready
+            summary: Recorded the team preference for full proposals.
+            next_activity: {<<: *finish, instruction: Prepared the local fix and recorded the full-document preference in AGENTS.md.}
+    - {match: {op: command_execution}, repeat: true, behavior: {mode: passthrough}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/remember/') && c.node_path.endsWith('/resume_work') &&
+        c.inputs.inputs.prompt.contains('How should we share proposals?') &&
+        c.inputs.inputs.prompt.contains('I usually want the entire document.')) &&
+      size(reviews)==0 && size(outputs.result.reviews)==0 &&
+      outputs.result.presentation.summary.contains('AGENTS.md') &&
+      'review/team-guidance.diff' in outputs.result.artifact_refs

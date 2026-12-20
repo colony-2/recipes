@@ -13,7 +13,7 @@ cases:
     observe_files: [marker.txt]
     cells:
       root: &cell
-        files:
+        files: &cell_files
           README.md: A small project.
           .c2/recipes/hooks/build/verify.yaml: |
             id: verify-fixture
@@ -373,3 +373,116 @@ cases:
       calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('current producer example')) &&
       calls.exists(c,c.node_path.contains('/assess/') && c.inputs.inputs.prompt.contains('including silent fallback')) &&
       calls.exists(c,c.node_path.contains('/choose/') && c.inputs.inputs.prompt.contains('pending correction'))
+
+- <<: *delivery
+  id: team-preference-has-its-own-checkpoint-and-one-landing
+  inputs: &team_request
+    <<: *request
+    prompt: Add the marker. For nontrivial changes our team prefers to compare alternatives before choosing a design.
+  runtime:
+    <<: *runtime
+    observe_files: [marker.txt, AGENTS.md]
+  mocks:
+    ops:
+    - *edit
+    - &work_with_preference
+      match: *owner
+      behavior:
+        <<: *implementation_behavior
+        outputs:
+          <<: *implemented
+          response:
+            <<: *work
+            next_activity:
+              <<: *choice
+              action: {name: remember, source: assignment}
+              instruction: Compare alternatives before designing a nontrivial change.
+              label: recording team preferences
+    - match: *owner
+      behavior:
+        mode: return
+        effects:
+          <<: *session
+          worktree:
+            AGENTS.md: &team_guide |
+              ## Team preferences
+
+              - Compare alternatives before designing a nontrivial change.
+        outputs:
+          <<: *implemented
+          response:
+            status: ready
+            summary: Recorded when to compare alternatives in AGENTS.md.
+            next_activity: &review_together
+              <<: *choice
+              action: {name: review, review: checks, fresh: false}
+              instruction: Verify the marker and review the new team preference.
+    - *outcome
+    - *land
+    - *finish
+    - *command
+    - *squash
+    - *merge
+  assertions:
+  - type: cel_true
+    expr: >-
+      repositories.root.files["marker.txt"]=="done\n" &&
+      repositories.root.files["AGENTS.md"].contains("Compare alternatives") &&
+      size(calls.filter(c,c.op=="merge"))==1 && outputs.publication.status=="passed" &&
+      size(reviews)==0 && 'review/team-guidance.diff' in outputs.artifact_refs
+  - type: cel_true
+    expr: >-
+      [calls.filter(c,c.node_path.endsWith("/resume_work"))].all(t,size(t)==2 &&
+        t[1].inputs.inputs.session==t[0].outputs.session && t[1].node_path.contains('/remember/') &&
+        t[1].inputs.inputs.prompt.contains('Compare alternatives') &&
+        t[1].inputs.inputs.prompt.contains('our team prefers')) &&
+      calls.exists(c,c.node_path.endsWith("/verify_marker")) &&
+      calls.exists(c,c.node_path.contains('/review/') && c.node_path.endsWith('/resume_read_only') &&
+        c.inputs.inputs.prompt.contains('Recorded when to compare alternatives') &&
+        c.inputs.inputs.prompt.contains('review/team-guidance.diff') &&
+        c.artifacts['work/review/README.md'].contains('Marker implementation') &&
+        c.artifacts['work/review/team-guidance.diff'].contains('Compare alternatives') &&
+        !c.artifacts['work/review/team-guidance.diff'].contains('marker.txt'))
+
+- <<: *delivery
+  id: fresh-owner-finds-the-existing-preference-and-skips-duplicate
+  inputs: *team_request
+  runtime:
+    <<: *runtime
+    observe_files: [marker.txt, AGENTS.md]
+    cells:
+      root:
+        <<: *cell
+        files:
+          <<: *cell_files
+          AGENTS.md: *team_guide
+  mocks:
+    ops:
+    - *edit
+    - *work_with_preference
+    - match: *owner
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *implemented
+          response:
+            status: unchanged
+            summary: The existing guidance covers this preference.
+            next_activity: *review_together
+    - *outcome
+    - *land
+    - *finish
+    - *command
+    - *squash
+    - *merge
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.endsWith('/start_read_only') &&
+        c.inputs.inputs.instructions.contains('Apply team preferences in AGENTS.md as defaults') &&
+        c.worktree['AGENTS.md'].contains('Compare alternatives')) &&
+      !('review/team-guidance.diff' in outputs.artifact_refs) &&
+      repositories.root.changed_files==['marker.txt'] &&
+      repositories.root.files['marker.txt']=="done\n" && size(reviews)==0 &&
+      size(calls.filter(c,c.op=="merge"))==1
