@@ -2,6 +2,16 @@
 
 | Priority | Level and dependencies | Files | Expected behavior |
 | --- | --- | --- | --- |
+| Critical | Integration, c2j | build.yaml, adaptive4.yaml, result.test.yaml | A summary-only answer preserves Markdown, verified facts and remaining gaps. It reaches the public result without another owner turn or input request. |
+| Critical | Integration, c2j | owner/check.yaml, result.test.yaml | An empty recap cannot finish a job. The same owner can correct it without interrupting the requester. |
+| Critical | Integration, c2j | activities/finish.yaml, result.test.yaml | Readers see selected evidence once in reading order. Private notes stay private and other exported files remain available for inspection. |
+| High | Integration, c2j | owner/check.yaml, result.test.yaml | An attempt to deliver private notes returns to the owner for a public answer without another human interruption. |
+| High | Integration, c2j | activities/finish.yaml, research.test.yaml, delivery.test.yaml, default-build.test.yaml | A research report, requested patch or verified outcome remains accessible from the final recap. Existing delivery receipts survive. |
+| High | Integration, c2j | activities/withdraw.yaml, checkpoints.test.yaml | A withdrawal returns a recap and its original receipt without presenting incomplete work as delivered. |
+| High | Unit, Python and jq | result-v1.yaml, test_contract.py | Result documents reference exported aliases. Missing, duplicate or stale entries cannot create misleading titles or dangling links. |
+| High | Unit, Python and jq | result-v1.schema.json, test_contract.py | A consumer can use the Cortex request examples as fixtures for the same result contract emitted by recipes. |
+| High | Integration, c2j | owner/instructions.yaml, result.test.yaml | The owner distinguishes a useful exchange about a changed prerequisite from delivering an answer when the requester asks for a direct reply. |
+| Critical | Integration, c2j | activities/align.yaml, result.test.yaml | A requester can challenge the workaround through Other. The owner receives their words and can reflect the corrected expectation in the final answer after one exchange. |
 | Critical | Integration, c2j and Git | build.yaml, adaptive4.yaml, default-build.test.yaml | Build runs the new owner workflow in a checkout without Adaptive3. |
 | Critical | Integration, c2j and Git | owner/session.yaml, activities/implement.yaml, delivery.test.yaml | One conversation receives a writable implementation task, returns evidence and chooses review without a planning turn. |
 | Critical | Integration, c2j and Git | activities/review.yaml, activities/integrate.yaml, delivery.test.yaml | Review verifies the marker and checks its report before an authorized merge and a single publication. |

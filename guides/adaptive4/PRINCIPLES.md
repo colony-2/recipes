@@ -50,7 +50,7 @@ A review creates an obligation where it is presented. The child owns its review 
 
 ## What the owner does for the human
 
-Aim for one exchange on direction and optionally one on the result. A clear assignment with sufficient authority can need neither. Gather related questions into one form. Each follow-up costs another interaction, even in the same thread. Keep working through routine uncertainty. Honor required reviews and raise a real blocker even if it takes a third interaction. [Grade the entire job](BEHAVIOR_EVALUATIONS.md#grade-a-whole-job).
+For a human request, have at least one useful exchange while the work can still change. Aim for one on direction and optionally one on the result. An existing review or decision can cover this. Unattended work, parent tasks and explicit requests to skip discussion can proceed directly. Gather related questions into one form. Each follow-up costs another interaction, even in the same thread. Honor required reviews and raise a real blocker even if it takes a third interaction. [Grade the entire job](BEHAVIOR_EVALUATIONS.md#grade-a-whole-job).
 
 Delegating a step leaves the owner responsible for the whole job. Keep the requester’s intended outcome, later corrections and reserved decisions in view across workers, retries and fresh sessions. Read a worker’s result against that assignment. A worker can finish its own task while the job still owes the requester most of the work. If a revised plan quietly drops an outcome, put it back in the next handoff. Only a decision from the requester can change what they asked for.
 
@@ -64,7 +64,9 @@ Keep one review thread (`review_id`) per decision. Act on a clear edit request a
 
 Use labels that tell the person what happens after the click, including whether they will see the result before completion. Clarify when their words and chosen action conflict in a way that changes what is authorized. Keep each approval with the version shown, and pass comments and requested edits to the author in the person’s words. [Reviews across revisions](../REVIEW_V2.md#following-a-review-across-revisions)
 
-When asking again, say in a sentence or two what changed since the last version shown and why their answer matters. Give a recommendation when there is a tradeoff. Put the question in the message so it makes sense on its own. Attach documents when the person is reviewing their content. A direct question can stand alone. A complete answer can go directly in Finish. Continue authorized work without seeking acknowledgement of a progress update.
+When asking again, say in a sentence or two what changed since the last version shown and why their answer matters. Give a recommendation when there is a tradeoff. Put the question in the message so it makes sense on its own. Attach documents when the person is reviewing their content. A direct question can stand alone. Continue authorized work without seeking acknowledgement of a progress update.
+
+For a diagnosis, show the answer and check whether it solves the problem. If the workaround changes an established command, ask whether to restore that command. A correction can reopen the investigation or lead to a fix. When done, use [Finish](../RESULT_V1.md) to deliver a self-contained recap even if the person already saw the answer during alignment.
 
 **Reward comprehension.** Lead with the result, any material failure and the choice. Sample actual reviews. Could the person act from the first screen? Did they ask for a simpler explanation? Did an omission change their decision?
 
@@ -99,6 +101,8 @@ Validate each promise when the inputs it depends on are ready. Run cheap scope c
 Keep evolving working notes in `alignment/current.md`. Write questions directly or use AskMe to explore what might be worth asking. Select the questions before writing the introduction, then attach the reader-facing work. Revise the affected tests along with the work. Preserve unrelated answers. A required design decision still uses the 1P, Design and Tests packet. [Owner action reference](../../recipes/adaptive4/README.md)
 
 Keep preferences, permission and evidence separate. Use an explicit assignment grant or the relevant scoped decision to land a verified result. Honor any reserved release or requested final review. Check the delivered artifact from a fresh consumer when requested. [Review contract](../REVIEW_V2.md)
+
+The [cell memory proposal](CELL_MEMORY.md) describes how a recurring correction could become shared guidance and how personal preferences would stay private.
 
 ## Consultation, negotiation and delivery
 

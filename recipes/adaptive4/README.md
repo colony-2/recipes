@@ -6,7 +6,11 @@
 
 A typical change starts with a read-only choice. The owner requests `implement` and receives a writable task. It returns the result and chooses `review` together. C2 records both before starting review. Review prepares and verifies the candidate, returns a short read-only reporting task to the owner and checks the report. A failed verification goes directly back to the owner with diagnostics. The owner chooses what to do about the new evidence.
 
-For an authorized change the next activity can be `integrate`. The queue owns assembly, rechecking, landing and publication. The owner reads the receipts and chooses `check_delivery` if the requested outcome needs fresh consumer evidence. A question about existing behavior can end with `finish` on the first turn.
+For an authorized change the next activity can be `integrate`. The queue owns assembly, rechecking, landing and publication. The owner reads the receipts and chooses `check_delivery` if the requested outcome needs fresh consumer evidence.
+
+For a human request, plan one useful exchange and optionally a second on the outcome. If the whole task is answering a question, share the answer while feedback can still affect the work. A person who sees a new prerequisite may want the old workflow restored. Unattended jobs, parent tasks and explicit requests to skip discussion can proceed directly within their authority.
+
+The last activity, `finish`, publishes a [final result](../../guides/RESULT_V1.md). Write the answer and a short recap in `instruction`, with selected files in `documents`. The recipe returns it without another model turn or input request.
 
 | Activity | What the job records |
 | --- | --- |

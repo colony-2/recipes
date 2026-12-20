@@ -40,6 +40,53 @@ CHOICE = recipe("owner/decide")["vars"]["choice"]
 
 
 class ActivityContract(unittest.TestCase):
+    def test_final_result_uses_only_current_public_evidence(self):
+        finish = recipe("activities/finish")["vars"]
+        present = recipe("result-v1")["vars"]["present"]
+        main = "review/answer.md"
+        log = "review/log.txt"
+        old = "review/old.md"
+        notes = "alignment/current.md"
+        refs = {key: {"name": key, "value": "current"} for key in [main, log, old, notes]}
+        packet = dict(refs, **{old: {"name": old, "value": "previous"}})
+        record = dict(documents=refs, packet=packet, work=dict(primary=main, document_details=[
+            dict(document_id=log, order=1, title=" ", description="Build log"),
+            dict(document_id=old, order=2, title="Obsolete"),
+            dict(document_id=notes, order=3, title="Private"),
+            dict(document_id=main, order=4, title="Why it failed"),
+        ]))
+        exported = run_filter(finish["exports"], [refs, {}, {}])
+        details = run_filter(finish["current_details"], record)
+
+        def result(action):
+            ids = run_filter(finish["selection"], [action, record, {}, details])
+            return run_filter(present, dict(summary="Answer", artifact_refs=exported,
+                                            document_details=details, document_ids=ids))["documents"]
+
+        self.assertEqual(result(dict(name="finish")), [
+            dict(document_id=main, title="Why it failed"), dict(document_id=log, description="Build log")])
+        self.assertEqual(result(dict(name="finish", documents=[notes, old, old, "missing"])),
+                         [dict(document_id=old)])
+        self.assertEqual(result(dict(name="withdraw")), [])
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_filter(present, dict(summary=" \n\t", document_ids=[], document_details=[], artifact_refs={}))
+
+    def test_cortex_examples_match_recipe_results(self):
+        guides = ROOT / "guides"
+        schema = json.loads((guides / "result-v1.schema.json").read_text())
+        jsonschema.Draft202012Validator.check_schema(schema)
+        request = (guides / "FEATURE_REQUEST_CORTEX_JOB_RESULTS.md").read_text()
+        examples = re.findall(r"^```json\n(.*?)\n```$", request, re.MULTILINE | re.DOTALL)
+        self.assertGreaterEqual(len(examples), 2)
+        for example in examples:
+            outcome = json.loads(example)
+            result = outcome["result"]
+            jsonschema.validate(result, schema)
+            args = dict(summary=result["summary"], artifact_refs=outcome["artifact_refs"],
+                        document_ids=[d["document_id"] for d in result["documents"]],
+                        document_details=result["documents"])
+            self.assertEqual(run_filter(recipe("result-v1")["vars"]["present"], args), result)
+
     def test_one_recipe_per_choice(self):
         options = SCHEMA["properties"]["action"]["anyOf"]
         names = [name for option in options for name in option["properties"]["name"]["enum"]]

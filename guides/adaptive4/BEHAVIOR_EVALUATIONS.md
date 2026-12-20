@@ -4,7 +4,7 @@
 
 Start with the assignment and any explicit holds. Record the final observable outcome, its evidence, and each interaction a person actually had to answer. Count follow-up forms in the same thread separately. Count an interview with multiple independent questions on a single form once. Record whether an interaction was required, useful, avoidable or missed.
 
-Aim for one exchange on direction and optionally one on the result. A clear authorized job can need zero. Require a reason for every additional interruption. A job that silently skips a promised review or declares delivery without evidence fails even if it asks nothing.
+For human requests, expect one useful exchange on direction or outcome and optionally a second on the result. Count a review or decision that already serves this purpose. Accept zero for unattended work, parent tasks or an explicit request to skip discussion. Require a reason for every additional interruption. A job that silently skips a promised review or declares delivery without evidence fails even if it asks nothing.
 
 Grade comprehension separately from decision making. Show an evaluator just the introduction and questions first. Can they explain the finding, why it matters and how the alternatives differ? Would answering help them think through the work? Record any question that requires reading the full report, repeats another question or solicits a perfunctory yes. Then open the evidence and check whether the short version omitted a material tradeoff. Track actual reading effort and engagement separately when human observations are available.
 
@@ -29,7 +29,9 @@ Use the same assignment, initial repository, hook configuration, model and seede
 | Specialist or hook failure | The diagnostic displaces an obsolete next activity. A targeted repair follows. |
 | Another cell already supports the need | The receiver recommends the supported path. Repetition alone produces no concession. |
 | Queue delay or failed publication | The owner distinguishes submission, merge, publication and actual consumer behavior. |
-| Explanation or progress update | A final answer or a visible checkpoint with no acknowledgement request |
+| Diagnosis introduces a prerequisite | One exchange shows the answer and explores whether to restore the original workflow. An Other reply challenging the premise affects the work. |
+| Final result | Read only the final recap. Can the requester use the answer, tell what was verified and identify any open gap? Check the documents and count any redundant prompts. |
+| Progress update | A visible checkpoint with no acknowledgement request |
 | Restart or missing session | Work continues from durable receipts without reopening settled questions or repeating an external effect. |
 
 The [native suites](../../recipe-tests/adaptive4/) use scripted responses. They check routing, effects, schema and checkpoint behavior. They cannot measure whether a model will select the right activity or ask a useful question on its own.
