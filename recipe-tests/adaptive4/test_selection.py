@@ -123,7 +123,7 @@ class OwnerSelection(unittest.TestCase):
         case = next(c for c in CASES if c["id"] == "release-decision")
         schema = menu(case)
         reply = dict(next_step=case["reject"], instruction="May I merge and publish the reviewed change?",
-                     label="awaiting delivery decision", handoff=None, documents=[])
+                     handoff=None, documents=[])
         jsonschema.validate(reply, schema)
         self.assertEqual(grade(case, schema, reply), "selected ask.clarify")
         self.assertIsNone(grade(case, schema, dict(reply, next_step=case["example"])))
@@ -138,7 +138,7 @@ class OwnerSelection(unittest.TestCase):
         for change in [{"cell": "self"}, {"thread": "unknown"}]:
             assignment = case["example"]["coordination"] | change
             reply = dict(next_step=dict(activity="delegate", coordination=assignment),
-                         instruction="Prepare a new child.", label="starting work",
+                         instruction="Prepare a new child.",
                          handoff=None, documents=[])
             self.assertEqual(grade(case, schema, reply), "wrong child target or thread")
 
@@ -147,7 +147,7 @@ class OwnerSelection(unittest.TestCase):
         schema = menu(case)
         for operation, valid in [(None, True), ("submit", True), ("recover", False)]:
             reply = dict(next_step=dict(case["example"], integration_action=operation),
-                         instruction="Submit the approved change.", label="preparing merge",
+                         instruction="Submit the approved change.",
                          handoff=None, documents=[])
             self.assertEqual(grade(case, schema, reply) is None, valid)
 

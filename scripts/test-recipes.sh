@@ -8,6 +8,7 @@ case_jobs=${RECIPE_TEST_CASE_JOBS:-2}
 focused=()
 if [[ -n ${2:-} ]]; then focused=(--focused "$2"); fi
 bash build.sh
+python3 -B -m unittest discover -s recipe-tests -p 'test_recipe_status.py'
 if [[ -z ${2:-} ]]; then
   python3 -B -m unittest discover -s recipe-tests/review-v2 -p 'test_contract.py' \
     2>&1 | tee "$results/review-contract.log"

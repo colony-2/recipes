@@ -44,15 +44,13 @@ Use Ask with a saved review_id to continue that subject. Omit the ID for a new s
 
 ## Sessions and handoffs
 
-Each owner decision carries a short public activity tag, such as `initial planning`, `revising the plan` or `fixing bugs`. The tag appears in c2j job history as soon as the decision completes and stays visible during the work. A queued submission shows `awaiting merge` once the queue has received it. Finish and Withdraw clear the tag. A UI can display the job’s terminal state on failure or cancellation.
-
 The delegate node is the owner's read-only decision turn. Align, Act, local question drafting, progress review, delivery checks and requester replies advance that conversation. Only Act edit gives the owner a writable candidate. Each successful owner turn replaces the checkpoint used for the next decision. Waits, hooks and human presentations retain it. Reviewers, specialist and package helpers, other cells and child jobs have separate contexts.
 
 A fresh owner gets the assignment, human replies paired with questions and sources, submitted interview choices and write-ins, child decisions and the latest owner notes. Continuing turns get the latest result. Use the handoff field to record a correction, the assumption it supersedes, what remains and where the evidence lives. Human receipts retain their authority. Across cell boundaries select only the relevant exchange and files.
 
 Choose **checks** for bounded work settled by direct checks. Required specialists still run. A **checked** result carries no independent approval. Choose **independent** for consequential effects, disputes and requested review. Name the risk in the instruction. Missing choices default to independent review. A previous blocking review, final UI evidence and delegated completion require independent judgment. Only a covered verified result can inherit plan approval for landing.
 
-The owner returns a typed action, a plain-language instruction, an activity tag, selected document names and optional handoff notes. The job holds the candidate, actual human submissions, session references, verification evidence and receipts. A model cannot grant itself a merge by describing one. [Delegate prompt and action](../../recipes/adaptive3/delegate.yaml) · [Working in C2](../WORKING_IN_C2.md)
+The owner returns a typed action, a plain-language instruction, selected document names and optional handoff notes. The job holds the candidate, actual human submissions, session references, verification evidence and receipts. A model cannot grant itself a merge by describing one. [Delegate prompt and action](../../recipes/adaptive3/delegate.yaml) · [Working in C2](../WORKING_IN_C2.md)
 
 ## Operations
 

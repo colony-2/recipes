@@ -82,7 +82,7 @@ def grade(case, schema, reply):
 def replay(case, schema):
     def reply(step):
         choice = dict(next_step=step, instruction=case["situation"], documents=case.get("documents", []),
-                      label="checking the result", handoff=None)
+                      handoff=None)
         if case.get("mode") == "implementation":
             return dict(status="ready", summary="Focused checks passed.", title=None, primary=None, commit=None,
                         work_kind=None, packages=None, document_details=[], then=choice)

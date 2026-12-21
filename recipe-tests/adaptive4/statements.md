@@ -2,6 +2,7 @@
 
 | Priority | Level and dependencies | Files | Expected behavior |
 | --- | --- | --- | --- |
+| High | Unit, Python and jsonschema | owner/activities.yaml, test_contract.py | Owner decisions and work continuations select the next activity without generating a public progress label. |
 | High | Integration, c2j | recipes/adaptive3/dispatch.yaml, adaptive3/pilot-routing.test.yaml | Three rejected choices trigger progress review even when the responses were well formed. Continuing leaves the assignment open. |
 | Critical | Integration, c2j | recipes/adaptive3/dispatch-check.yaml, recipes/adaptive3/dispatch.yaml, adaptive3/pilot-routing.test.yaml | Direct Adaptive3 jobs keep working after ordinary comments. Only a human withdrawal for this assignment can stop the job. |
 | High | Integration, c2j | recipes/adaptive3/deliver.yaml, adaptive3/prompts/execute.yaml, processes/advice.yaml, adaptive3/consultation.test.yaml | New delivery jobs default to Adaptive4. A receiver’s explicit workflow and an existing job identity still take precedence. |

@@ -124,12 +124,13 @@ class ActivityContract(unittest.TestCase):
 
     def test_strict_choice_shapes(self):
         jsonschema.Draft202012Validator.check_schema(SCHEMA)
+        self.assertNotIn("label", SCHEMA["properties"])
         for field in nodes(SCHEMA):
             if "properties" in field:
                 self.assertFalse(field["additionalProperties"])
                 self.assertEqual(set(field["required"]), set(field["properties"]))
         choice = dict(next_step={"activity": "implement"}, instruction="Fix the missing record.",
-                      documents=[], label="fixing record", handoff=None)
+                      documents=[], handoff=None)
         for action in [
             {"activity": "act", "effect": "edit"},
             {"activity": "interview"},
@@ -177,7 +178,7 @@ class ActivityContract(unittest.TestCase):
             if decision == "clarify":
                 need = dict(kind="blocker", evidence="Cannot reach the target.", consequence="Delivery is blocked.")
             message = dict(next_step=dict(activity="ask", decision=decision, need=need, review_id=None,
-                                       offer_renewal=False), label="awaiting decision", documents=docs,
+                                       offer_renewal=False), documents=docs,
                            instruction="What should happen before we merge?", handoff=None)
             with self.subTest(decision=decision, docs=docs):
                 jsonschema.validate(message, SCHEMA)

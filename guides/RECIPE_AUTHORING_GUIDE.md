@@ -280,6 +280,11 @@ statements. Phase changes start fresh sessions; within-phase corrections may res
 
 ## Keep workflow progress in native state
 
+Omit `status` on recipe roots and workflow nodes, including `status: null`.
+These declarations [add chapters to job history](BUG_REPORT_C2J_RECIPE_STATUS_ADDS_CHAPTERS.md).
+Keep status fields in operation results and hook outputs where they describe
+the outcome or control the next step.
+
 Carry consultation progress through state outputs and transition payloads. Use
 `sequence.<id>.outputs` and `states.<id>.outputs` across their documented scope
 boundaries; explicitly export values an enclosing scope needs. Keep suspended

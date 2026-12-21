@@ -132,8 +132,8 @@ cases:
   - type: cel_true
     expr: >-
       calls.exists(c,c.op=='extension_execution' && c.node_path.contains('/delegate/delegate/') &&
-        'activity' in c.inputs.inputs.output.schema.required &&
-        c.inputs.inputs.output.schema.properties.activity.maxLength==40)
+        'action' in c.inputs.inputs.output.schema.required &&
+        !('activity' in c.inputs.inputs.output.schema.properties))
   - type: output_equals
     path: work_kind
     value: explanation
@@ -647,6 +647,9 @@ cases:
     - node_path: adaptive3/work/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/present/sequence/show/delegate-present/ask
       actor: {kind: human, id: requester}
       response: {direction: reply, feedback: Withdraw this whole deployment request., settings: {}, attachments: []}
+    - node_path: adaptive3/work/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+      actor: {kind: human, id: requester}
+      response: {direction: withdraw, feedback: Confirm withdrawal., settings: {}, attachments: []}
   inputs: {prompt: Deploy the VM. Inspect the existing worker and publisher results. Ask me before applying anything.}
   mocks:
     includes:
@@ -689,17 +692,24 @@ cases:
     - match: *codex
       behavior:
         mode: return
-        outputs: {status: completed, output_schema_valid: true, response: {primitive: withdraw, instruction: Deployment withdrawn before apply., activity: closing request, documents: [], presentation: question}}
+        outputs: {status: completed, output_schema_valid: true, response: {primitive: withdraw, instruction: Deployment withdrawn before apply., documents: [], presentation: question}}
+    - match: *codex
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {progress: uncertain, message: Inventory finished. Deployment has not run.}}
     - *native_review
   assertions:
   - type: cel_true
     expr: >-
-      [calls.filter(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt))].all(t,size(t)==5 &&
+      [calls.filter(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt))].all(t,size(t)==6 &&
         t[1].inputs.inputs.prompt.contains('Worker denied') && t[2].inputs.inputs.prompt.contains('VM absent') &&
         t[3].inputs.inputs.prompt.contains('Publisher denied write access') &&
         t[3].inputs.inputs.prompt.contains('Deployment outstanding. Apply decision reserved.') &&
+        t[4].inputs.inputs.prompt.contains('Withdraw this whole deployment request.') &&
+        t[5].node_path.contains('/progress_review/') &&
         t[3].inputs.inputs.session==t[2].outputs.session)
   - type: cel_true
     expr: >-
-      size(reviews)==1 && outputs.withdrawal.source.receipt.actor.kind=='human' &&
+      size(reviews)==2 && outputs.withdrawal.source.receipt.actor.kind=='human' &&
+      outputs.withdrawal.source.direction=='withdraw' && outputs.withdrawal.source.message=='Confirm withdrawal.' &&
       !calls.exists(c,c.op in ['merge','recipes.run'] || c.node_path.contains('/integrate/'))

@@ -26,7 +26,7 @@ def run(program, value):
 
 
 def response(action):
-    return dict(action=action, documents=[], activity='testing decisions', instruction='Choose.', handoff=None)
+    return dict(action=action, documents=[], instruction='Choose.', handoff=None)
 
 
 class OwnerActions(unittest.TestCase):

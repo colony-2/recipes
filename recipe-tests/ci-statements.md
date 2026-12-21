@@ -4,6 +4,7 @@ Defined before implementing `.github/workflows/recipes.yml`. The npm installatio
 
 | Priority | Kind / dependencies | Files | Expected outcome |
 | --- | --- | --- | --- |
+| High | Unit / Python, PyYAML | `test_recipe_status.py`, `scripts/test-recipes.sh` | Shipped recipes, including cell creation and merge queues, omit progress declarations. Status values in workflow inputs and results remain available. |
 | Critical | Integration / GitHub Actions | `.github/workflows/recipes.yml` | Pushes to main and pull requests run deterministic recipe tests on Linux. |
 | Critical | Integration / npm, GitHub Releases | `.github/workflows/recipes.yml` | Each run installs the exact c2j npm release pinned in .c2j-version and records its version and source commit. |
 | Critical | Integration / c2j, Nix, public Cachix cache | `.github/workflows/recipes.yml` | Repository-wide discovery executes recipe cases with their declared tools and requires no live model credentials. |

@@ -42,7 +42,6 @@ For example, the owner can return this next activity from implementation.
 ```yaml
 next_step: {activity: remember, source: assignment}
 instruction: Compare alternatives before recommending a design for nontrivial changes.
-label: recording team preferences
 documents: []
 handoff: null
 ```

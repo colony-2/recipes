@@ -28,7 +28,6 @@ def choose(state, action, documents=(), instruction='Continue.'):
             action=action,
             documents=list(documents),
             instruction=instruction,
-            activity='working',
             handoff=None,
         ),
     )

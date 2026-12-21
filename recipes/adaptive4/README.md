@@ -65,7 +65,6 @@ next_step:
     choices: [Explore other options, Benchmark both approaches, Build the batched exporter]
 instruction: Writes dominate our sample. Streaming saves memory, but batching should speed up exports without changing the format. I recommend batching first.
 documents: [review/research.md]
-label: discussing export options
 handoff: null
 ```
 

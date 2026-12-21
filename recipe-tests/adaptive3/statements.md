@@ -5,7 +5,7 @@ Agent decisions are scripted unless a case is explicitly marked live.
 
 | ID | Expectation | Priority | Level / dependencies | Files |
 | --- | --- | --- | --- | --- |
-| Start settled work | A ready recovery starts editing after the requester answers. Routine confirmation and speculative contingencies stay internal. | Critical | Integration / c2j | interaction-policy.test.yaml |
+| Start settled work | A ready recovery resumes the same owner for editing after the requester answers. Routine confirmation and speculative contingencies stay internal. | Critical | Integration / c2j | interaction-policy.test.yaml |
 | Scope | One scope exchange can cover several choices. A repeated question requires new, material evidence or a requester instruction. | Critical | Integration / c2j | interaction-policy.test.yaml, dispatch-check.test.yaml |
 | Changed facts | A concrete blocker or mandatory review can interrupt after two replies. An unsupported request to repeat alignment cannot delay execution. | Critical | Integration / c2j | dispatch-check.test.yaml |
 | Interaction counts | Count human submissions across threads, interview batches and interruptions. Never count generation, retries of the same receipt, or agent votes as human decisions. | Critical | Unit / Python, jq | test_owner_actions.py, test_interactions.py |
@@ -41,7 +41,9 @@ Agent decisions are scripted unless a case is explicitly marked live.
 | Follow-up | A second interview receives the previous question, alternatives, submission and remaining issue. Replies leave a required design decision open. | Critical | Integration / c2j | interview-handoff.test.yaml |
 | Planning interview | The planner receives exact options, skips and typed answers in one batch. The interview gives no permission to integrate. | Critical | Integration / c2j | delegate-build.test.yaml, dispatch-check.test.yaml |
 | Delegate retry limit | Three malformed delegate replies stop the job and record the reason without opening a human review. | High | Integration / c2j | delegate-build.test.yaml, dispatch.yaml |
-| Public activity | Each accepted delegate choice labels the upcoming work. A queued change shows “awaiting merge” while waiting. A finished job clears the label. | High | Integration / c2j, JobDB | delegate.yaml, merge-queue-submit.yaml, adaptive3.yaml |
+| Activity selection | The owner chooses work without writing a progress tag. The queue still returns its merge result. | High | Integration / c2j, JobDB | delegate-build.test.yaml, merge-queue-caller.test.yaml |
+| Queued delivery | One owner continues through queued delivery. Direction, preparation, implementation and outcome each get an independent assessment. Resumed sessions omit startup instructions. | High | Integration / c2j, Git | default-build.test.yaml |
+| Withdrawal after inventory | After a denied deployment, confirmation closes the job with the human withdrawal receipt and no attempt to apply the change. | High | Integration / c2j | delegate-build.test.yaml |
 | Package approval | The delegate presents the checked proposal. The probe receives the exact configuration the requester accepted. | Critical | Integration / c2j | delegate-build.test.yaml, packages.yaml |
 | A3-01 | Every completed operation returns to the delegate for its next assignment. | Critical | Integration / c2j, Nix | adaptive3.yaml, delegate.yaml, dispatch.yaml |
 | A3-02 | A correction rechecks affected work and reuses passing verification only when its inputs remain current. | Critical | Integration / c2j, Nix | lifecycle.yaml, validate.yaml |
