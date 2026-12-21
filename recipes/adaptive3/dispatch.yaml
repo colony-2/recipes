@@ -17,6 +17,11 @@ inputs:
   merge_queue: ${{ inputs.merge_queue }}
   max_iterations: ${{ inputs.max_iterations }}
   agent_settings: ${{ inputs.agent_settings }}
+  confirm_stop: >-
+    ${{ inputs.action.primitive=='withdraw' && jq([inputs.record,context.workflow.job_id],
+      '''.[1] as $job | .[0] as $r | $r.human_instruction as $h |
+       $h.job_id==$job and $h.receipt.actor.kind=="human" and ($h.direction=="reply" or $h.direction=="send") and
+       (($h.receipt.submission_id // "")|length)>0 and $h.receipt.submission_id==$r.reviews[-1].receipt.submission_id''') }}
 vars:
   exchange_source: |-
     . as [$job,$record,$choice] | ($choice // "") as $selected |
@@ -33,8 +38,7 @@ vars:
   record_wait: |-
     . as [$record,$wait,$job] | $wait.results[0] as $result |
     {jobs:(($record.jobs // []) - [$job]), children:([($record.children // [])[] | select(.job_id!=$job)] + [$result]),
-     documents:($record.documents + $wait.documents)} +
-    ($result.withdrawal.source | if .receipt.actor.kind=="human" and .job_id and ((.message // "")|length)>0 then {human_instruction:.} else {} end)
+     documents:($record.documents + $wait.documents)}
   record_packages: |-
     .[0] as $r | .[1] as $p |
     (if $p.result.status=="stuck" and $r.approved_package.requests==$r.work.packages then ($r.approved_package // {}) else {} end) as $retry |
@@ -131,7 +135,7 @@ vars:
   op: ${{ inputs.action.primitive }}
   source: ${{ inputs.record.?source.orValue('') }}
   route: >-
-    ${{ inputs.visits>inputs.budget || (inputs.action.primitive=='invalid' && inputs.record.?delegate_failures.orValue(0)>=2) ? 'progress_review' : inputs.issue!='' ? 'rejected' :
+    ${{ inputs.confirm_stop || inputs.visits>inputs.budget || (inputs.issue!='' && inputs.record.?delegate_failures.orValue(0)>=2) ? 'progress_review' : inputs.issue!='' ? 'rejected' :
     inputs.action.primitive=='finish' && inputs.action.?return_patch.orValue(false) ? 'export_patch' :
     inputs.action.primitive in ['alignment','direction','preparation','implement','outcome'] ? 'author' :
     inputs.action.primitive in ['assess','verify'] ? 'validation' :
@@ -189,7 +193,8 @@ state:
         budget: ${{ inputs.budget }}
         renewal: ${{ inputs.visits>=inputs.budget }}
         reason: >-
-          ${{ (inputs.visits>inputs.budget ? 'This job has used its allowance of ' + string(inputs.budget) + ' delegate actions.' :
+          ${{ inputs.confirm_stop ? 'Should this entire assignment stop? The owner interpreted your comment as a request to withdraw.' :
+          (inputs.visits>inputs.budget ? 'This job has used its allowance of ' + string(inputs.budget) + ' delegate actions.' :
           'The delegate could not choose a usable action after three attempts.') + (nonempty(inputs.issue) ? ' ' + inputs.issue : '') }}
       sequence:
       - id: review
@@ -697,7 +702,7 @@ outputs:
   record: >-
     ${{ jq([inputs.record,states[vars.route].outputs.?patch.orValue({}),
       vars.route=='progress_review' ? {'primitive':'progress_review','handoff':inputs.action.?handoff.orValue('')} : inputs.action,states[vars.route].outputs.result,
-      vars.route!='progress_review' && vars.op=='invalid' ? inputs.record.?delegate_failures.orValue(0)+1 : 0],vars.update_record) }}
+      vars.route=='rejected' ? inputs.record.?delegate_failures.orValue(0)+1 : 0],vars.update_record) }}
   visits: >-
     ${{ (vars.route=='progress_review' && inputs.visits>=inputs.budget) || state_output('present','renewed',false) ? 0 : inputs.visits }}
   budget: >-

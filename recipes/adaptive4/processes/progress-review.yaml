@@ -13,6 +13,7 @@ input_schema:
   reason: {type: string, required: true}
   budget: {type: number, required: true}
   renewal: {type: boolean, required: true}
+  confirm_stop: {type: boolean, default_value: false}
   agent_settings: {type: object, required: true}
 inputs:
   request: ${{ inputs.request }}
@@ -23,6 +24,7 @@ inputs:
   next_action: ${{ inputs.next_action }}
   budget: ${{ inputs.budget }}
   renewal: ${{ inputs.renewal }}
+  confirm_stop: ${{ inputs.confirm_stop }}
   agent_settings: ${{ inputs.agent_settings }}
 vars:
   recent: ${{ inputs.record.?recent_dispatches.orValue([]) }}
@@ -39,7 +41,9 @@ vars:
       else "Last recorded result: " + (($last.summary // $last.status // "See the job history.") | tostring | .[:800]) end)]
     | map(select(length>0)) | join("\n\n")
 state:
-  initial: assess
+  initial:
+  - {to: form, when: inputs.confirm_stop}
+  - {to: assess, when: 'true'}
   states:
     assess:
       include: ../owner/session.yaml
@@ -75,7 +79,10 @@ state:
           review_id: ${{ context.workflow.job_id + '-progress-' + string(size(inputs.record.?receipts.orValue([]))) }}
           title: Decide how to continue
           question: >-
-            ${{ (states.assess.outputs.?valid_response.orValue(false) && nonempty(states.assess.outputs.?response.orValue({}).?message.orValue(''))
+            ${{ inputs.confirm_stop ?
+            'Should this entire job stop? The owner interpreted your comment as a request to withdraw the assignment.\n\n' +
+            inputs.record.latest_instruction + '\n\nChoose Continue to keep working or Withdraw to end this job without further work.' :
+            (states.assess.outputs.?valid_response.orValue(false) && nonempty(states.assess.outputs.?response.orValue({}).?message.orValue(''))
             ? inputs.reason + '\n\n' + (states.assess.outputs.response.?progress.orValue('uncertain')=='advancing' ? 'Recent work made progress. ' : states.assess.outputs.response.?progress.orValue('uncertain')=='stalled' ? 'Progress has stalled. ' : 'Progress is uncertain. ') + states.assess.outputs.response.message
             : jq([inputs.reason,vars.recent,inputs.last,states.assess.outputs.?diagnostic.orValue(states.assess.outputs.?response.orValue({}).?summary.orValue('The progress review returned no usable assessment.'))],vars.fallback))
             + '\n\n' + vars.allowance + ' How would you like to proceed?' }}
@@ -122,7 +129,7 @@ state:
     done:
       sequence: []
 outputs:
-  session: ${{ states.assess.outputs.?session.orValue(inputs.session) }}
+  session: ${{ state_output('assess','session',inputs.session) }}
   decision: ${{ states.ask.outputs.response.direction }}
   submission: ${{ states.ask.outputs }}
   form: ${{ states.form.outputs.form.request }}

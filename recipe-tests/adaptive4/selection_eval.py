@@ -64,7 +64,7 @@ def grade(case, schema, reply):
         return "selected " + effect
     if not action["instruction"].strip():
         return "empty instruction"
-    if effect == "delegate":
+    if effect in {"delegate", "negotiate"} and "cell" in case:
         assignment = action["coordination"]
         if assignment["cell"] != case["cell"] or assignment["thread"] is not None:
             return "wrong child target or thread"

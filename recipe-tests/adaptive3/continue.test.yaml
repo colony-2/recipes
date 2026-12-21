@@ -42,7 +42,7 @@ cases:
   assertions:
   - {type: output_equals, path: status, value: declined}
   - {type: cel_true, expr: "outputs.reason.contains('session') && size(calls)==0"}
-- id: compatible-receiver-resumes-owner-and-finishes
+- id: adaptive3-owner-starts-fresh-with-its-evidence
   type: integration_case
   runtime: {}
   inputs:
@@ -70,7 +70,7 @@ cases:
         outputs:
           status: completed
           output_schema_valid: true
-          response: {primitive: finish, instruction: Found the answer., activity: finishing up, documents: [], presentation: question}
+          response: {next_step: {activity: finish, job: null, return_patch: false}, instruction: Found the answer., label: finishing up, documents: [], handoff: null}
         effects:
           objects:
             session: {type: c2ops.codex.session/v1, metadata: {label: Resumed delegate}}
@@ -78,55 +78,61 @@ cases:
   - {type: output_equals, path: status, value: completed}
   - {type: output_equals, path: result.summary, value: Found the answer.}
   - type: cel_true
-    expr: calls.filter(c,c.op=='extension_execution').size()==1 && calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.session==calls[0].outputs.delegate && c.inputs.inputs.prompt.contains('Found the answer.'))
+    expr: calls.filter(c,c.op=='extension_execution').size()==1 && calls.exists(c,c.node_path.endsWith('/start_read_only') && !has(c.inputs.inputs.session) && c.inputs.inputs.prompt.contains('Found the answer.') && c.inputs.inputs.prompt.contains('Explain the lookup.') && has(c.inputs.inputs.output.schema.properties.next_step))
   - type: cel_true
     expr: >-
       size(outputs.carried)==5 && outputs.carried.exists(s,s.path==['record','sessions','implementation'] && s.session==calls[0].outputs.implementer) &&
       outputs.carried.exists(s,s.path==['record','sessions','specialists','new_role'] && s.session==calls[0].outputs.specialist)
-- id: legacy-upgrade-restarts-owner-and-isolates-review
+- id: native-upgrade-keeps-the-adaptive4-owner
+  type: integration_case
+  runtime: {}
+  inputs: {native: true, handoff: {<<: *handoff, check_only: false}}
+  mocks: {ops: [*saved, *finish]}
+  assertions:
+  - {type: output_equals, path: status, value: completed}
+  - type: cel_true
+    expr: calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.session==calls[0].outputs.delegate && c.inputs.inputs.prompt.contains('Found the answer.'))
+
+- id: legacy-delegate-cannot-withdraw-on-upgrade
   type: integration_case
   runtime: {}
   inputs:
-    handoff: {<<: *handoff, check_only: false, state: {<<: *seed, owner_session: false, max_iterations: 1, visits: 60}}
+    handoff:
+      <<: *handoff
+      check_only: false
+      state:
+        <<: *seed
+        owner_session: false
+        visits: 60
+        record:
+          parent_request: true
+          settings: {}
+          documents: {}
+          human_instruction: {job_id: child, direction: reply, message: Upgrade and proceed., receipt: {actor: {kind: human}, submission_id: child-1}}
+          children: [{job_id: child, status: completed, withdrawal: {source: {job_id: child, message: Upgrade and proceed.}}}]
   mocks:
     ops:
     - *saved
-    - match: *codex
-      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: direction, instruction: Check the explanation., activity: checking answer, documents: [], presentation: question}}}
     - match: *codex
       behavior:
         mode: return
         outputs:
           status: completed
           output_schema_valid: true
-          response:
-            status: ready
-            summary: Checked the answer.
-            title: Answer
-            primary: review/answer.md
-            work_kind: explanation
-            document_details: [{document_id: review/answer.md, title: Answer, description: The requested explanation., role: primary, order: 10}]
-        artifacts: {review/answer.md: 'The answer.'}
-    - match: *codex
-      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: assess, instruction: Check the answer., activity: assessing answer, documents: [], presentation: question}}}
-    - match: *codex
-      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {status: passed, summary: Answer checked.}}}
+          response: {next_step: {activity: withdraw, withdrawal_quote: Upgrade and proceed.}, instruction: Prepare delivery., label: preparing delivery, documents: [], handoff: null}
     - *finish
-    - match: {op: command_execution}
-      repeat: true
-      behavior: {mode: passthrough}
   assertions:
   - {type: output_equals, path: status, value: completed}
   - type: cel_true
     expr: >-
-      calls.filter(c,c.op=='extension_execution').all(c,!has(c.inputs.inputs.session)) &&
-      calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('You are the job owner'))
-  - {type: cel_true, expr: "calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('Delegate dispatches remaining: 4'))"}
-- id: resumed-delegate-sees-repair-evidence-at-its-dispatch-limit
+      outputs.result.withdrawal==null && outputs.result.summary=='Found the answer.' &&
+      calls[1].node_path.endsWith('/start_read_only') && calls[1].inputs.inputs.prompt.contains('Activities remaining: 4') &&
+      calls[1].inputs.inputs.prompt.contains('Upgrade and proceed.') && !calls[1].inputs.inputs.prompt.contains('latest_human_direction') && calls[2].inputs.inputs.prompt.contains('no recorded withdrawal')
+- id: fresh-owner-sees-repair-evidence-at-its-dispatch-limit
   type: integration_case
   runtime:
     responses:
-    - node_path: saved-continuation/resume/adaptive3-continuation/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+    - node_path: saved-continuation/resume/adaptive3-continuation/resume/adaptive4-continuation/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/progress_review/progress_review/adaptive4-progress-review/review/adaptive4-process-progress-review/ask/ask
       actor: {kind: human, id: requester}
       response: {direction: withdraw, feedback: Stop this assignment., settings: {}, attachments: []}
   inputs:
@@ -157,7 +163,7 @@ cases:
     ops:
     - *saved
     - match: *codex
-      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: negotiate, coordination: {cell: runtime, request: Please land the tested launch fix.}, instruction: Ask the owner to finish the repair., activity: requesting repair, documents: [], presentation: question}}}
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {next_step: {activity: negotiate, coordination: {cell: runtime, request: Please land the tested launch fix., thread: null, review_source: null, submission_id: null, share_review: false}}, instruction: Ask the owner to finish the repair., label: requesting repair, documents: [], handoff: null}}}
     - match: *codex
       behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {progress: stalled, message: Publication still needs a repair from the owner.}}}
 
@@ -166,7 +172,7 @@ cases:
   - {type: cel_true, expr: "!calls.exists(c,c.node_path.contains('/author/'))"}
   - type: cel_true
     expr: >-
-      calls.exists(c,c.node_path.endsWith('/resume_read_only') &&
+      calls.exists(c,c.node_path.endsWith('/start_read_only') &&
         ['"verified":true','"merged_hash":"b5f7344"','"publish_hook":"failed"',
          '"receiver_job":"queue-receiver"','"job_id":"owner-repair"','"returned_patch":true'].all(fact,c.inputs.inputs.prompt.contains(fact)))
   - type: cel_true
@@ -181,22 +187,22 @@ cases:
   assertions:
   - {type: output_equals, path: status, value: completed}
   - {type: cel_true, expr: "size(reviews)==0 && outputs.result.withdrawal==null"}
-- id: renewal-resumes-the-saved-delegate-with-a-fresh-window
+- id: renewal-returns-to-the-new-owner-with-a-fresh-window
   type: integration_case
   inputs: {handoff: {<<: *handoff, check_only: false, state: {<<: *seed, visits: 2, budget: 2}}}
   runtime:
     responses:
-    - node_path: saved-continuation/resume/adaptive3-continuation/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+    - node_path: saved-continuation/resume/adaptive3-continuation/resume/adaptive4-continuation/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/progress_review/progress_review/adaptive4-progress-review/review/adaptive4-process-progress-review/ask/ask
       actor: {kind: human, id: requester}
       response: {direction: redirect, feedback: Return the answer already verified., settings: {}, attachments: []}
   mocks:
     ops:
     - *saved
     - match: *codex
-      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {primitive: direction, instruction: Investigate., activity: checking answer, documents: [], presentation: question}}}
+      behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {next_step: {activity: investigate, change: null}, instruction: Investigate., label: checking answer, documents: [], handoff: null}}}
     - match: *codex
       behavior: {mode: return, outputs: {status: completed, output_schema_valid: true, response: {progress: advancing, message: The lookup was verified. We can return it now.}}}
     - *finish
   assertions:
   - {type: cel_true, expr: "size(reviews)==1 && outputs.status=='completed' && outputs.result.withdrawal==null && outputs.result.reviews[0].receipt.actor.kind=='human'"}
-  - {type: cel_true, expr: "calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.prompt.contains('Delegate dispatches remaining: 2') && c.inputs.inputs.prompt.contains('Return the answer already verified.'))"}
+  - {type: cel_true, expr: "calls.exists(c,c.node_path.endsWith('/start_read_only') && c.inputs.inputs.prompt.contains('Activities remaining: 2') && c.inputs.inputs.prompt.contains('Return the answer already verified.'))"}

@@ -2,7 +2,16 @@
 
 | Priority | Level and dependencies | Files | Expected behavior |
 | --- | --- | --- | --- |
-| High | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | A human can withdraw through direct feedback. A fabricated stop instruction or an ordinary response without cited withdrawal evidence cannot close the job. |
+| High | Integration, c2j | recipes/adaptive3/dispatch.yaml, adaptive3/pilot-routing.test.yaml | Three rejected choices trigger progress review even when the responses were well formed. Continuing leaves the assignment open. |
+| Critical | Integration, c2j | recipes/adaptive3/dispatch-check.yaml, recipes/adaptive3/dispatch.yaml, adaptive3/pilot-routing.test.yaml | Direct Adaptive3 jobs keep working after ordinary comments. Only a human withdrawal for this assignment can stop the job. |
+| High | Integration, c2j | recipes/adaptive3/deliver.yaml, adaptive3/prompts/execute.yaml, processes/advice.yaml, adaptive3/consultation.test.yaml | New delivery jobs default to Adaptive4. A receiver’s explicit workflow and an existing job identity still take precedence. |
+| Critical | Integration, c2j and Git | recipes/adaptive3/continue.yaml, fixtures/upgrade/family.cases.yaml | Existing callers receive the actual Adaptive4 delivery in the original job. Preflight does no work and failure after takeover never repeats delivery. |
+| Critical | Integration, c2j | recipes/adaptive3/continue.yaml, adaptive3/continue.test.yaml | Upgrading starts a fresh owner with the assignment, receipts, children, constraints and remaining budget. A native Adaptive4 upgrade retains its owner. |
+| Critical | Integration, c2j | owner/check.yaml, checkpoints.test.yaml | Quoting a comment can request confirmation. Only the requester selecting withdrawal for this job can end it. Continuing preserves the assignment. |
+| Critical | Unit and integration, Python, jq and c2j | adaptive3/children.yaml, adaptive4/processes/children.yaml, adaptive4/continue.yaml, checkpoints.test.yaml | Coordinators see withdrawn work distinctly from a completed delivery while retaining the original workflow status and any effects already recorded. |
+| Critical | Unit, Python and jq | activities/wait.yaml, test_selection.py | Collecting a withdrawn child preserves its evidence and the parent’s own direction. No child can withdraw its parent. |
+| Critical | Integration, c2j | processes/completion-check.yaml, checkpoints.test.yaml | Outstanding child work and an accepted change still awaiting landing block completion. A verified requested patch or completed delivery can finish. |
+| Critical | Unit, Python and jq | selection_cases.yaml, selection_eval.py | The eight December upgrade failures lead to concrete next actions. Upgrade, acceptance, wait instructions and requests to finish cannot withdraw work. |
 | High | Integration, c2j | loop.yaml, checkpoints.test.yaml | Three rejected questions without a human receipt lead directly to progress review before the owner can propose a fourth activity. |
 | High | Unit, Python and jq | selection_eval.py, test_selection.py | A new same-cell assignment must target the actual cell and start a new thread. A placeholder or an existing thread fails this probe. |
 | High | Unit, Python and jq | selection_eval.py, test_selection.py | A first queue submission can use the configured default or explicit submit. Recovery requires an earlier attempt. |

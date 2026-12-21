@@ -50,11 +50,61 @@ class OwnerSelection(unittest.TestCase):
         human = dict(receipt=receipt, job_id="current", direction="withdraw")
         for change, allowed in [
             ({}, True), (dict(direction="send", message="Please explain."), False),
-            (dict(job_id="child"), False), (dict(receipt=dict(actor={"kind": "human"})), False),
+            (dict(job_id=None), False), (dict(job_id="child"), False), (dict(receipt=dict(actor={"kind": "human"})), False),
             (dict(receipt=dict(actor=dict(kind="agent"), submission_id="fake")), False),
         ]:
             selected = names(menu(dict(record=dict(human_instruction=human | change))))
             self.assertEqual("withdraw" in selected, allowed)
+
+    def test_upgrade_preserves_the_request_but_closes_old_stop_proposals(self):
+        receipt = {"actor": {"kind": "human"}, "submission_id": "latest"}
+        comment = {"direction": "reply", "feedback": "upgrade to latest recipe"}
+        instruction = dict(job_id="current", receipt=receipt, direction="reply", message=comment["feedback"])
+        record = dict(human_instruction=instruction, reviews=[dict(receipt=receipt, human=dict(response=comment))])
+        # Before the upgrade an exact quote could open a confirmation form.
+        self.assertIn("withdraw", names(menu(dict(record=record))))
+        for native in (True, False):
+            state = dict(record=record, owner_session=native, session={"saved": True})
+            resumed = run_filter(recipe("continue")["vars"]["resume"], [state, "current"])
+            self.assertEqual(resumed["record"]["human_instruction"]["message"], comment["feedback"])
+            self.assertNotIn("withdraw", names(menu(resumed)))
+            self.assertEqual(resumed["session"], state["session"] if native else {})
+
+    def test_wait_and_upgrade_distinguish_withdrawal_from_a_successful_delivery(self):
+        withdrawal = {"status": "withdrawn", "source": {"job_id": "child"}}
+        raw = dict(job_id="child", status="completed", outputs={
+            "merge": {"merged_hash": "already-landed"}, "withdrawal": withdrawal})
+        child = run_filter(recipe("processes/children")["vars"]["child_result"], raw)
+        self.assertEqual((child["status"], child["workflow_status"]), ("withdrawn", "completed"))
+        self.assertEqual(child["delivery"]["merged_hash"], "already-landed")
+        old = dict(child, status="completed")
+        del old["workflow_status"]
+        state = dict(last=old, record=dict(children=[old]))
+        resumed = run_filter(recipe("continue")["vars"]["resume"], [state, "parent"])
+        self.assertEqual(resumed["record"]["children"], [child])
+        self.assertEqual(resumed["last"], child)
+        raw["outputs"]["withdrawal"] = None
+        self.assertEqual(run_filter(recipe("processes/children")["vars"]["child_result"], raw)["status"],
+                         "completed")
+
+    def test_child_withdrawal_preserves_parent_direction_and_other_jobs(self):
+        program = recipe("activities/wait")["vars"]["record_wait"]
+        record = dict(human_instruction={"message": "Continue."}, jobs=["delivery", "other"], documents={})
+        child = dict(job_id="delivery", withdrawal={"source": {
+            "job_id": "delivery", "receipt": {"actor": {"kind": "human"}}, "message": "Stop this child."
+        }})
+        patch = run_filter(program, [record, {"results": [child], "documents": {}}, "delivery"])
+        self.assertEqual((record | patch)["human_instruction"], record["human_instruction"])
+        self.assertEqual(patch["children"], [child])
+        self.assertEqual(patch["jobs"], ["other"])
+
+    def test_upgrade_cases_exclude_withdraw_and_reject_premature_completion(self):
+        probes = [case for case in CASES if case["id"].startswith("upgrade-")]
+        self.assertEqual(len({case["source"].split()[0] for case in probes}), 8)
+        for case in probes:
+            with self.subTest(case=case["id"]):
+                self.assertNotIn("withdraw", names(menu(case)))
+                self.assertIn({"activity": "finish", "job": None, "return_patch": False}, case["also_reject"])
 
     def test_rejections_count_only_until_progress_or_a_new_human_receipt(self):
         program = recipe("dispatch")["vars"]["update_record"]

@@ -134,8 +134,13 @@ class HistoricalExchange(unittest.TestCase):
             self.assertEqual(selected['selected_label'], 'Reply')
 
     def test_child_withdraw_button_does_not_withdraw_the_parent(self):
-        result = {'job_id': 'child', 'withdrawal': {'source': {'job_id': 'child', 'direction': 'withdraw',
-                  'receipt': {'actor': {'kind': 'human'}}, 'message': ''}}}
+        source = {'job_id': 'child', 'direction': 'withdraw',
+                  'receipt': {'actor': {'kind': 'human'}}, 'message': 'Stop this child.'}
+        raw = {'job_id': 'child', 'status': 'completed', 'outputs': {'withdrawal': {'source': source}}}
+        program = yaml.safe_load(RECIPE.with_name('children.yaml').read_text())['vars']['child_result']
+        result = json.loads(subprocess.check_output(['jq', '-c', program], text=True, input=json.dumps(raw)))
+        self.assertEqual((result['status'], result['workflow_status']), ('withdrawn', 'completed'))
+        self.assertEqual(result['withdrawal']['source'], source)
         updated = apply_update('record_wait', {'documents': {}}, {'results': [result], 'documents': {}}, 'child')
         self.assertNotIn('human_instruction', updated)
         self.assertEqual(updated['children'], [result])

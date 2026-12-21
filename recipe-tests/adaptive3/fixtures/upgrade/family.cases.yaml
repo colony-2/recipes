@@ -27,7 +27,7 @@ cases:
           job: parent
           task:
             task_type: extension_execution:extension_execution
-            node_path: old/loop/adaptive3-loop/upgrade/upgrade/upgrade-workflow/takeover/takeover/adaptive3-continuation/work/adaptive3-loop/delegate/delegate/adaptive3-delegate/choose/adaptive3-agent/resume_read_only/resume_read_only
+            node_path: old/loop/adaptive3-loop/upgrade/upgrade/upgrade-workflow/takeover/takeover/adaptive3-continuation/resume/adaptive4-continuation/work/adaptive4-loop/decide/decide/adaptive4-decide/choose/adaptive4-session/start_read_only/start_read_only
             attempt: 1
             occurrence: 1
         events: &held [{id: held, kind: dispatch, hold: delegate}]
@@ -61,12 +61,22 @@ cases:
           status: completed
           output_schema_valid: true
           response:
-            primitive: deliver
-            activity: recovering delivery
+            label: recovering delivery
             instruction: Resume the agreed delivery.
-            coordination: {cell: storage, thread: approved, request: Provide the agreed delivery., share_review: false}
+            next_step:
+              activity: delegate
+              coordination: {cell: storage, thread: approved, request: Provide the agreed delivery., share_review: false, review_source: null, submission_id: null}
             documents: []
-            presentation: question
+            handoff: null
+        effects: *session
+    - &collect
+      match: *agent
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {next_step: {activity: wait, job: FIXTURE_CHILD}, label: collecting delivery, instruction: Collect the submitted job., documents: [], handoff: null}
         effects: *session
     - &finish
       match: *agent
@@ -75,16 +85,18 @@ cases:
         outputs:
           status: completed
           output_schema_valid: true
-          response: {primitive: finish, activity: finishing up, instruction: The recovered delivery finished., documents: [], presentation: question}
+          response: {next_step: {activity: finish, job: null, return_patch: false}, label: finishing up, instruction: The recovered delivery finished., documents: [], handoff: null}
         effects: *session
   assertions: &success
   - type: cel_true
     expr: >-
       outputs.received.status=='completed' && outputs.parent==outputs.received.outputs.id &&
       outputs.received.outputs.result.summary=='The recovered delivery finished.' && size(calls.filter(c,c.op=='recipes.run'))==2 &&
-      calls.exists(c,c.job_id==outputs.parent && c.node_path.contains('/takeover/') && c.node_path.endsWith('/resume_read_only') &&
-        c.inputs.inputs.prompt.contains('Human interactions so far in this job: 1') &&
+      calls.exists(c,c.job_id==outputs.parent && c.node_path.contains('/takeover/') && c.node_path.endsWith('/start_read_only') && !has(c.inputs.inputs.session) &&
+        c.inputs.inputs.prompt.contains('Human exchanges: 1') &&
         c.inputs.inputs.prompt.contains('Provider launch was rejected before submission.') && c.inputs.inputs.prompt.contains('RECEIVER_COMMIT')) &&
+      calls.exists(c,c.job_id==outputs.parent && c.op=='recipe.await_result_soft' && c.outputs.status=='completed') &&
+      outputs.received.outputs.result.withdrawal==null &&
       size(calls.filter(c,c.node_path.endsWith('/recipes-main/head')))==2 && size(reviews)==1 &&
       reviews[0].form.request.question.contains('OFFERED_COMMIT')
 - id: old-delegate-adapts-rejected-input-once
@@ -107,6 +119,7 @@ cases:
           response: {fields: [{from: [request], to: [assignment], move: false}]}
         effects: *session
     - *deliver
+    - *collect
     - *finish
   assertions:
   - type: cel_true
@@ -126,6 +139,7 @@ cases:
     - {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: BROKEN_COMMIT}}}
     - *form
     - *deliver
+    - *collect
     - *finish
   assertions:
   - type: cel_true
@@ -165,7 +179,21 @@ cases:
     - node_path: old/loop/adaptive3-loop/upgrade/upgrade/upgrade-workflow/review/review/upgrade-review/ask
       actor: {kind: human, id: requester}
       response: {direction: keep, feedback: Stay here today., settings: {}, attachments: []}
-  mocks: {ops: [*submit, *wait, *upgrade, *shown, *form, *finish]}
+  mocks:
+    ops:
+    - *submit
+    - *wait
+    - *upgrade
+    - *shown
+    - *form
+    - match: *agent
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {primitive: finish, activity: finishing up, instruction: Kept the current workflow., documents: [], presentation: question}
+        effects: *session
   assertions:
   - type: cel_true
     expr: >-

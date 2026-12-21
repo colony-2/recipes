@@ -14,6 +14,9 @@ cases:
     - node_path: adaptive3/work/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/present/sequence/show/delegate-present/ask
       actor: {id: requester, kind: human}
       response: {direction: reply, feedback: Stop the work., attachments: [], settings: {}}
+    - node_path: adaptive3/work/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+      actor: {id: requester, kind: human}
+      response: {direction: withdraw, feedback: I confirm., attachments: [], settings: {}}
   mocks:
     includes:
       root/configure/[1]:
@@ -42,10 +45,61 @@ cases:
           output_schema_valid: true
           response: {primitive: withdraw, instruction: The requester withdrew the assignment., activity: closing job, documents: [], presentation: question}
         effects: *session
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {progress: uncertain, message: The hook has not been added.}
+        effects: *session
   assertions:
   - type: cel_true
-    expr: size(reviews)==1 && reviews[0].form.request.question=='Do you still want the hook?'
+    expr: size(reviews)==2 && reviews[0].form.request.question=='Do you still want the hook?'
   - type: cel_true
-    expr: calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.prompt.contains('Stop the work.') && c.inputs.inputs.prompt.contains(outputs.withdrawal.source.receipt.submission_id))
+    expr: calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.prompt.contains('Stop the work.'))
   - type: cel_true
-    expr: outputs.withdrawal.source.message=='Stop the work.' && outputs.withdrawal.source.receipt.actor.kind=='human' && outputs.merge=={}
+    expr: outputs.withdrawal.source.message=='I confirm.' && outputs.withdrawal.source.direction=='withdraw' && outputs.withdrawal.source.receipt.actor.kind=='human' && outputs.merge=={}
+- id: well-formed-rejections-also-reach-progress-review
+  type: integration_case
+  inputs: {prompt: Explain the retry rules.}
+  runtime:
+    responses:
+    - node_path: adaptive3/work/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+      actor: {id: requester, kind: human}
+      response: {direction: continue, feedback: Send the answer., attachments: [], settings: {}}
+  mocks:
+    includes:
+      root/configure/[1]: [{mode: return, outputs: {result: {status: passed}, settings: {}}}]
+    ops:
+    - {match: {op: command_execution}, repeat: true, behavior: {mode: passthrough}}
+    - &blocked
+      match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {primitive: withdraw, instruction: Send the retry rules., activity: completing work, documents: [], presentation: question}
+        effects: *session
+    - *blocked
+    - *blocked
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {progress: stalled, message: The retry rules are available.}
+        effects: *session
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {primitive: finish, instruction: Retry after correcting the input., activity: returning answer, documents: [], presentation: question}
+        effects: *session
+  assertions:
+  - type: cel_true
+    expr: size(reviews)==1 && reviews[0].form.request.question.contains('three attempts') && outputs.withdrawal==null && outputs.summary.contains('Retry after correcting')

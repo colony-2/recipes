@@ -273,6 +273,7 @@ cases:
       human_instruction:
         message: Withdraw this request.
         direction: withdraw
+        job_id: self
         receipt: {actor: {kind: human, id: requester}, submission_id: stopped}
   runtime: *runtime
   mocks:
@@ -653,7 +654,7 @@ cases:
       calls[2].node_path.endsWith('/start_read_only') &&
       calls[3].node_path.contains('/progress_review/') && calls[3].inputs.inputs.prompt.contains('current AskMe suggestions')
 
-- id: only-the-current-human-feedback-can-support-a-typed-withdrawal
+- id: quoted-stop-needs-an-explicit-withdrawal
   type: integration_case
   inputs: {record: *record}
   runtime:
@@ -666,6 +667,7 @@ cases:
     - node_path: sequence-observer/work/adaptive4-loop/dispatch/dispatch/adaptive4-dispatch/align/align/adaptive4-align/present/adaptive4-exchange-form/show/adaptive4-present/ask
       actor: {kind: human, id: requester}
       response: {direction: send, feedback: Stop this assignment., settings: {q0: skip, other0: ''}, attachments: []}
+    - *progress_reply
   mocks:
     ops:
     - match: *model
@@ -702,6 +704,108 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==1 && outputs.result.withdrawal.source.message=='Stop this assignment.' &&
+      size(reviews)==2 && reviews[1].form.request.question.contains('Stop this assignment.') &&
+      outputs.result.withdrawal.source.direction=='withdraw' &&
       outputs.result.withdrawal.source.receipt.actor.kind=='human' &&
       calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.prompt.contains('Quote the latest feedback'))
+
+- id: verbatim-upgrade-feedback-cannot-end-the-assignment
+  type: integration_case
+  inputs:
+    record:
+      <<: *record
+      human_instruction: {job_id: self, receipt: *human, direction: reply, message: Upgrade and proceed.}
+      reviews:
+      - receipt: *human
+        human: {response: {direction: reply, feedback: Upgrade and proceed.}}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *progress_reply
+      response: {direction: continue, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          <<: *ok
+          response: {<<: *finish, next_step: {activity: withdraw, withdrawal_quote: Upgrade and proceed.}}
+    - *wrong_withdraw
+    - *explain
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.question.contains('Upgrade and proceed.') &&
+      outputs.result.withdrawal==null && outputs.result.summary.contains('outside Git') &&
+      calls.filter(c,c.op=='extension_execution').size()==3
+
+- id: open-child-blocks-finish
+  type: integration_case
+  inputs:
+    record: {<<: *record, jobs: [promised-delivery]}
+    visits: 64
+  runtime:
+    <<: *runtime
+    responses: [*progress_reply]
+  mocks: &premature
+    ops: [*explain, *assess_progress]
+  assertions:
+  - type: cel_true
+    expr: size(reviews)==1 && reviews[0].form.request.question.contains('Collect outstanding job results') && outputs.result.withdrawal.source.direction=='withdraw'
+
+- id: accepted-change-still-needs-delivery
+  type: integration_case
+  inputs:
+    record:
+      <<: *record
+      candidate: {changed: true}
+      accepted: {result: {status: accepted, receipt: *human}}
+    visits: 64
+  runtime:
+    <<: *runtime
+    responses: [*progress_reply]
+  mocks: *premature
+  assertions:
+  - type: cel_true
+    expr: size(reviews)==1 && reviews[0].form.request.question.contains('Complete delivery') && outputs.result.withdrawal.source.direction=='withdraw'
+
+- id: collected-withdrawal-is-not-a-completed-delivery
+  type: integration_case
+  inputs:
+    request: Explain why the delivery did not land.
+    record: {<<: *record, parent_request: true, jobs: [delivery]}
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: *model
+      behavior:
+        mode: return
+        outputs:
+          <<: *ok
+          response: {<<: *finish, next_step: {activity: wait, job: delivery}, instruction: Collect the child result.}
+    - match: {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs:
+          job_id: delivery
+          status: completed
+          outputs:
+            summary: The requester stopped the child before landing.
+            withdrawal:
+              status: withdrawn
+              source: {job_id: delivery, receipt: *human, direction: withdraw, message: Stop this child.}
+    - match: *model
+      behavior:
+        mode: return
+        outputs:
+          <<: *ok
+          response: {<<: *finish, instruction: The child was withdrawn before landing.}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.withdrawal==null && outputs.result.summary.contains('before landing') && size(reviews)==0 &&
+      calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('"workflow_status":"completed"') &&
+        c.inputs.inputs.prompt.contains('"status":"withdrawn"') && c.inputs.inputs.prompt.contains('Stop this child.') &&
+        !c.inputs.inputs.prompt.contains('latest_human_direction'))

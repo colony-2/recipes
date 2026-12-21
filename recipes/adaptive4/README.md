@@ -37,9 +37,17 @@ The owner writes the objective or answer in `instruction` and selects `next_step
 
 Keep `activity` first in **every** variant, including when properties are alphabetized. For example, an owner choosing `finish` sees `activity`, `job`, then `return_patch`. The [selection evaluations](../../guides/adaptive4/BEHAVIOR_EVALUATIONS.md#next-activity-selection) explain why this order matters.
 
-Revisit requires an answered AskMe card. Publication recovery requires an earlier job. Withdraw needs a human receipt for this assignment. For a stop request typed in the latest feedback, quote the complete comment in `withdrawal_quote`. C2 verifies the source and exact text. The owner judges whether those words actually stop the assignment. A child's cancellation applies to the child.
+Revisit requires an answered AskMe card. Publication recovery requires an earlier job. Collect outstanding child results before finishing. An accepted local change still needs delivery unless the requested result is a verified patch.
+
+A withdrawal requires a human Withdraw decision for this job. When the latest reply explicitly asks to stop the whole assignment, quoting it in `withdrawal_quote` opens a fixed confirmation. Continue and Redirect return control to the owner. Child cancellations stay with the child's evidence.
 
 The same checks apply to saved choices. Two consecutive rejections start a fresh owner session with the job's evidence and human replies. A third rejection opens progress review. The requester can continue, redirect or withdraw.
+
+## Upgrading a running job
+
+The sender checks the selected revision before handing over the same job. An older caller can still use its historical path. The receiver starts a fresh owner for a different action contract and keeps a compatible Adaptive4 session. The assignment, evidence, decisions, outstanding jobs and remaining allowance travel together. Earlier comments remain context and cannot trigger withdrawal. Review the actual delivery receipts before repeating any external effect.
+
+The running sender still defines the public output fields. A successful upgrade means the workflow changed. To confirm delivery, inspect the resulting answer, child results and any required merge and publication receipts. See the [December recovery audit](../../guides/audits/2026-12-21/recipe-upgrades/audit.md).
 
 ## Team preferences
 

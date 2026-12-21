@@ -70,18 +70,27 @@ def run(scratch, output):
     render(FIXTURES / 'sender.yaml', repo / 'sender.yaml', tokens)
     tokens['SENDER_COMMIT'] = publish('sender')
     tokens['OFFERED_COMMIT'] = publish('offered')
+    # Give the canned Wait response the child ID allocated at runtime. Only the
+    # simulated owner's reply is dynamic. Dispatch, submission and both waits
+    # use the normal recipes and the original job identities.
+    owner = repo / 'recipes/adaptive4/owner/decide.yaml'
+    response = 'sequence.choose.outputs.response'
+    choice = owner.read_text()
+    assert choice.count(response) == 1
+    owner.write_text(choice.replace(response, """jq([sequence.choose.outputs.response,inputs.last],
+                 'if .[0].next_step.job=="FIXTURE_CHILD" then .[0].next_step.job=.[1].job else . end | .[0]')"""))
     tokens['RECEIVER_COMMIT'] = publish('compatible')
 
     # The stricter revision asks for an alias. The next revision fails its final
-    # output contract only after the resumed delegate has finished the delivery.
+    # output contract only after the new owner has collected the delivery.
     receiver = repo / 'recipes/adaptive3/continue.yaml'
     original = receiver.read_text()
     schema, body = original.split('\ninputs:\n', 1)
     strict = schema + '\n      state:\n        type: object\n        properties:\n          assignment: {type: string, required: true}'
     receiver.write_text(strict + '\ninputs:\n' + body)
     tokens['STRICT_COMMIT'] = publish('changed-input')
-    receiver.write_text(original.replace("inputs.handoff.check_only ? 'ready' : 'completed'",
-                                         "inputs.handoff.check_only ? 'ready' : 'invalid'"))
+    receiver.write_text(original.replace("status: ${{ sequence.resume.outputs.status }}",
+                                         "status: >-\n    ${{ inputs.handoff.check_only ? sequence.resume.outputs.status : 'invalid' }}"))
     tokens['BROKEN_COMMIT'] = publish('invalid-output')
     git('update-ref', 'refs/heads/main', tokens['RECEIVER_COMMIT'])
 
