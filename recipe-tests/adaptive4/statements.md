@@ -2,6 +2,12 @@
 
 | Priority | Level and dependencies | Files | Expected behavior |
 | --- | --- | --- | --- |
+| Critical | Integration, c2j | candidate-review.test.yaml, processes/prompts/validate.yaml | Review separates the assignment from the owner's suggested checks. Exact verification follows the prepared candidate while explicit commit constraints remain binding. |
+| High | Unit, Python and jq | test_selection.py, owner/instructions.yaml | The owner resolves unsupported reviewer requirements internally and respects sourced release holds. |
+| Critical | Integration, c2j | candidate-review.test.yaml, candidate-review.yaml, processes/prompts/validate.yaml | The rendered review task retains the request, owner’s proposed commit and verification evidence. Rendering neither dispatches work nor contacts the requester. |
+| Critical | Unit, Python and jq | selection_cases.yaml, selection_eval.py, test_selection.py | Recheck the prepared candidate internally. Preserve explicit requester pins and release holds. Never ask a human to resolve a commit preference introduced by the owner. |
+| Critical | Integration, c2j and optional Codex | candidate-review.test.yaml, selection_eval.py | Accept verification of the actual candidate when only the owner proposed another commit. Reject a missing requester pin or verification covering only a predecessor. |
+| Critical | Unit, Python and jq | test_selection.py, processes/assess.yaml | Passing verification on a new candidate clears the disputed finding without carrying forward another commit’s release authorization. |
 | High | Integration, c2j | interview.test.yaml, fixtures/askme-question-set/op.yaml | Offline interviews validate scripted questions against the pinned AskMe contract and preserve dependent questions and free-text replies. |
 | Critical | Integration, c2j and Cortex | activities/align.yaml, processes/askme-navigate.yaml, interview.test.yaml, askme-provider.live.yaml | Align generates one interview from the request, current work and prior decisions. Changing an answer removes unreachable replies. One submission carries all active choices and comments. |
 | High | Integration, c2j | processes/askme.yaml, interview.test.yaml | Missing credentials, invalid packets and provider failures use the same exchange for fallback feedback without exposing secrets or asking twice. |

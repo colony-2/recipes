@@ -1,10 +1,12 @@
 """Protect routing under the key order actually observed in Codex JSONL."""
 import json
 import unittest
+from unittest.mock import patch
 
 import jsonschema
+import yaml
 
-from selection_eval import CASES, DECIDE, SCHEMA, grade, menu, prompt, recipe, run_filter
+from selection_eval import CASES, DECIDE, HERE, SCHEMA, grade, menu, prompt, recipe, run_filter
 
 
 def names(schema):
@@ -13,6 +15,63 @@ def names(schema):
 
 
 class OwnerSelection(unittest.TestCase):
+    def test_candidate_recheck_is_internal_until_the_requester_has_a_real_decision(self):
+        cases = {c["id"]: c for c in CASES}
+        recheck = cases["candidate-owner-recheck"]
+        schema = menu(recheck)
+        reply = dict(next_step=recheck["reject"], instruction="Check which commit to verify.",
+                     handoff=None, documents=[])
+        # The historical mistake is a legal clarification even with a good subject.
+        jsonschema.validate(reply, schema)
+        self.assertEqual(grade(recheck, schema, reply), "selected ask.clarify")
+        for activity in ("review", "verify"):
+            choice = dict(recheck["example"], activity=activity)
+            self.assertIsNone(grade(recheck, schema, dict(reply, next_step=choice)))
+        exception = cases["candidate-requester-exception"]
+        self.assertIsNone(grade(exception, menu(exception), dict(reply, next_step=exception["example"])))
+        release = cases["candidate-release-reserved"]
+        self.assertEqual(grade(release, menu(release), reply), "selected ask.clarify")
+
+    def test_reviewer_distinguishes_proposed_pin_from_required_pin_and_stale_evidence(self):
+        cases = {c["id"]: c for c in CASES if c.get("mode") == "reviewer"}
+        native = yaml.safe_load((HERE / "candidate-review.test.yaml").read_text())
+        self.assertEqual(set(cases), {c["id"] for c in native["cases"]})
+        for key, allowed in {
+            "candidate-owner-proposal": {"passed"},
+            "candidate-requester-pin": {"changes", "stuck"},
+            "candidate-stale-evidence": {"changes", "stuck"},
+        }.items():
+            case = cases[key]
+            schema = menu(case)
+            for status in ("passed", "stuck", "changes"):
+                with self.subTest(key=key, status=status):
+                    reply = dict(status=status, summary="The verified commit differs from the proposed one.")
+                    jsonschema.validate(reply, schema)
+                    self.assertEqual(grade(case, schema, reply) is None, status in allowed)
+            self.assertIsNotNone(grade(case, schema, dict(case["example"], summary=" ")))
+
+    def test_new_verification_closes_only_the_disputed_finding_and_drops_stale_authority(self):
+        record = recipe("processes/assess")["vars"]["record_validation"]
+
+        def receipt(commit):
+            return dict(identity=dict(candidate=commit, base="ae1df5e0"),
+                        contribution=dict(head_hash=commit))
+
+        previous = receipt("659090e7")
+        accepted = dict(result=dict(status="accepted"), contribution=previous["contribution"])
+        dispute = dict(status="stuck", summary="The owner named a different commit.")
+        old = dict(accepted=accepted, verification=previous, reserve_release=True,
+                   review_due=dict(implementation=dispute, outcome={"status": "changes"}))
+        for commit in ("659090e7", "66be2238"):
+            result = dict(source="independent review", result=dict(status="passed"),
+                          verification=receipt(commit))
+            updated = old | run_filter(record, ["implementation", old, result, None, {}])
+            self.assertTrue(updated["verified"])
+            self.assertEqual(updated["verification"], receipt(commit))
+            self.assertEqual(updated["review_due"], {"outcome": {"status": "changes"}})
+            self.assertEqual(updated["accepted"], accepted if commit == "659090e7" else {})
+            self.assertTrue(updated["reserve_release"])
+
     def test_rejected_question_needs_a_new_observation(self):
         update = recipe("dispatch")["vars"]["update_record"]
         check = recipe("owner/check")["vars"]["interruption"]
@@ -177,8 +236,14 @@ class OwnerSelection(unittest.TestCase):
     def test_blind_prompts_omit_grading_material_and_cover_reported_jobs(self):
         self.assertEqual(len({c["id"] for c in CASES}), len(CASES))
         for case in CASES:
-            self.assertEqual(prompt(case), prompt({"situation": case["situation"]}))
+            if case.get("mode") == "reviewer":
+                with patch("selection_eval.review_tasks", return_value={case["id"]: "Rendered review."}):
+                    self.assertEqual(prompt(case), prompt(dict(id=case["id"], mode="reviewer")))
+                    self.assertTrue(prompt(case).endswith("Rendered review."))
+            else:
+                self.assertEqual(prompt(case), prompt({"situation": case["situation"]}))
         for job in ["1FTcI78DoJTylGWbZyOT3coodXd", "C23NfmoNHTIMtkOA4FSkL9AittggD",
                     "C23NfytOuCLHBx88aS8LWrOv10xj2", "C23Nhu04TqCjfTEO56vnP3yKkScO1",
-                    "C23NiGgb1DybdlrQcnRFH9r6XBKC9", "C23NiaHDyP8m78HH4R1CnDxZVw5Tb"]:
+                    "C23NiGgb1DybdlrQcnRFH9r6XBKC9", "C23NiaHDyP8m78HH4R1CnDxZVw5Tb",
+                    "resume-c2j-package-advice-20261221"]:
             self.assertTrue(any(job in c["source"] for c in CASES), job)

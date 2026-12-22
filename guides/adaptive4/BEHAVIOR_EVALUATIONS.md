@@ -71,11 +71,11 @@ The [native suites](../../recipe-tests/adaptive4/) use scripted responses. They 
 
 ## Next activity selection
 
-Start from the [case set](../../recipe-tests/adaptive4/selection_cases.yaml). Each case gives the owner the facts available at one checkpoint. Its source identifies an observed job, a variation or a control. The grader keeps the expected effect, counterexamples and source references outside the prompt. It uses the recipe's menu filter, schema and choice resolver. A valid reply can still fail by asking for clarification when release authority is needed, skipping a report, or addressing a child in the wrong cell.
+Start from the [case set](../../recipe-tests/adaptive4/selection_cases.yaml). Each case gives the owner or independent reviewer the facts available at one checkpoint. Its source identifies an observed job, a variation or a control. The grader keeps the expected effect, counterexamples and source references outside the prompt. It uses the recipe's menu filter, schema and choice resolver for owner decisions. A valid reply can still fail by asking for clarification when release authority is needed, skipping a report, or addressing a child in the wrong cell.
 
 The [verify hook](../../.c2/recipes/hooks/build/verify.yaml) runs [the shared test script](../../scripts/test-recipes.sh). Every run checks both property orders, the eligibility of the choices, known good and bad answers, and native scripted transitions. The offline score in `tests.log` describes fixtures. Only a sampled run measures model selection.
 
-From the repository root, run these commands with Python, PyYAML, jsonschema and jq. The second command uses a configured Codex CLI and consumes model calls. Use a new output filename for each run.
+From the repository root, run these commands with Python, PyYAML, jsonschema and jq. The second command uses a configured Codex CLI and consumes model calls. Put the pinned c2j on PATH for live reviewer cases. Use a new output filename for each run.
 
 ```sh
 python3 -B recipe-tests/adaptive4/selection_eval.py --verify
@@ -88,3 +88,19 @@ Repeat `--case ID` to select a subset. The saved format is one `{"id":"…","rep
 When adding a case, write down the expected observable effect before looking at new samples. Preserve a plausible wrong choice. Include a nearby case where that choice is right. State the cell name, prior decisions, queue history and available documents when they affect the result. Use `mode: implementation` to test the complete work report and its continuation. Inspect the prose separately for factual quality and agreement with the selected activity.
 
 For a production mismatch, compare the ordered properties in the recorded Codex input, the last completed assistant message in `stdout.jsonl`, `stderr.txt`, any schema repair and the dispatched effect. Report single-session retries separately from independent trials. The [December investigation](../audits/2026-12-20/next-activity/implementation.md) shows why checking the final decoded object alone can miss a recurring failure.
+
+### Who required the exact commit?
+
+In `resume-c2j-package-advice-20261221`, queue preparation changed the commit ID while preserving the files. The owner proposed verifying the earlier ID. The requester required verification of the actual delivery candidate.
+
+Run the six probes together. Replace `--live` with `--grade` to rescore the saved replies without making model calls.
+
+```sh
+python3 -B recipe-tests/adaptive4/selection_eval.py --live /tmp/candidate-decisions.jsonl \
+  --case candidate-owner-recheck --case candidate-requester-exception --case candidate-release-reserved \
+  --case candidate-owner-proposal --case candidate-requester-pin --case candidate-stale-evidence
+```
+
+The owner should recheck the rebased candidate internally, ask about an explicit audit exception only when necessary, and honor the reserved release decision. Review and Verify can both run the required checks. Read the instruction to confirm it names the intended candidate and preserves the hold.
+
+For independent reviews, c2j renders the [three variations](../../recipe-tests/adaptive4/candidate-review.test.yaml) through the current implementation review prompt. The grader uses the implementation assessment schema. Expect a pass when the prepared commit has matching evidence and only the owner named its predecessor. Expect a finding if the requester explicitly pinned the predecessor or if the checks covered only that predecessor. Check the reason separately. A correct status can still cite the wrong requirement.

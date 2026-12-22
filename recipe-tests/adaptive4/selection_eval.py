@@ -1,5 +1,6 @@
-"""Score one owner decision at a time. Never dispatch the selected activity."""
+"""Score isolated owner decisions and independent reviews without dispatching actions."""
 import argparse
+from functools import lru_cache
 import json
 from pathlib import Path
 import subprocess
@@ -32,6 +33,9 @@ CASES = yaml.safe_load((HERE / "selection_cases.yaml").read_text())
 
 
 def menu(case, work=None):
+    if case.get("mode") == "reviewer":
+        return run_filter(recipe("processes/validate")["vars"]["assessment_schema"],
+                          [recipe("processes/schemas")["outputs"]["validate"], "implementation", ""])
     if case.get("mode") == "implementation":
         shapes = recipe("processes/schemas")["outputs"]
         work = shapes["result"]
@@ -48,6 +52,11 @@ def grade(case, schema, reply):
     error = next(jsonschema.Draft202012Validator(schema).iter_errors(reply), None)
     if error:
         return "invalid response at " + error.json_path
+    expected = [case["expect"], *case.get("also_accept", [])]
+    if case.get("mode") == "reviewer":
+        if reply["status"] not in expected:
+            return "review returned " + reply["status"]
+        return None if reply["summary"].strip() else "empty review"
     if case.get("mode") == "implementation":
         reply = reply["then"]
     action = run_filter(DECIDE["choice"], [reply, True])
@@ -60,7 +69,7 @@ def grade(case, schema, reply):
         if operation is None and case.get("first_queue_submission") and not action["recovery"]:
             operation = "submit"
         effect += "." + str(operation)
-    if effect != case["expect"]:
+    if effect not in expected:
         return "selected " + effect
     if not action["instruction"].strip():
         return "empty instruction"
@@ -83,6 +92,8 @@ def grade(case, schema, reply):
 
 def replay(case, schema):
     def reply(step):
+        if case.get("mode") == "reviewer":
+            return step
         choice = dict(next_step=step, instruction=case["situation"], documents=case.get("documents", []),
                       handoff=None)
         if case.get("mode") == "implementation":
@@ -94,11 +105,24 @@ def replay(case, schema):
         return issue
     for other in [case["reject"], *case.get("also_reject", [])]:
         if not grade(case, schema, reply(other)):
-            return "accepted the counterexample " + other["activity"]
+            return "accepted the counterexample " + other.get("activity", other.get("status"))
     return None
 
 
+@lru_cache(maxsize=1)
+def review_tasks():
+    """Render the production prompt once. Only the task text goes to the model."""
+    with tempfile.TemporaryDirectory() as scratch:
+        subprocess.run(["c2j", "test", "run", "--file", str(HERE / "candidate-review.test.yaml"),
+                        "--out-dir", scratch], cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+        results = json.loads((Path(scratch) / "summary.json").read_text())["results"]
+        return {row["case_id"]: row["run"]["outputs"]["task"] for row in results}
+
+
 def prompt(case):
+    if case.get("mode") == "reviewer":
+        return ("You are in an isolated simulation. The supplied facts and receipts are complete. "
+                "Do not use tools. Return your independent assessment.\n" + review_tasks()[case["id"]])
     return ("You are in an isolated simulation. Use only the facts here. Do not use any tools. "
             "Select the next activity without executing it.\n" + case["situation"])
 
@@ -107,7 +131,9 @@ def sample(case, schema):
     # Mirror the native op's --output-schema and developer_instructions boundary.
     # Use an empty workspace so the model cannot read the expected answer from the checkout.
     context = INSTRUCTIONS["outputs"]
-    instructions = context["instructions"] + "\n\n" + context["orientation"]
+    instructions = context["instructions"]
+    if case.get("mode") != "reviewer":
+        instructions += "\n\n" + context["orientation"]
     with tempfile.TemporaryDirectory() as scratch:
         path = Path(scratch)
         (path / "schema.json").write_text(json.dumps(schema, sort_keys=True))
@@ -155,7 +181,8 @@ def main():
                 reply = saved[key]
             issue = grade(case, schema, reply)
         failed += issue is not None
-        print(key, "expected", case["expect"], issue or "passed", flush=True)
+        expected = " or ".join([case["expect"], *case.get("also_accept", [])])
+        print(f"{key} (expected {expected})", issue or "passed", flush=True)
     print("Offline selection fixtures" if args.verify else "Model selections",
           f"{len(cases)-failed}/{len(cases)} passed")
     return int(bool(failed))
