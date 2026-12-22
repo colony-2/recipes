@@ -177,6 +177,10 @@ cases:
         feedback: Withdraw this fixture assignment.
         settings: {}
         attachments: []
+    - &confirm_withdrawal
+      node_path: sequence-observer/work/adaptive3-loop/dispatch/dispatch/adaptive3-dispatch/progress_review/sequence/review/adaptive3-progress-review/ask/ask
+      actor: *requester
+      response: {direction: withdraw, feedback: Confirm withdrawal., settings: {}, attachments: []}
   mocks:
     ops:
     - &recover_receiver
@@ -219,6 +223,14 @@ cases:
             instruction: Withdraw the fixture assignment.
             documents: []
             presentation: question
+    - &progress_report
+      match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {progress: uncertain, message: The requested work is unfinished.}
     - &collect_receiver
       match:
         op: recipe.await_result_soft
@@ -231,12 +243,23 @@ cases:
           result:
             job: receiver-fixture
     - *render_form
-  assertions: &receiver_assertions
-  - type: cel_true
-    expr: calls.filter(c,c.op=='recipe.await_result_soft').size()==1
+  assertions:
+  - &recovered
+    type: cel_true
+    expr: >-
+      calls.filter(c,c.op=='recipe.await_result_soft').size()==1 &&
+      calls.exists(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt) &&
+        c.inputs.inputs.prompt.contains('receiver failed before publication')) &&
+      !calls.exists(c,c.op=='recipes.run' || c.op=='merge')
   - &withdrew
     type: cel_true
-    expr: outputs.result.withdrawal.status=='withdrawn'
+    expr: >-
+      outputs.result.withdrawal.status=='withdrawn' && size(reviews)>=2 &&
+      [reviews[size(reviews)-1]].all(last,last.node_path.contains('/progress_review/') &&
+        outputs.result.withdrawal.source.job_id==last.job_id &&
+        outputs.result.withdrawal.source.receipt==last.receipt &&
+        outputs.result.withdrawal.source.direction=='withdraw' &&
+        outputs.result.withdrawal.source.message=='Confirm withdrawal.')
 - id: recover-after-question
   type: integration_case
   inputs: *receiver_input
@@ -245,15 +268,23 @@ cases:
     responses:
     - *renewal_answer
     - *fixture_reply
+    - *confirm_withdrawal
   mocks:
     ops:
     - *present_question
     - *recover_receiver
     - *present_diagnostic
     - *withdraw
+    - *progress_report
     - *collect_receiver
     - *render_form
-  assertions: *receiver_assertions
+  assertions:
+  - *recovered
+  - *withdrew
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && calls.exists(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt) &&
+        c.inputs.inputs.prompt.contains('Yes, inspect the saved logs now.'))
 - id: recover-after-investigation
   type: integration_case
   inputs: *receiver_input
@@ -265,10 +296,11 @@ cases:
     - *recover_receiver
     - *present_diagnostic
     - *withdraw
+    - *progress_report
+    - *collect_receiver
     - *render_form
   assertions:
-  - type: cel_true
-    expr: size(calls.filter(c,c.op=='recipe.await_result_soft'))==1 && !calls.exists(c,c.op=='recipes.run' || c.op=='merge')
+  - *recovered
   - *withdrew
 - id: factual-answer-retains-boundary
   type: integration_case
@@ -398,18 +430,19 @@ cases:
   - {type: cel_true, expr: "outputs.result.merge.merged_hash=='afcf41c' && outputs.result.publication.status=='skipped' && size(reviews)==0 && !calls.exists(c,c.op=='merge')"}
 - id: failed-configure-honors-the-human-withdrawal
   type: integration_case
-  runtime: {}
+  runtime: *receiver_runtime
   inputs:
     record:
       documents: {}
       settings: {}
       configuration: failed
-      human_instruction: {job_id: parent, receipt: {actor: {kind: human}, request_id: stop-this}, message: I withdraw this assignment.}
   mocks:
     ops:
-    - match: *codex
-      behavior:
-        mode: return
-        outputs: {status: completed, output_schema_valid: true, response: {primitive: withdraw, instruction: The requester withdrew this assignment., activity: recording withdrawal, documents: [], presentation: answer}}
+    - *present_diagnostic
+    - *withdraw
+    - *progress_report
+    - *render_form
   assertions:
-  - {type: cel_true, expr: "size(reviews)==0 && outputs.result.withdrawal.status=='withdrawn' && outputs.result.withdrawal.source.receipt.request_id=='stop-this' && outputs.result.withdrawal.source.message=='I withdraw this assignment.'"}
+  - *withdrew
+  - type: cel_true
+    expr: size(reviews)==2 && !calls.exists(c,c.op in ['merge','recipes.run'] || c.node_path.contains('/author/'))

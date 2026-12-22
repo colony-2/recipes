@@ -5,6 +5,13 @@ Agent decisions are scripted unless a case is explicitly marked live.
 
 | ID | Expectation | Priority | Level / dependencies | Files |
 | --- | --- | --- | --- | --- |
+| Dependency feedback | A resumed legacy request starts from the packaged Adaptive3 fixture and still uses the merge queue, preserving requester and publication evidence. | Critical | Integration / c2j, Git | dependency-feedback.yaml, dependency-feedback.test.yaml |
+| Withdrawal authority | Only this job’s explicit human Withdraw submission can end the assignment. A comment, another job’s receipt, missing submission or child cancellation cannot. | Critical | Integration / c2j | dispatch-check.test.yaml, dispatch-check.yaml |
+| Withdrawal evidence | Recovery, failed configuration and denied deployment retain the confirming review receipt and leave unauthorized effects untouched. | Critical | Integration / c2j, scripted human | sequence-cases.test.yaml, delegate-build.test.yaml |
+| Redirect | Three rejected choices lead to progress review. Redirect preserves the remaining budget, prior obligations and requester’s instruction. | High | Integration / c2j | dispatch-record.test.yaml, dispatch-record.yaml, interaction-policy.test.yaml |
+| Retry continuity | Rejected choices retain the latest owner checkpoint through editing and final reporting without repeating startup instructions. | Critical | Integration / c2j, scripted owner | interaction-policy.test.yaml, loop.yaml |
+| Owner handoff | Only the initial owner receives startup instructions. Resumed planning, editing and reporting carry the latest session with the requested access and model settings. | High | Integration / c2j, Git | agent-settings.test.yaml, build.test.yaml, default-build.test.yaml, reuse-permissions.test.yaml |
+| AskMe contract | Scripted questions pass the pinned provider schema offline. Missing credentials skip the provider. Exhausted generation and provider errors retain fallback behavior. | High | Integration / c2j | askme-packet.test.yaml, askme-owner.test.yaml, fixtures/askme-question-set/op.yaml |
 | Start settled work | A ready recovery resumes the same owner for editing after the requester answers. Routine confirmation and speculative contingencies stay internal. | Critical | Integration / c2j | interaction-policy.test.yaml |
 | Scope | One scope exchange can cover several choices. A repeated question requires new, material evidence or a requester instruction. | Critical | Integration / c2j | interaction-policy.test.yaml, dispatch-check.test.yaml |
 | Changed facts | A concrete blocker or mandatory review can interrupt after two replies. An unsupported request to repeat alignment cannot delay execution. | Critical | Integration / c2j | dispatch-check.test.yaml |

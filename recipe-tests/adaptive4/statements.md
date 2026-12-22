@@ -2,6 +2,7 @@
 
 | Priority | Level and dependencies | Files | Expected behavior |
 | --- | --- | --- | --- |
+| High | Integration, c2j | interview.test.yaml, fixtures/askme-question-set/op.yaml | Offline interviews validate scripted questions against the pinned AskMe contract and preserve dependent questions and free-text replies. |
 | Critical | Integration, c2j and Cortex | activities/align.yaml, processes/askme-navigate.yaml, interview.test.yaml, askme-provider.live.yaml | Align generates one interview from the request, current work and prior decisions. Changing an answer removes unreachable replies. One submission carries all active choices and comments. |
 | High | Integration, c2j | processes/askme.yaml, interview.test.yaml | Missing credentials, invalid packets and provider failures use the same exchange for fallback feedback without exposing secrets or asking twice. |
 | Critical | Integration, c2j | owner/check.yaml, processes/present.yaml, processes/exchange-form.yaml, readability.test.yaml, checkpoints.test.yaml | Declining a proposal communicates the reason to its coordinator, leaves remaining work open and cannot authorize landing or withdraw the assignment. |

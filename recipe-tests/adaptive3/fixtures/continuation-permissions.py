@@ -150,25 +150,35 @@ def setup(scenario):
     # recovered draft and the later implementation should enter the candidate.
     shutil.rmtree('.test')
     Path('recovered.txt').write_text('saved application draft\n')
+    application_origin = git('remote', 'get-url', 'origin')
     (root / 'state.json').write_text(json.dumps({'base': base, 'scenario': scenario,
-                                               'application_origin': git('remote', 'get-url', 'origin')}))
+                                               'application_origin': application_origin,
+                                               'application_base': git('-C', application_origin, 'rev-parse', 'HEAD')}))
     selector = ['--advanced-recipe', 'git+file://' + str(source) + '//continuation.yaml@main']
     if scenario in ('foreign-omission', 'hosted-after-relocation'):
         selector = ['--advanced-recipe-file', str(caller_path)]
     submit = run('c2j', 'submit', 'Continuation permission regression', *selector,
                  '--cell', 'root', '--from-workspace-now', '--embed', '--json')
     (root / 'submission-error.txt').write_text(submit.stderr)
+    (root / 'submission-exit.txt').write_text(str(submit.returncode))
     print(root)
     # Native task instrumentation records child IDs independently of stdout.
 
 
-def finish(root):
+def finish(root, outbox):
     state = json.loads((root / 'state.json').read_text())
-    result = {'submission_error': (root / 'submission-error.txt').read_text(),
+    submission_error = (root / 'submission-error.txt').read_text()
+    probe_path = root / 'probe-error.txt'
+    probe_error = probe_path.read_text() if probe_path.exists() else ''
+    (outbox / 'probe-diagnostics.txt').write_text(submission_error + '\n' + probe_error)
+    application_hash = git('-C', state['application_origin'], 'rev-parse', 'HEAD')
+    result = {'submission_exit': int((root / 'submission-exit.txt').read_text()),
+              'missing_cross_repo_grant': 'cross-repository include requires perms.limit.jobdb or perms.jobdb' in submission_error,
+              'read_denied': probe_error == 'read credential denied',
               'probe_published': git('-C', root / 'origin', 'rev-parse', 'HEAD') != state['base'],
-              'application_files': git('-C', state['application_origin'], 'ls-tree', '-r', '--name-only', 'HEAD').splitlines(),
-              'application_hash': git('-C', state['application_origin'], 'rev-parse', 'HEAD')}
-    result['probe_error'] = (root / 'probe-error.txt').read_text() if (root / 'probe-error.txt').exists() else ''
+              'application_files': git('-C', state['application_origin'], 'ls-tree', '--name-only', 'HEAD').splitlines(),
+              'application_hash': application_hash,
+              'application_changed': application_hash != state['application_base']}
     for name in ('read', 'publication'):
         path = root / (name + '-result.json')
         result[name] = json.loads(path.read_text()) if path.exists() else {}
@@ -181,7 +191,7 @@ if __name__ == '__main__':
     if action == 'setup':
         setup(sys.argv[2])
     elif action == 'finish':
-        finish(Path(sys.argv[2]))
+        finish(Path(sys.argv[2]), Path(sys.argv[3]))
     elif action == 'task':
         try:
             task(Path(sys.argv[2]), sys.argv[3], None if sys.argv[4] == 'skip' else sys.argv[4] == 'true')
