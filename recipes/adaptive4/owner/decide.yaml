@@ -33,6 +33,7 @@ sequence:
       ${{ size(inputs.session)==0 && nonempty(inputs.resume_from) ? 'Inspect the original assignment, receipts and human instructions in job ' + inputs.resume_from : '' }}
       ${{ inputs.visits>=inputs.budget ? vars.exhausted : inputs.budget-inputs.visits<=5 ? 'Activities remaining: ' + string(inputs.budget-inputs.visits) : '' }}
       ${{ size(inputs.notice)>0 ? 'Workflow update: ' + json_stringify(inputs.notice) : '' }}
+      ${{ inputs.record.?choice_failures.orValue(0)>=2 ? 'Recover the assignment from the evidence. The rejected requests did not run. Choose the concrete work, specialist or delivery step yourself. Only ask for a decision the person can resolve.' : '' }}
       Latest result: ${{ json_stringify(inputs.last) }}
       ${{ inputs.last.?submission.orValue({}).?response.orValue({}).?direction.orValue('')=='send' && size(inputs.session)>0 && !has(inputs.last.active) ?
         'Preferences: ' + json_stringify(jq([inputs.decisions,inputs.last], '.[1].submission.receipt.submission_id as $id | [.[0].replies[]? | select(.submission==$id) | .preferences[]?]')) : '' }}
@@ -102,8 +103,7 @@ vars:
      recover_publication:
        (if ($prior // "")!="" and $r.implementation==null then null
         else "Publication recovery needs an earlier job and its merged change. Use finish for a completed explanation." end),
-     generate_questions:
-       (if $last.generation_failed then "AskMe generation failed. Write the questions directly with align or continue work." else null end)}
+     generate_questions:"Align runs AskMe automatically. Supply an introduction and the relevant documents."}
     | with_entries(select(.value!=null))
   # Map the requested effect to a form before checking its prerequisites.
   choice: |-
@@ -125,18 +125,22 @@ vars:
        elif .integration.submission_uncertain then ""
        elif .source=="outcome" and .verified and .candidate.changed and .assessed_stage=="outcome" and .review_due.outcome==null and
             (.assessment.status|IN("passed","checked","covered","approved_rebase")) then
-         if .pending_correction or (.holds // {} | length)>0 then "Address outstanding corrections or holds before landing."
+         if .declined and .declined.candidate==.verification.identity.candidate then "The proposal was declined. Return the reason to the coordinator. Continue any remaining goal another way."
+         elif .pending_correction or (.holds // {} | length)>0 then "Resolve the outstanding corrections or holds. Continue useful work. Use align for a choice about how to proceed."
          elif .accepted.result.status=="accepted" and
               (((.reserve_release or .final_review)|not) or
                (.accepted.result.receipt.actor.kind=="human" and .accepted.result.authorization!="preparation"))
            then "Delivery is authorized. Choose integrate to land the change when ready."
          elif .reserve_release or .final_review or (.delivery_authority // {} | length)==0 then
-           "The verified change still needs a delivery decision before merge. Choose ask with decision deliver. Clarification and feedback cannot authorize delivery."
+           "Check release prerequisites first. Continue any outstanding work. When ready for merge and configured publication, choose ask with decision deliver and name both effects. Use align for feedback."
          else "Check the assignment grant. Choose integrate to land the change within its scope." end
        else "" end)
     end
   resources: |-
-    Human exchanges: ${{ inputs.interactions }}. ${{ size(inputs.record.documents)>0 ? 'Files: ' + json_stringify(jq(inputs.record.documents,'keys')) : '' }}
+    Human exchanges: ${{ inputs.interactions }}.
+    ${{ jq(inputs.record,'{blocker,findings_only,declined,dependencies,replacements,holds} | with_entries(select(.value!=null and .value!={})) | if length>0 then "Outstanding outcomes and decisions: "+tojson else "" end') }}
+    ${{ size(inputs.record.?handoff.orValue(''))>0 ? 'Remaining work and corrections: ' + inputs.record.handoff : '' }}
+    ${{ inputs.record.?human_instruction.orValue({}).?message.orValue('')!='' ? 'Requester correction or side question: ' + inputs.record.human_instruction.message : '' }} ${{ size(inputs.record.documents)>0 ? 'Files: ' + json_stringify(jq(inputs.record.documents,'keys')) : '' }}
   exhausted: The automatic allowance is exhausted. Choose the work you would dispatch with a renewed allowance. The workflow itself opens progress review with that proposed action and asks for renewal. Finish only when the assignment is fulfilled.
   landing_guidance: >-
     ${{ inputs.integration.?status.orValue('')=='ready' ?
@@ -151,7 +155,7 @@ vars:
      recent:[.recent_dispatches[]? | {action,subject,status,summary}][-4:],
      latest_human_direction:(.human_instruction.message | if . then .[:500] else null end),
      delivery_authority:(.delivery_authority | if .effect then {effect,branch} else null end),
-     pending_correction, holds, interview_packet:.askme.packet.packet_id, active_answers:.askme.active,
+     pending_correction, holds, declined, blocker, findings_only, replacements, dependencies, resolved_interruption, interview_packet:.askme.packet.packet_id, active_answers:.askme.active,
      ui_screenshots:.work.ui_screenshots, parent_request, verified,
      changed:.candidate.changed, assessed:.assessment.status, accepted:.accepted.result.status,
      owner_notes:.handoff, open_findings:(.review_due | if length>0 then . else null end),

@@ -11,7 +11,7 @@ vars:
       packet_documents:(if ($form.documents | length)>0 then $form.documents else ($prior.packet_documents // $prior.documents // {}) end)}) as $thread |
     {threads:(($r.threads // {} | with_entries(select(.value.review_id!=$form.review_id))) + {($form.review_id):$thread}),reply:$shown.reply,
      reviews:(($r.reviews // []) + [{presentation:$kind,need_kind:$reason,private_interview:$generated,question:$form.question,receipt:$s.receipt,human:$s,review_id:$form.review_id,
-       revision:$form.revision,reviewed_documents:$form.documents,settings:$form.settings,selected_label:([$form.directions[]? | select(.id==$s.response.direction) | .label][0]),status:(if $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully") then "accepted" else "reply" end)}]),
+       revision:$form.revision,reviewed_documents:$form.documents,settings:$form.settings,selected_label:([$form.directions[]? | select(.id==$s.response.direction) | .label][0]),status:(if $s.receipt.actor.kind=="human" and $s.response.direction=="decline" then "declined" elif $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully") then "accepted" else "reply" end)}]),
      documents:($r.documents + $shown.reply.documents)}
     + (if $s.receipt.actor.kind=="human" and ($s.response.feedback // "")!="" then
        {human_instruction:{job_id:$shown.job_id,receipt:$s.receipt,message:$s.response.feedback,question:$form.question,direction:$s.response.direction}} else {} end)
@@ -20,16 +20,27 @@ vars:
     + (if $kind=="plan" and $s.receipt.actor.kind=="human" and ($s.response.direction=="accept" or $s.response.direction=="accept_fully")
        then {pending_correction:false,plan:($approval.result + ($form | {documents,overview_document_id,document_metadata})),final_review:($r.reserve_release==true or $s.response.direction=="accept"),accepted:{}}
        elif $kind=="plan" then {plan:{},accepted:{},pending_correction:true}
-       elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {accepted:$approval,pending_correction:false}
+       elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {accepted:$approval,pending_correction:false,declined:null}
+       elif $kind=="result" and $s.receipt.actor.kind=="human" and $s.response.direction=="decline" then
+         {declined:{subject:$form.title,reason:$s.response.feedback,receipt:$s.receipt,review_id:$form.review_id,
+          candidate:$r.verification.identity.candidate},accepted:{},pending_correction:false,final_review:false,delivery_authority:{}}
        elif $kind=="packages" and $s.receipt.actor.kind=="human" and $s.response.direction=="accept" then {approved_package:$r.package_proposal}
        elif $kind=="packages" then {approved_package:{}}
        elif $kind=="result" then {accepted:{},pending_correction:true,final_review:true} else {} end)
   documents: >-
     ${{ inputs.kind=='packages' ? inputs.record.package_proposal.documents :
         inputs.prepared_plan ? inputs.assessed.?documents.orValue({}) : inputs.selected }}
-  primary: >-
-    ${{ inputs.kind=='packages' ? 'review/README.md' :
-        inputs.prepared_plan ? inputs.assessed.?primary.orValue('') : inputs.first }}
+  # Only reuse labels for the same version of a selected file.
+  describe: |-
+    . as [$r,$selected,$prior,$first] |
+    def current($id): $id!=null and $selected[$id]!=null and $selected[$id]==$r.packet[$id];
+    ($prior.packet_documents // $prior.documents // {}) as $previous |
+    (($prior.packet_metadata // $prior.document_metadata // {}) |
+      with_entries(select($selected[.key]!=null and $selected[.key]==$previous[.key]))) as $kept |
+    ([$r.work.document_details[]? | select(current(.document_id)) |
+      {key:.document_id,value:{title,description,role,order}}] | from_entries) as $labels |
+    {primary:(if current($r.work.primary) then $r.work.primary else $first end),
+     metadata:($kept + $labels)}
   plan_binding_check: |-
     .packet as $packet | .preparation_presentation |
     .documents != null and .documents == $packet and (.primary as $primary | $packet[$primary] != null) and
@@ -46,10 +57,13 @@ inputs:
   record: ${{ inputs.task.record }}
   assessed: ${{ inputs.task.record.?preparation_presentation.orValue({}) }}
   prepared_plan: ${{ inputs.kind=='plan' }}
+  # An in-flight choice from an older recipe can lack a subject.
+  subject: >-
+    ${{ inputs.task.action.?subject.orValue(jq(inputs.task.action.instruction,'split("\\n")[0][:100]')) }}
   renewal: >-
     ${{ inputs.task.visits>=inputs.task.budget-1 && inputs.task.action.?offer_renewal.orValue(false) ? inputs.task.budget : 0 }}
   message: >-
-    ${{ inputs.task.action.instruction + (inputs.kind=='packages' && nonempty(inputs.task.record.package_proposal.?terms.orValue('')) ? '\n\n' + inputs.task.record.package_proposal.terms : '') }}
+    ${{ inputs.task.action.?introduction.orValue(inputs.task.action.?message.orValue(inputs.task.action.instruction)) + (inputs.kind=='packages' && nonempty(inputs.task.record.package_proposal.?terms.orValue('')) ? '\n\n' + inputs.task.record.package_proposal.terms : '') }}
   selected: ${{ inputs.task.selected }}
   first: ${{ inputs.task.action.documents[?0].orValue('') }}
 
@@ -73,11 +87,14 @@ sequence:
   include: ./present.yaml
   inputs:
     kind: ${{ inputs.kind }}
+    subject: ${{ inputs.subject }}
+    generated: ${{ inputs.generated }}
     message: ${{ inputs.message }}
     documents: ${{ vars.documents }}
-    primary: ${{ vars.primary }}
-    document_metadata: >-
-      ${{ inputs.prepared_plan ? inputs.assessed.document_metadata : {} }}
+    display: >-
+      ${{ inputs.prepared_plan ? {'primary':inputs.assessed.?primary.orValue(''),'metadata':inputs.assessed.?document_metadata.orValue({})} :
+          inputs.kind=='packages' ? {'metadata':{},'primary':'review/README.md'} :
+          jq([inputs.record,inputs.selected,inputs.previous,inputs.first],vars.describe) }}
     renewal: ${{ inputs.renewal }}
     cards: ${{ inputs.cards }}
     previous: ${{ inputs.previous }}

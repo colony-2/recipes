@@ -17,11 +17,22 @@ vars:
        choices:[.options[].label], option_ids:[.options[].id]};
     def eligible($answers):
       all(.requires[]; $answers[.question_id].option_id == .option_id);
+    # Encode only question indices and choice indices for the public form.
+    # Provider IDs, prompts, evidence and private notes never enter the graph.
+    def tree($packet):
+      reduce $packet.questions[] as $q ({index:{},cards:[]};
+        .index as $seen |
+        if all($q.requires[]; $seen[.question_id].options[.option_id]!=null) then
+          .index[$q.id]={id:("q"+(.cards|length|tostring)),
+            options:($q.options|to_entries|map({key:.value.id,value:(.key|tostring)})|from_entries)} |
+          .cards += [($q|card($packet)) + {requires:[$q.requires[] |
+            {id:$seen[.question_id].id,value:$seen[.question_id].options[.option_id]}]}]
+        else . end) | .cards;
     def rejected($message):
       {patch:{},result:{status:"needs_correction",summary:$message}};
     def valid_bank:
       .schema_version==1 and (.packet_id | present) and
-      (.questions | type=="array") and
+      (.questions | type=="array" and length<=16) and
       (.exploration.stop_reason | .=="frontier_closed" or .=="budget_limit" or .=="target_reached") and
       (reduce .questions[] as $q ({};
         . as $prior |
@@ -66,8 +77,8 @@ vars:
     elif $in.mode=="revisit" and $old[$in.question]==null then
       rejected("Choose an answered question ID from this packet.")
     elif $in.mode=="advance" and ($changes==null or ([$in.batch[].id]|distinct|not) or
-         any($in.batch[]; . as $card |
-           ($state.pending|index($card))==null or all($packet.questions[]; (card($packet)!=$card or (eligible($old)|not)))) or
+         ($in.batch!=($state.tree // []) and any($in.batch[]; . as $card |
+           ($state.pending|index($card))==null or all($packet.questions[]; (card($packet)!=$card or (eligible($old)|not))))) or
          any($state.receipts[]?; .request_id==$receipt.request_id or .submission_id==$receipt.submission_id)) then
       rejected("The submission is stale, repeated or does not match the active questions. Inspect the original reply.")
     else
@@ -81,13 +92,13 @@ vars:
         select(if $in.mode=="revisit" then .id==$in.question
                else $active[.id]==null and eligible($active) end) | card($packet)][:8]) as $next |
       ($packet.exploration.stop_reason=="budget_limit" or $packet.exploration.stop_reason=="target_reached") as $limited |
-      {patch:{askme:($state+{pending:$next,active:$active,receipts:($state.receipts+
+      {patch:{askme:($state+{tree:tree($packet),pending:$next,active:$active,receipts:($state.receipts+
           (if $in.mode=="advance" then [$receipt] else [] end))}),interview:$next},
        result:({packet_id:$packet.packet_id,questions:$next,active:$active,unsupported:$unsupported,
          limited:$limited,stop_reason:$packet.exploration.stop_reason,audit_status:$packet.exploration.audit_status,
          budget_reasons:($packet.exploration.budget_reasons // [])} +
          (if $in.mode=="advance" and ($next|length)>0 then {status:"ready",summary:"Apply the answers and continue the work. Remaining suggestions are optional."}
-          elif ($next|length)>0 then {status:"ready",summary:"Select useful IDs for Align and write a brief introduction for that selection, or continue the work."}
+          elif ($next|length)>0 then {status:"ready",summary:"The question tree is ready for Align."}
           elif $limited then {status:"limited",summary:"Exploration stopped early. Use Align if important choices remain."}
           elif ($packet.questions|length)==0 then {status:"empty",summary:"No questions generated. Use Align if useful or continue the work."}
           else {status:"complete",summary:"No eligible cards remain. Reconcile active preferences, skips and unsupported branches with the assignment."} end))}

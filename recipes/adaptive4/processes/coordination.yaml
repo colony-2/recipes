@@ -10,11 +10,17 @@ inputs:
 vars:
   local: ${{ inputs.call.cell==context.workspace.cell }}
   route: >-
-    ${{ inputs.mode!='delivery' ? 'exchange' : (inputs.new_local || size(inputs.matches)==1) ? 'delivery' : 'missing' }}
+    ${{ inputs.mode!='delivery' ? 'exchange' :
+        !inputs.new_local && size(inputs.matches)==1 && !nonempty(inputs.matches[0].?job.orValue('')) &&
+          inputs.matches[0].?work.orValue({}).?release_hold.orValue(null)!=null &&
+          inputs.matches[0].work.release_hold.cell==inputs.call.cell &&
+          inputs.matches[0].work.?delivery_kind.orValue('merge')!='evidence' ? 'held' :
+        (inputs.new_local || size(inputs.matches)==1) ? 'delivery' : 'missing' }}
 state:
   initial:
   - {to: exchange, when: "vars.route=='exchange'"}
   - {to: delivery, when: "vars.route=='delivery'"}
+  - {to: held, when: "vars.route=='held'"}
   - {to: missing, when: 'true'}
   states:
     exchange:
@@ -32,6 +38,15 @@ state:
           } : inputs.matches[0] }}
         shared_review: >-
           ${{ size(inputs.call.?shared_review.orValue({}))>0 || inputs.new_local ? inputs.call.?shared_review.orValue({}) : inputs.matches[0].?shared_review.orValue({}) }}
+    held:
+      inputs:
+        hold: ${{ inputs.matches[0].work.release_hold }}
+      sequence: []
+      outputs:
+        result:
+          status: changes
+          summary: Reopen the agreement with the provider. Resolve the specific release restriction before delegation.
+          hold: ${{ inputs.hold }}
     missing:
       sequence: []
       outputs:

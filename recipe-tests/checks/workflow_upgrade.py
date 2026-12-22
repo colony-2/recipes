@@ -79,6 +79,7 @@ def run(scratch, output):
     assert choice.count(response) == 1
     owner.write_text(choice.replace(response, """jq([sequence.choose.outputs.response,inputs.last],
                  'if .[0].next_step.job=="FIXTURE_CHILD" then .[0].next_step.job=.[1].job else . end | .[0]')"""))
+    shutil.copyfile(ROOT / 'adaptive3.yaml', repo / 'adaptive3.yaml')
     tokens['RECEIVER_COMMIT'] = publish('compatible')
 
     # The stricter revision asks for an alias. The next revision fails its final

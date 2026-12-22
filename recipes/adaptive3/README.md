@@ -8,11 +8,11 @@ Implementation writes the Git title and body from the finished change. The recip
 adds the originating job URL as the final `Job` trailer. Queued candidates also
 carry a `Change-Id` immediately above it. The queue receives the complete commit.
 
-Use root `build.yaml` for the default entrypoint, or `adaptive3.yaml` explicitly.
+Both root `build.yaml` and the compatibility name `adaptive3.yaml` now run [Adaptive4](../adaptive4/README.md). The implementation below describes previously pinned jobs. The old loop remains available to tests through [the historical fixture](../../recipe-tests/adaptive3/fixtures/adaptive3.yaml).
 See the [rollout notes](../../guides/adaptive3/ROLLOUT.md) for the public contract.
 
 ```sh
-# Run the local adaptive3 source against the current cell.
+# Run the current compatibility entry against the current cell.
 c2j submit --recipe-file ./adaptive3.yaml --inputs-file request.yaml --run --embed
 ```
 

@@ -1,0 +1,70 @@
+recipe: dependency.yaml
+cases:
+- &case
+  id: bundle-alone-is-not-a-merge
+  type: integration_case
+  runtime:
+    cells:
+      root: {files: {README.md: Consumer}}
+  mocks:
+    ops:
+    - match: &wait {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs: &provider
+          job_id: provider
+          status: completed
+          outputs: {summary: Bundle ready., artifact_refs: {candidate.diff: {name: candidate.diff, kind: value, format: text, value: Patch}}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.status=='missing_merge' && outputs.result.delivery.returned_patch &&
+      outputs.after.contains('code dependency') && !has(outputs.result.integration)
+- <<: *case
+  id: evidence-only-agreement-needs-no-publication
+  inputs: {kind: evidence}
+  assertions:
+  - {type: cel_true, expr: "outputs.result.status=='completed' && outputs.before=='' && outputs.after==''"}
+- <<: *case
+  id: merge-with-pending-publication-stays-open
+  inputs: {kind: publish}
+  mocks:
+    ops:
+    - match: *wait
+      behavior:
+        mode: return
+        outputs:
+          <<: *provider
+          outputs: &landed
+            summary: The module landed.
+            merge: {merged_hash: bdcbbaa2509770cf11294fdf6f4593b2a3332a79}
+  assertions:
+  - {type: cel_true, expr: "outputs.result.status=='missing_publication' && outputs.after.contains('code dependency') && size(calls)==1"}
+- <<: *case
+  id: verify-the-exact-published-replacement-in-the-consumer
+  inputs:
+    kind: publish
+    job: recovery
+    replacement: {replaces: provider, scope: Check the corrected client., release_owner: root}
+  mocks:
+    ops:
+    - match: *wait
+      behavior:
+        mode: return
+        outputs:
+          <<: *provider
+          job_id: recovery
+          outputs:
+            <<: *landed
+            publication: {status: passed}
+    - match: {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {status: passed, summary: Clean consumer passed.}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.before.contains('code dependency') && outputs.after=='' && calls[0].inputs.target.job=='recovery' &&
+      outputs.patch.replacements.provider.job=='recovery' && outputs.result.replacement.release_owner=='root' &&
+      !has(outputs.patch.delivery_authority) && calls[1].inputs.inputs.prompt.contains('bdcbbaa2509770cf11294fdf6f4593b2a3332a79') &&
+      calls[1].inputs.inputs.prompt.contains('empty caches')

@@ -5,6 +5,8 @@ inputs:
   request: ${{ inputs.request }}
   instruction: ${{ inputs.instruction }}
   documents: ${{ inputs.documents }}
+  decisions: >-
+    ${{ jq(inputs.record,'[.reviews[]? | select(.receipt.actor.kind=="human" and .private_interview!=true) | {question,choice:.selected_label,feedback:.human.response.feedback}]') }}
   prior: >-
     ${{ jq(inputs.record, '(.askme.prior // []) +
     (if (.askme.active // {} | length)>0 then [{packet_id:.askme.packet.packet_id,answers:.askme.active}] else [] end)') }}
@@ -21,7 +23,7 @@ sequence:
       name: context.json
       format: json
       value: >-
-        ${{ {'assignment':inputs.request,'focus':inputs.instruction,'prior':inputs.prior,'sources':inputs.documents} }}
+        ${{ {'assignment':inputs.request,'focus':inputs.instruction,'prior':inputs.prior,'decisions':inputs.decisions,'sources':inputs.documents} }}
   inputs:
     env:
       INBOX: ${{ context.environment.op.inbox }}
@@ -42,6 +44,8 @@ sequence:
       try:
           add('assignment.md', context['assignment'])
           add('owner-focus.md', context['focus'] + '\n\nSuggest short, self-contained questions that help the reader think through the work. Explore priorities, assumptions and tradeoffs through concrete examples. For research, consider what to explore further or build next. Omit settled decisions, engineering mechanics, requests to begin and hypothetical failures. Only use dependencies when an answer changes which follow-up matters.')
+          if context['decisions']:
+              add('prior-decisions.md', json.dumps(context['decisions'], ensure_ascii=False))
           if context['prior']:
               fields = ('question', 'choices', 'kind', 'choice', 'words', 'feedback')
               rounds = [[{k: answer[k] for k in fields if k in answer}
@@ -79,7 +83,7 @@ sequence:
   inputs:
     documents_file: ${{ sequence.bundle.artifacts['documents.json'] }}
     api_key: ${{ context.secrets.ask_api_key }}
-    # V1 requires a target of eight. The owner chooses which questions to show.
+    # V1 requires a target of eight. Cortex follows the validated dependencies in one exchange.
     exploration: {depth: 1, target_questions: 8, max_questions: 16, max_requests: 24}
   catch:
   - when: failure.kind != 'cancellation'
@@ -107,7 +111,7 @@ outputs:
           (sequence.generate.outputs.?missing_key.orValue(false) ?
            'AskMe could not access the tenant secret ask_api_key.' :
            'AskMe generation failed. Check ask_model, ask_api_base_url and access to ask_api_key.') +
-          ' No questions were sent and no other activity ran. Choose the intended work or write questions directly with align.'} :
+          ' AskMe supplied no questions. Align uses its fallback in the same exchange.'} :
         {'status':'needs_correction','summary':sequence.bundle.outputs.stdout} }}
   patch: >-
     ${{ has(sequence.navigate) ? jq([sequence.navigate.outputs.patch,{'interview_sources':inputs.documents}],'add') : {} }}

@@ -1,6 +1,6 @@
 # AskMe with Adaptive4
 
-The owner can write questions directly in `align`. Only `generate_questions` uses AskMe. It returns private suggestions. The owner decides whether to show any of them and writes the introduction for the selected questions. Neither saving a document nor opening a question board requires an AskMe provider.
+Align runs AskMe automatically. The owner writes a short introduction, names the outcome and selects the material to share. Cortex shows the first relevant question and lets the reader open supporting files. It follows dependencies without another owner turn. One submission returns all applicable answers and comments. Saving a document or returning a final answer never opens a review by itself.
 
 ## Configure a compatible gateway
 
@@ -25,16 +25,16 @@ The [pinned AskMe adapter](https://github.com/colony-2/askme/blob/4c33130f7f2eef
 
 Use a worker with Python 3.11 or later on Unix, support for staged `x-c2j-artifact-file` inputs and a trusted HTTPS route to the provider. No separate AskMe service is required. See the [operation contract](https://github.com/colony-2/askme/blob/4c33130f7f2eefc5ffa2e31a1ebd05266eff085e/ops/question-set/README.md).
 
-For capacity planning, Adaptive4 asks for eight candidate questions with a maximum of 16 questions and 24 provider requests per generation. The owner typically selects one to three questions for a single human exchange.
+For capacity planning, Adaptive4 asks for eight candidate questions with a maximum of 16 questions and 24 provider requests per generation. These limits cover all branches. The reader sees only questions reachable through their answers.
 
-**Data sent to the provider** includes the assignment, the owner's focus, selected Markdown and prior submitted AskMe preferences when present. Private working notes selected for generation can reach the provider even when the reader never sees them. Choose appropriate source material and gateway access.
+**Data sent to the provider** includes the assignment, introduction, owner focus, selected public Markdown, prior decisions and submitted preferences. Keep secrets out of these fields. Private alignment files stay out of the exchange.
 
 ## Check a job
 
-1. Inspect `generate_questions` and its `askme/generate` task. A successful call produces a packet. An empty packet or a budget stop can be a valid outcome. Inspect the question count, stop reason and audit status.
+1. Inspect `align` and its `askme/generate` task. A successful call produces a packet. An empty packet or a budget stop can be a valid outcome. Inspect the question count, stop reason and audit status.
 2. A missing-secret diagnostic means the job could not obtain `ask_api_key`. Check both the tenant secret and its availability to this execution. For other failures check the configured model, base URL, worker trust, credentials and JSON response contract. Never paste the key into a prompt or a report.
-3. A failed provider call sends no form. The next decision omits generation so the owner can proceed with the intended work or write questions directly in `align`. A later decision can use the generator again. An invalid source file can be corrected before any provider call.
-4. Inspect `align` separately. One to eight questions use the Cortex question board with optional comments and supporting documents. The reader can upload an annotated copy in an open feedback exchange (`questions: []`). A reply upload option on a question form causes Cortex to show the standard form.
+3. Missing credentials, a provider failure or an unusable packet invoke the fallback in the same exchange. The owner can supply up to three fallback questions. An empty list accepts open comments and attachments. The diagnostic stays with the owner.
+4. Verify that the request carries `question_dependencies`. Each prerequisite names an earlier choice and its value. Other and Skip never activate a branch. Going back removes unreachable answers. New owners do not select IDs. Older saved activities can still be dispatched.
 
 ## Reproduce the checks
 
@@ -44,13 +44,13 @@ From the Recipes root, run the [provider test](../../recipe-tests/adaptive4/askm
 bash recipe-tests/adaptive4/check_askme.sh /path/to/askme --out-dir /tmp/a4-provider
 ```
 
-To verify the actual forms against the receiving client, use Node with TypeScript stripping and a trusted local Cortex checkout. Choose the revision being deployed. The example uses the commit from job `C23Nhu04TqCjfTEO56vnP3yKkScO1`.
+To verify the actual forms against the receiving client, use Node with TypeScript stripping and a trusted local Cortex checkout. Choose the revision being deployed. The revision must support question dependencies.
 
 ```sh
 c2j test run --file recipe-tests/adaptive4/interview.test.yaml --out-dir /tmp/a4-generated
 c2j test run --file recipe-tests/adaptive4/research.test.yaml --out-dir /tmp/a4-authored
 node recipe-tests/adaptive4/check_cortex.mjs /path/to/cortex \
-  cb78fc93860a2bd70acaeb7648da332465c3bdcb \
+  HEAD \
   /tmp/a4-generated/summary.json /tmp/a4-authored/summary.json /tmp/a4-provider/summary.json
 ```
 

@@ -141,10 +141,12 @@ class ActivityContract(unittest.TestCase):
             {"activity": "remember", "source": ""},
             {"activity": "ask", "presentation": "answer", "need": None,
              "review_id": None, "offer_renewal": False},
-            {"activity": "align", "questions": ["channel", {"question": "Where?", "choices": ["A", "B"]}]},
-            {"activity": "align", "questions": [{"question": "Where?", "choices": ["A"]}]},
-            {"activity": "align", "questions": [str(index) for index in range(9)]},
-            {"activity": "align", "questions": [], "presentation": "result"},
+            {"activity": "align", "introduction": "Daily alerts.", "subject": "Daily alerts", "questions": ["channel", {"question": "Where?", "choices": ["A", "B"]}]},
+            {"activity": "align", "introduction": "Daily alerts.", "subject": "Daily alerts", "questions": [{"question": "Where?", "choices": ["A"]}]},
+            {"activity": "align", "introduction": "Daily alerts.", "subject": "Daily alerts", "questions": [str(index) for index in range(9)]},
+            {"activity": "align", "introduction": "Daily alerts.", "subject": "Daily alerts", "questions": [], "presentation": "result"},
+            {"activity": "align", "introduction": "Daily alerts.", "subject": " ", "questions": []},
+            {"activity": "align", "introduction": "Daily alerts.", "subject": "Line one\nLine two", "questions": []},
             {"activity": "review"},
             {"activity": "wait", "job": ""},
         ]:
@@ -166,7 +168,7 @@ class ActivityContract(unittest.TestCase):
                         self.assertEqual(run_filter(CHOICE, [item, True])["name"], name)
                         seen.add(name)
         self.assertTrue({"investigate", "implement", "review", "integrate", "ask",
-                         "research", "align", "generate_questions", "finish", "check_delivery"} <= seen)
+                         "research", "align", "finish", "check_delivery"} <= seen)
 
     def test_decision_effect_selects_form_independently_of_the_message(self):
         for decision, docs, kind in [
@@ -177,12 +179,28 @@ class ActivityContract(unittest.TestCase):
             need = None
             if decision == "clarify":
                 need = dict(kind="blocker", evidence="Cannot reach the target.", consequence="Delivery is blocked.")
-            message = dict(next_step=dict(activity="ask", decision=decision, need=need, review_id=None,
+            message = dict(next_step=dict(activity="ask", message="Choose a delivery date.", subject="Release schedule", decision=decision, need=need, review_id=None,
                                        offer_renewal=False), documents=docs,
                            instruction="What should happen before we merge?", handoff=None)
             with self.subTest(decision=decision, docs=docs):
                 jsonschema.validate(message, SCHEMA)
                 self.assertEqual(run_filter(CHOICE, [message, True])["presentation"], kind)
+
+    def test_display_labels_only_follow_selected_versions(self):
+        describe = recipe("processes/exchange-form")["vars"]["describe"]
+        detail = dict(title="Export timings", description="Measured speed", role="primary", order=2)
+        work = dict(primary="report", document_details=[
+            dict(detail, document_id=key) for key in ["report", "private", "changed"]])
+        record = dict(work=work, packet=dict(report="v1", private="notes", changed="v1"))
+        selected = dict(log="old", changed="v2", report="v1")
+        prior = dict(packet_documents=dict(log="old", changed="v1"),
+                     packet_metadata=dict(log=dict(title="Run log"), changed=dict(title="Old file")))
+        view = run_filter(describe, [record, selected, prior, "log"])
+        self.assertEqual(view, dict(primary="report", metadata=dict(log=dict(title="Run log"), report=detail)))
+        del selected["report"]
+        self.assertEqual(run_filter(describe, [record, selected, prior, "log"]),
+                         dict(primary="log", metadata=dict(log=dict(title="Run log"))))
+        self.assertEqual(run_filter(describe, [{}, {}, {}, ""]), dict(primary="", metadata={}))
 
     def test_guidance_tracks_the_actual_release_and_consumer_state(self):
         program = recipe("owner/decide")["vars"]["decision_context"]
@@ -242,6 +260,7 @@ class ActivityContract(unittest.TestCase):
     def test_sparse_answers_preserve_choices_and_skip_untouched_questions(self):
         suite = yaml.safe_load((HERE / "interview.test.yaml").read_text())
         packet = next(item["packet"] for item in nodes(suite) if "packet" in item)
+        packet["questions"][1]["requires"] = []
         packet["questions"].append(dict(packet["questions"][1], id="email_sender", requires=[
             dict(question_id="channel", option_id="email")]))
         navigate = recipe("processes/askme-navigate")["vars"]["navigate"]

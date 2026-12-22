@@ -13,12 +13,12 @@ vars:
        [$a.questions[] | $available[.]]
      else $a.questions end) as $cards |
     if ($a.instruction|normalize)=="" then {issue:"Introduce the work in a short paragraph."}
-    elif $cards==[] and $a.documents==[] then {issue:"Include the work for open feedback or give a concrete question."}
+    elif $cards==[] and $a.documents==[] and ($a.introduction // "")=="" then {issue:"Include the work for open feedback or give a concrete question."}
     elif any($cards[]; .==null) then {issue:"Choose IDs from the current AskMe suggestions."}
     elif ([$cards[].question]|distinct|not) or any($cards[]; (.choices+["Skip","Other"]|distinct|not))
       then {issue:"Use distinct questions and choices. Skip and Other are already available."}
     elif ($generated|not) and any($r.reviews[]?;
-      .presentation=="align" and .receipt.actor.kind=="human" and .question==$a.instruction and
+      .presentation=="align" and .receipt.actor.kind=="human" and .question==($a.introduction // $a.instruction) and
       [.settings[]? | select(.control=="choice") | .label]==[$cards[].question] and
       .reviewed_documents==$docs)
       then {issue:"Use the previous feedback. Explain what changed before returning to this topic."}
@@ -30,16 +30,32 @@ sequence:
   sequence: []
   outputs:
     selection: ${{ inputs.selection }}
+- id: generate
+  when: has(inputs.task.action.introduction) && !has(sequence.select.outputs.selection.issue)
+  include: ../processes/askme.yaml
+  inputs:
+    request: ${{ inputs.task.request }}
+    instruction: ${{ inputs.task.action.introduction + '\n\n' + inputs.task.action.instruction }}
+    record: ${{ inputs.task.record }}
+    documents: >-
+      ${{ jq(inputs.task.selected,'with_entries(select(.key|endswith(".md")))') }}
 - id: present
   when: "!has(sequence.select.outputs.selection.issue)"
   include: ../processes/exchange-form.yaml
   inputs:
-    task: ${{ inputs.task }}
     kind: align
-    cards: ${{ sequence.select.outputs.selection.cards }}
-    generated: ${{ sequence.select.outputs.selection.generated }}
+    task: >-
+      ${{ jq([inputs.task,sequence.?generate.orValue({}).?outputs.orValue({}).?patch.orValue({})],
+          '.[1] as $patch | .[0] | if ($patch.askme.tree|length)>0 then .record += $patch else . end') }}
+    cards: >-
+      ${{ size(sequence.?generate.orValue({}).?outputs.orValue({}).?patch.orValue({}).?askme.orValue({}).?tree.orValue([]))>0 ?
+          sequence.generate.outputs.patch.askme.tree : sequence.select.outputs.selection.cards }}
+    generated: >-
+      ${{ sequence.select.outputs.selection.generated ||
+          size(sequence.?generate.orValue({}).?outputs.orValue({}).?patch.orValue({}).?askme.orValue({}).?tree.orValue([]))>0 }}
 outputs:
   result: >-
-    ${{ has(sequence.present) ? sequence.present.outputs.result :
-      {'status':'needs_correction','summary':sequence.select.outputs.selection.issue} }}
+    ${{ !has(sequence.present) ? {'status':'needs_correction','summary':sequence.select.outputs.selection.issue} :
+        has(sequence.generate) && !has(sequence.present.outputs.result.packet_id) ?
+          jq([sequence.present.outputs.result,sequence.generate.outputs.result.summary],'.[0] + {fallback:.[1]}') : sequence.present.outputs.result }}
   patch: ${{ sequence.?present.orValue({}).?outputs.orValue({}).?patch.orValue({}) }}

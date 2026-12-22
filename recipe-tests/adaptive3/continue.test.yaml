@@ -206,3 +206,57 @@ cases:
   assertions:
   - {type: cel_true, expr: "size(reviews)==1 && outputs.status=='completed' && outputs.result.withdrawal==null && outputs.result.reviews[0].receipt.actor.kind=='human'"}
   - {type: cel_true, expr: "calls.exists(c,c.node_path.endsWith('/start_read_only') && c.inputs.inputs.prompt.contains('Activities remaining: 2') && c.inputs.inputs.prompt.contains('Return the answer already verified.'))"}
+- id: native-upgrade-rejoins-a-saved-child
+  type: integration_case
+  runtime:
+    cells:
+      root: {files: {README.md: Notes}}
+      storage: {files: {README.md: Saved notes}}
+  inputs:
+    native: true
+    handoff:
+      <<: *handoff
+      check_only: false
+      state:
+        <<: *seed
+        record:
+          parent_request: true
+          documents: {}
+          settings: {}
+          source: direction
+          kind: explanation
+          agreements:
+          - {cell: storage, thread: notes, job: original, assignment: Explain note lookup., documents: {}, support: {}}
+  mocks:
+    ops:
+    - *saved
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            next_step:
+              activity: delegate
+              coordination: {cell: storage, request: Rejoin the lookup., thread: notes, share_review: false, review_source: null, submission_id: null}
+            instruction: Check the existing assignment.
+            documents: []
+            handoff: null
+    - match: *codex
+      behavior:
+        mode: return
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response: {next_step: {activity: wait, replacement: null, job: original}, instruction: Collect the lookup., documents: [], handoff: null}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {job_id: original, status: completed, outputs: {summary: Found the answer.}}}
+    - *finish
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && outputs.result.summary=='Found the answer.' &&
+      !calls.exists(c,c.op=='recipes.run') &&
+      calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('"job":"original"')) &&
+      calls.exists(c,c.op=='recipe.await_result_soft' && c.inputs.target.job=='original')

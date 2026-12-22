@@ -1,17 +1,48 @@
 id: adaptive4-wait
 vars:
   record_wait: |-
-    . as [$record,$wait,$job] | $wait.results[0] as $result |
-    {jobs:(($record.jobs // []) - [$job]), children:([($record.children // [])[] | select(.job_id!=$job)] + [$result]),
-     documents:($record.documents + $wait.documents)}
-inputs: {record: "${{ inputs.task.record }}", job: "${{ inputs.task.action.job }}"}
+    . as [$record,$wait,$job,$replacement] | $wait.results[0] as $child |
+    ($replacement.replaces // $job) as $source |
+    (first($record.agreements[]? | select(.job==$source)) // {}) as $offer |
+    ($offer.work.delivery_kind // "evidence") as $kind |
+    ($kind=="merge" or $kind=="publish") as $code |
+    ($child.delivery.merged_hash // "") as $hash |
+    ($child.delivery.publish_hook // "") as $publish |
+    (if $child.status!="completed" then $child.status
+     elif $code and ($hash|test("^[a-f0-9]{40}$")|not) then "missing_merge"
+     elif $code and ($publish=="failed" or ($kind=="publish" and $publish!="passed")) then "missing_publication"
+     elif $code then "check_consumer"
+     else "completed" end) as $status |
+    ($child + (if $code then {dependency:$kind,provider:$offer.cell} else {} end) +
+      (if $replacement then {replacement:$replacement} else {} end) +
+      (if $status=="missing_merge" or $status=="missing_publication" then
+          {status:$status,workflow_status:$child.status,summary:("The provider still owes "+$status+". Reopen the agreement. "+$child.summary)}
+       elif $status=="check_consumer" then {next:"Resolve the exact landed revision in a clean consumer and run check_delivery."}
+       else {} end)) as $result |
+    {result:$result,patch:(
+      {jobs:(($record.jobs // []) - [$job]),children:([($record.children // [])[] | select(.job_id!=$job)] + [$result]),
+       documents:($record.documents + $wait.documents)} +
+      (if $replacement then {replacements:(($record.replacements // {}) + {($source):($replacement+{job:$job})})} else {} end) +
+      (if $code then
+         {dependencies:(($record.dependencies // {}) + {($source):{job:$job,cell:$offer.cell,status:$status,merged_hash:$hash}})}
+       else {} end))}
+inputs:
+  record: ${{ inputs.task.record }}
+  job: ${{ inputs.task.action.job }}
+  replacement: ${{ inputs.task.action.?replacement.orValue(null) }}
 sequence:
 - id: collect
   include: ../processes/children.yaml
   inputs: {jobs: "${{ [inputs.job] }}"}
+- id: receipt
+  inputs:
+    received: ${{ jq([inputs.record,sequence.collect.outputs,inputs.job,inputs.replacement],vars.record_wait) }}
+  sequence: []
+  outputs:
+    received: ${{ inputs.received }}
 outputs:
-  result: ${{ sequence.collect.outputs.results[0] }}
-  patch: ${{ jq([inputs.record,sequence.collect.outputs,inputs.job], vars.record_wait) }}
+  result: ${{ sequence.receipt.outputs.received.result }}
+  patch: ${{ sequence.receipt.outputs.received.patch }}
 catch:
 - when: failure.kind!='cancellation'
   continue:

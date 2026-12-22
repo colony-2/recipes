@@ -13,6 +13,29 @@ def names(schema):
 
 
 class OwnerSelection(unittest.TestCase):
+    def test_rejected_question_needs_a_new_observation(self):
+        update = recipe("dispatch")["vars"]["update_record"]
+        check = recipe("owner/check")["vars"]["interruption"]
+        question = dict(name="ask", presentation="question", instruction="Check the cutover.",
+                        message="Can the client land first?", need=dict(kind="blocker", evidence="Assumed hold", consequence="Dependency"))
+        record = run_filter(update, [{}, {}, question, dict(status="needs_correction")])
+        repeated = dict(question, review_id="fresh", message="Which cell first?",
+                        need=dict(question["need"], kind="new_evidence"))
+        self.assertTrue(run_filter(check, [repeated, record]))
+        summary = dict(work=dict(summary="Same hold, rephrased."), assessment={}, packet={})
+        record = run_filter(update, [record, summary, dict(name="investigate"), dict(status="ready")])
+        self.assertTrue(run_filter(check, [repeated, record]))
+        self.assertTrue(run_filter(check, [dict(name="align", introduction="Check the cutover."), record]))
+        proof = dict(packet={"alignment/current.md": dict(value="Only JobDB publishes on merge.")})
+        record = run_filter(update, [record, proof, dict(name="investigate"), dict(status="ready")])
+        self.assertEqual(run_filter(check, [repeated, record]), "")
+
+    def test_count_forms_including_revisions_but_deduplicate_mirrored_receipts(self):
+        expr = recipe("owner/decide")["inputs"]["interactions"].split("inputs.record,'")[1].split("')")[0]
+        receipts = [dict(actor=dict(kind="human"), request_id=str(i), submission_id=str(i)) for i in range(7)]
+        reviews = [dict(review_id="one-thread", receipt=item) for item in receipts]
+        self.assertEqual(run_filter(expr, dict(reviews=reviews, unapplied_receipts=receipts[:1])), 7)
+
     def test_no_operation_is_eliminated_by_emitting_the_discriminator_first(self):
         # The runtime serialized properties in lexical order on all audited pins.
         # Also check insertion order so a change in the serializer stays safe.
@@ -35,7 +58,7 @@ class OwnerSelection(unittest.TestCase):
 
     def test_menu_does_not_guess_eligibility_from_the_request(self):
         base = names(menu({}))
-        self.assertEqual(names(SCHEMA) - base, {"withdraw", "revisit", "recover_publication"})
+        self.assertEqual(names(SCHEMA) - base, {"withdraw", "revisit", "recover_publication", "generate_questions"})
         self.assertIn("finish", base)
         self.assertNotIn("generate_questions", names(menu(dict(last=dict(generation_failed=True)))))
         self.assertIn("recover_publication", names(menu(dict(resume_from="prior"))))
@@ -93,7 +116,7 @@ class OwnerSelection(unittest.TestCase):
         child = dict(job_id="delivery", withdrawal={"source": {
             "job_id": "delivery", "receipt": {"actor": {"kind": "human"}}, "message": "Stop this child."
         }})
-        patch = run_filter(program, [record, {"results": [child], "documents": {}}, "delivery"])
+        patch = run_filter(program, [record, {"results": [child], "documents": {}}, "delivery", None])["patch"]
         self.assertEqual((record | patch)["human_instruction"], record["human_instruction"])
         self.assertEqual(patch["children"], [child])
         self.assertEqual(patch["jobs"], ["other"])

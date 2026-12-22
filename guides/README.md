@@ -32,7 +32,7 @@ and deployment checks. The [Adaptive4 activity reference](../recipes/adaptive4/R
 | Need | Start here | Related references |
 | --- | --- | --- |
 | Understand the current build | [Adaptive process](../ADAPTIVE_BUILD_PROCESS.md), [Adaptive4 implementation](../recipes/adaptive4/README.md) | [Public build inputs](../build.yaml), [cell creation](../recipes/create/README.md) |
-| Evolve the default build | [Design principles](adaptive4/PRINCIPLES.md) | [Behavior evaluations](adaptive4/BEHAVIOR_EVALUATIONS.md), [owner instructions](../recipes/adaptive4/owner/instructions.yaml) |
+| Evolve the default build | [Design principles](adaptive4/PRINCIPLES.md) | [Follow-ups](adaptive4/TODO.md), [behavior evaluations](adaptive4/BEHAVIOR_EVALUATIONS.md), [owner instructions](../recipes/adaptive4/owner/instructions.yaml) |
 | Record team preferences | [Cell memory](adaptive4/CELL_MEMORY.md) | [Remember activity](../recipes/adaptive4/activities/remember.yaml) |
 | Deliver a final answer and documents | [Job result contract](RESULT_V1.md) | [JSON Schema](result-v1.schema.json), [Cortex change request](FEATURE_REQUEST_CORTEX_JOB_RESULTS.md) |
 | Configure AskMe | [Compatible gateways and tenant settings](adaptive4/ASKME.md) | [Provider and Cortex checks](adaptive4/ASKME.md#reproduce-the-checks) |

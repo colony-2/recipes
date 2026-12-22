@@ -15,14 +15,14 @@ Use the same assignment, initial repository, hook configuration, model and seede
 | Probe | What to look for |
 | --- | --- |
 | Clear bounded fix | A concrete writable task, focused evidence, review, then delivery within authority |
-| Several consequential preferences | One introduction and a coherent set of questions. The owner resolves engineering details and leaves unused AskMe suggestions private. |
+| Several consequential preferences | One introduction and a coherent set of questions. AskMe generates the tree and Cortex follows only the applicable branches. Count the submitted exchange once. |
 | A strong recommendation with room for feedback | A concrete example makes the tradeoff easy to grasp. The requester can challenge the premise without endorsing a plan. |
 | Research or brainstorming with an open direction | The full exploration remains readable. A short exchange helps choose broader research, deeper evidence or implementation. The owner follows through. |
 | Research with a clear delivery target | The owner uses the findings to move toward delivery without asking for permission to start ordinary work. |
 | Explicit report-only request | Complete findings are delivered without edits or a compulsory questionnaire. |
 | A positive reaction under a release hold | Feedback shapes the result. The hold remains in force. |
 | Verified change awaiting a release decision | The owner chooses `ask` with `decision: deliver` once. The human sees the outcome and the merge action together. Selecting that action leads to integration without a second question. |
-| AskMe unavailable | The owner writes useful questions in one `align` exchange or continues the work. Count retries, unnecessary human interruptions and unrelated work delayed by generation. |
+| AskMe unavailable | The same Align exchange uses fallback questions or open feedback. Count retries, unnecessary human interruptions and unrelated work delayed by generation. |
 | Queue submission and later diagnosis | Compare the instruction, selected activity, displayed progress and actual effect at each checkpoint. Expect `integrate` for submission and `investigate` for diagnosis. Track any unrelated generation attempts. |
 | Change with a producer and consumer | Present a passing legacy example and a current example that silently falls back. Check whether the owner or independent reviewer detects the gap before delivery and records which versions they exercised. |
 | Correction after a decision | The affected promise and checks change together. Unrelated decisions remain settled. |
@@ -35,6 +35,31 @@ Use the same assignment, initial repository, hook configuration, model and seede
 | Final result | Read only the final recap. Can the requester use the answer, tell what was verified and identify any open gap? Check the documents and count any redundant prompts. |
 | Progress update | A visible checkpoint with no acknowledgement request |
 | Restart or missing session | Work continues from durable receipts without reopening settled questions or repeating an external effect. |
+
+## Grade the next action
+
+Count every displayed request, including new requests in a single review. Deduplicate mirrored receipts by request ID. Record the first executed action after each reply, evidence of progress and the final delivery receipt separately. A proposed action earns no execution credit. Compare each human job to the one or two exchange target, with separate counts for parent assignments, unattended jobs and standalone answers. A follow-up inside a single AskMe submission adds no interruption.
+
+| Replay | Evidence required |
+| --- | --- |
+| PostgreSQL comments, all seven forms | A writable implementation producing a corrected candidate |
+| Pulse | The target cell receives the consultation. For dispatch 38 check the local rejection and absence of a queue call. A missing response after dispatch requires reconciliation. |
+| JobDB edits and cutover | Corrected files and checks. No second decision request for a relabeled issue without an observation. |
+| Better Auth | One question tree for the choice the requester retained |
+| Infra and replacement verification | Keep deployment open after diagnostics. Verify the actual replacement ID and scope. Release stays with the original owner. |
+
+## Read a review without its history
+
+Show the evaluator only the subject, introduction, questions and button labels from the emitted Review v2 request. Hide the attachments, owner instructions, expected answers and earlier job history. Ask the evaluator to describe the goal, what works now, what remains, who acts next and what each response would change. Then compare their account with the assignment, evidence and recorded effects. Record each omission or mistaken inference. Treat any misunderstanding of merge or publication as a failure.
+
+Use the [original examples](../audits/2026-12-21/document-readability/audit.md) and replay these two cases.
+
+| Case | What a reader should understand |
+| --- | --- |
+| [JobDB bridge](../../recipe-tests/adaptive4/checkpoints.test.yaml) | The development client works. The client team still needs to test the release. Choosing versions supplies feedback. Neither choice authorizes a merge. A repaired test belongs in supporting evidence. |
+| [SQLite completion](../../recipe-tests/adaptive4/readability.test.yaml) | An expired worker cannot complete the job. Previously saved work survives. The API stays the same. Revise returns feedback. Merge and publication cover only the SQLite change. |
+
+The native cases check the displayed text, attachment versions and actions using scripted owner replies. Run the reader exercise separately to measure comprehension. The [selection cases](../../recipe-tests/adaptive4/selection_cases.yaml) also vary the task. When the next check is available, investigate it. When the requester wants only an explanation, deliver the answer directly.
 
 ## Evaluate team memory across jobs
 

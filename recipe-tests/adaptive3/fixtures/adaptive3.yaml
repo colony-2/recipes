@@ -1,0 +1,157 @@
+schema_version: 2
+id: adaptive3
+version: 0.2.0
+input_schema:
+  title:
+    type: string
+    default_value: ''
+  prompt:
+    type: string
+    required: true
+  target_directory:
+    type: string
+    default_value: .
+  documents:
+    type: artifact_map
+    default_value: {}
+  reserve_release:
+    type: boolean
+    default_value: false
+    description: Require a separate human decision for this result even with a delivery grant.
+  delivery_authority:
+    type: object
+    default_value: {}
+    description: >-
+      Authorize merge and configured publication for this job on one branch.
+      Example value {effect: merge_and_publish, branch: main}. Defaults to no assignment grant.
+  require_verification:
+    type: boolean
+    default_value: false
+  merge_queue:
+    type: boolean
+    default_value: true
+    description: Use the grouped Adaptive3 merge queue. Set false to merge directly.
+  max_iterations:
+    type: number
+    default_value: 4
+  resume_from:
+    type: string
+    default_value: ''
+  model:
+    type: string
+    default_value: ''
+  reasoning_effort:
+    type: string
+    default_value: ''
+inputs:
+  request: >-
+    ${{ nonempty(inputs.title) ? '# ' + inputs.title + '\n\n' + inputs.prompt : inputs.prompt }}
+  prompt: ${{ inputs.prompt }}
+  target_directory: ${{ inputs.target_directory }}
+  documents: ${{ jq([context.artifacts,inputs.documents], 'add') }}
+  reserve_release: ${{ inputs.reserve_release }}
+  delivery_authority: ${{ inputs.delivery_authority }}
+  require_verification: ${{ inputs.require_verification }}
+  merge_queue: ${{ inputs.merge_queue }}
+  max_iterations: ${{ inputs.max_iterations }}
+  resume_from: ${{ inputs.resume_from }}
+  model: ${{ inputs.model }}
+  reasoning_effort: ${{ inputs.reasoning_effort }}
+state:
+  initial: configure
+  states:
+    configure:
+      id: configure
+      inputs:
+        request: ${{ inputs.prompt }}
+        assignment: ${{ inputs.request }}
+        delivery_authority: ${{ inputs.delivery_authority }}
+        target_directory: ${{ inputs.target_directory }}
+        documents: ${{ transition.payload.?documents.orValue(inputs.documents) }}
+      sequence:
+      - id: origin
+        op: command_execution
+        const: true
+        artifacts:
+          ./: ${{ jq(inputs.documents,'with_entries(select((.key | startswith("review/negotiations/")) and .value.kind == "value"))') }}
+        inputs:
+          env:
+            HAS_ORIGIN: '${{ inputs.documents.exists(k,k.startsWith("review/negotiations/")) ? "yes" : "no" }}'
+            REQUEST: ${{ inputs.request }}
+            INBOX: ${{ context.environment.op.inbox }}
+            OUTBOX: ${{ context.environment.op.outbox }}
+          run: |
+            python3 - <<'PY'
+            import json, os, shutil, subprocess
+            from urllib.parse import quote
+            from pathlib import Path
+            inbox = Path(os.environ['INBOX'])
+            lookup = subprocess.run(['c2j', 'job', 'show', 'self', '--json'], stdout=subprocess.PIPE)
+            parent = json.loads(lookup.stdout)['job'].get('parent') if lookup.returncode == 0 else None
+            if parent:
+                print('parent', end='')
+            inline = inbox / 'review/negotiations'
+            if inline.is_dir():
+                # Native review expects stored references. Materialize caller-provided
+                # inline evidence once and pass existing stored references through.
+                target = Path(os.environ['OUTBOX'], 'review/negotiations')
+                shutil.copytree(inline, target)
+                for report in target.glob('*/report.md'):
+                    with report.open('a') as stream:
+                        stream.write('\n<!-- Incoming assignment -->\n')
+                raise SystemExit(0)
+            if parent and os.environ['HAS_ORIGIN'] == 'no':
+                job = parent
+                tenant = quote(os.environ['C2J_CURRENT_TENANT_ID'], safe='')
+                out = Path(os.environ['OUTBOX'], 'review/negotiations/origin/report.md')
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(f"# Why this job was requested\n\nDirect assignment from the parent agent "
+                               f"in [job {job}](https://jobs.colony2.com/{tenant}/jobs/{quote(job, safe='')}).\n\n"
+                               f"<!-- Recorded exchange -->\n\n## Original request\n\n{os.environ['REQUEST']}\n")
+            PY
+      - id: hook
+        include: ../../../recipes/adaptive3/hooks.yaml
+        inputs:
+          hook: configure
+          request: ${{ inputs.request }}
+          target_directory: ${{ inputs.target_directory }}
+          documents: ${{ inputs.documents }}
+      - id: authority
+        when: size(inputs.delivery_authority)>0
+        include: ../../../recipes/adaptive3/authority-source.yaml
+        inputs:
+          delivery_authority: ${{ inputs.delivery_authority }}
+          request: ${{ inputs.assignment }}
+      outputs:
+        delivery_authority: ${{ sequence.?authority.orValue({}).?outputs.orValue({}).?grant.orValue({}) }}
+        parent_request: ${{ sequence.origin.outputs.?stdout.orValue('')=='parent' }}
+        result: ${{ sequence.hook.outputs.result }}
+        settings: ${{ sequence.hook.outputs.settings }}
+        documents: ${{ jq([inputs.documents,sequence.hook.outputs.?artifacts.orValue({}),sequence.?origin.orValue({}).?artifacts.orValue({})],'.[0] + .[1] + (.[2] | with_entries(select(.key | startswith("review/negotiations/"))))') }}
+      transitions:
+      - {to: work, when: 'true'}
+    work:
+      include: ../../../recipes/adaptive3/loop.yaml
+      inputs:
+        seed:
+          request: ${{ inputs.request }}
+          resume_from: ${{ inputs.resume_from }}
+          target_directory: ${{ inputs.target_directory }}
+          require_verification: ${{ inputs.require_verification }}
+          merge_queue: ${{ inputs.merge_queue }}
+          max_iterations: ${{ inputs.max_iterations }}
+          agent_settings: ${{ {'model':inputs.model,'reasoning_effort':inputs.reasoning_effort} }}
+          record: ${{ {'reserve_release':inputs.reserve_release,'final_review':inputs.reserve_release,'delivery_authority':states.configure.outputs.delivery_authority,'parent_request':states.configure.outputs.parent_request,'documents':states.configure.outputs.documents,'configuration':states.configure.outputs.result.status,'settings':states.configure.outputs.settings} }}
+          last: ${{ states.configure.outputs.result }}
+          session: {}
+          visits: 0
+outputs:
+  summary: ${{ states.work.outputs.result.summary }}
+  work_kind: ${{ states.work.outputs.result.work_kind }}
+  artifact_refs: ${{ states.work.outputs.result.artifact_refs }}
+  reviews: ${{ states.work.outputs.result.reviews }}
+  withdrawal: ${{ states.work.outputs.result.withdrawal }}
+  merge: ${{ states.work.outputs.result.merge }}
+  publication: ${{ states.work.outputs.result.publication }}
+  consumer_check: ${{ states.work.outputs.result.consumer_check }}
+  queue_publication: ${{ states.work.outputs.result.queue_publication }}

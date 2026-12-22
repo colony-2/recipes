@@ -22,7 +22,7 @@ try {
   writeFileSync(board, source('web/app/src/utils/planningInterview.ts')
     .replace("'@colony2/shared'", "'./review.mts'"));
   const { parseReviewV2 } = await import(pathToFileURL(shared));
-  const { planningInterview } = await import(pathToFileURL(board));
+  const { planningInterview, reachableQuestions, planningAnswerDraft, updateAnswers } = await import(pathToFileURL(board));
 
   const coverage = new Set();
   for (const report of reports) {
@@ -45,6 +45,21 @@ try {
           request.settings.filter(s => s.control === 'choice').map(s => s.label));
         if (request.overview_document_id) coverage.add(generated ? 'generated' : 'authored');
 
+        if (questions.some(q => q.requires?.length)) {
+          const follow = questions.find(q => q.requires?.length === 1);
+          const [rule] = follow.requires;
+          const parent = questions.find(q => q.id === rule.id);
+          const other = parent.choices.find(c => c.id !== rule.value);
+          const first = {[parent.id]: rule.value};
+          assert(!reachableQuestions(questions, {}).includes(follow));
+          assert(reachableQuestions(questions, first).includes(follow));
+          const answered = {...first, [follow.id]: 'other', [follow.other.id]: 'Prior detail'};
+          const edited = updateAnswers(questions, answered, {[parent.id]: other.id});
+          assert(!(follow.id in edited) && !(follow.other.id in edited));
+          assert(!(follow.id in planningAnswerDraft(questions, edited)));
+          coverage.add('branch');
+        }
+
         // Offering file uploads in the reply must still trigger the safe fallback.
         const uploads = structuredClone(request);
         uploads.directions[0].allow_attachments = true;
@@ -52,8 +67,8 @@ try {
       }
     }
   }
-  for (const path of ['generated', 'authored', 'comments']) assert(coverage.has(path), 'Missing case for ' + path);
-  console.log('Verified generated and authored cards, supporting files and open feedback against Cortex ' + commit);
+  for (const path of ['generated', 'authored', 'comments', 'branch']) assert(coverage.has(path), 'Missing case for ' + path);
+  console.log('Verified conditional and authored cards, supporting files and open feedback against Cortex ' + commit);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

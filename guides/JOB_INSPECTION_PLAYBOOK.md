@@ -27,6 +27,14 @@ c2j job show "$JOB" --json
 c2j job log "$JOB" --json
 ```
 
+Continue while the log returns a nonempty `next_cursor`. Use that opaque value
+as `--cursor` on the next call. Check the selected dispatch as a whole. Read the
+preceding owner choice, the concrete op and the next result, then compare them
+with receiver receipts. A policy rejection before dispatch can be corrected
+and submitted normally. For a sent merge request with a missing reply, reconcile
+the receiver before resubmitting. An empty child list establishes neither case.
+See the [Pulse dispatch trace](audits/2026-12-22/adaptive4-backlog/implementation.md#pulse-dispatch-38).
+
 Read task paths, statuses, errors, and attempts. Set `TASK` to the exact `id` of
 the relevant entry. Node names and chapter numbers are not task selectors.
 Quote the ID; repeated executions of a node have distinct IDs. If needed,

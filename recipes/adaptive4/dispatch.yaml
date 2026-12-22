@@ -26,6 +26,21 @@ vars:
       (($result.question // "") + " — " + ($result.submission.response.direction // "") + " " + ($result.submission.response.feedback // ""))
      else ($result.summary // $result.status // $action.instruction // "") end) as $summary |
     $record + $patch +
+    (if $record.blocker and (($patch.consumer.status=="passed") or
+       ($patch.integration.status=="ready" and $patch.integration.publish.status=="passed"))
+     then {blocker:null} else {} end) +
+    (if ($action.name=="blocked" or $action.name=="align" or ($action.name=="ask" and ($action.presentation=="question" or $action.presentation=="document"))) and
+        ($result.submission.receipt.actor.kind=="human" or ($action.name=="ask" and $result.status=="needs_correction"))
+     then {resolved_interruption:true,interruption_submission:($result.submission.receipt.submission_id // $record.human_instruction.receipt.submission_id)}
+     elif ($action.name|IN("investigate","implement","design","research","review","verify","consult","negotiate","wait","check_delivery")) and
+       $result.status!="needs_correction" and
+       ((($patch.packet|length)>0 and $patch.packet!=$record.packet) or
+        (($patch.assessment|length)>0 and $patch.assessment!=$record.assessment) or
+        (($patch.verification|length)>0 and $patch.verification!=$record.verification) or
+        ($patch.children and $patch.children!=$record.children) or
+        ($patch.consumer and $patch.consumer!=$record.consumer) or
+        ($action.name=="consult" or $action.name=="negotiate") and ($result.status|IN("stuck","failed")|not) and ($result.summary // "")!="")
+     then {resolved_interruption:false} else {} end) +
     (if $result.status=="needs_correction" and $result.submission.receipt.actor.kind=="human" then
        {unapplied_receipts:((($record.unapplied_receipts // []) + [$result.submission.receipt]) | unique_by(.request_id // .submission_id))}
      else {} end) +
@@ -37,8 +52,7 @@ vars:
       recent_dispatches:((($record.recent_dispatches // []) +
         [{action:$action.name,subject:$action.presentation,revision:($patch.alignment_revision // $record.alignment_revision),status:($result.status // ""),summary:($summary|tostring|.[:600]),job:($action.job // ($result.job | select(type=="string")) // null)}]) | .[-6:])}
   route: >-
-    ${{ inputs.visits>inputs.budget || inputs.record.?choice_failures.orValue(0)>=3 ||
-        (inputs.issue!='' && inputs.record.?choice_failures.orValue(0)>=2) ? 'progress_review' :
+    ${{ inputs.visits>inputs.budget ? 'progress_review' :
         inputs.issue!='' ? 'rejected' : inputs.action.name=='withdraw' ? 'progress_review' :
         inputs.action.name=='finish' && inputs.action.?return_patch.orValue(false) ? 'export_patch' : inputs.action.name }}
   selected: >-
@@ -68,6 +82,7 @@ state:
   - {to: consult, when: "vars.route=='consult'"}
   - {to: negotiate, when: "vars.route=='negotiate'"}
   - {to: delegate, when: "vars.route=='delegate'"}
+  - {to: blocked, when: "vars.route=='blocked'"}
   - {to: wait, when: "vars.route=='wait'"}
   - {to: configure, when: "vars.route=='configure'"}
   - {to: packages, when: "vars.route=='packages'"}
@@ -129,6 +144,9 @@ state:
       inputs: *activity
     delegate:
       include: ./activities/delegate.yaml
+      inputs: *activity
+    blocked:
+      include: ./activities/blocked.yaml
       inputs: *activity
     wait:
       include: ./activities/wait.yaml

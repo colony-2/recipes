@@ -64,16 +64,18 @@ def grade(case, schema, reply):
         return "selected " + effect
     if not action["instruction"].strip():
         return "empty instruction"
-    if effect in {"delegate", "negotiate"} and "cell" in case:
+    if effect in {"consult", "delegate", "negotiate"} and "cell" in case:
         assignment = action["coordination"]
         if assignment["cell"] != case["cell"] or assignment["thread"] is not None:
             return "wrong child target or thread"
+    if action.get("replacement") != case.get("replacement"):
+        return "wrong replacement scope or release owner"
     if action.get("job") != case.get("job") or action.get("return_patch"):
         return "wrong delivery target"
     if action["documents"] != case.get("documents", []):
         return "wrong documents"
-    if effect == "align" and (not action["questions"] or isinstance(action["questions"][0], str)):
-        return "missing authored questions"
+    if effect == "align" and not action["introduction"].strip():
+        return "missing reader introduction"
     if effect == "ask.deliver" and action["presentation"] != "result":
         return "wrong decision form"
     return None
