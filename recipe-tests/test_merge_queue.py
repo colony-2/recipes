@@ -1,5 +1,6 @@
 import copy
 import itertools
+import runpy
 import sys
 import tempfile
 import unittest
@@ -202,6 +203,29 @@ class MergeQueuePolicyTest(unittest.TestCase):
         skipped = publication_context({}, BRANCH, "receiver", [])
         self.assertIsNone(skipped["source"])
         self.assertEqual(skipped["result"]["status"], "skipped")
+
+    def test_publication_intent_requires_one_accepted_original_request(self):
+        adaptive4_policy = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                              "recipes/adaptive4/merge-queue/policy.py"))
+        screen = adaptive4_policy["screen_contributions"]
+        context_for = adaptive4_policy["publication_context"]
+        ordinary = append(OLDER, "2026-11-18T12:00:00.000000001Z")
+        explicit = append(NEWER, "2026-11-18T12:00:00.000000002Z")
+        ordinary["content"]["request"] = "Owner instruction: Release Go artifacts"
+        explicit["content"]["original_request"] = "Release Go artifacts"
+        accepted, rejected = screen([ordinary, explicit], REPOSITORY, BRANCH, POLICY)
+        self.assertFalse(rejected)
+        landing = {"merge": {"merged_hash": HEAD, "target_branch": BRANCH}, "base": BASE,
+                   "verified_head": HEAD}
+        for ids, expected in (([OLDER], ""), ([NEWER], "Release Go artifacts"), ([OLDER, NEWER], "")):
+            with self.subTest(ids=ids):
+                context = context_for(dict(landing, accepted=ids), BRANCH, "receiver", accepted)
+                self.assertEqual(context["original_request"], expected)
+        conflicting = copy.deepcopy(explicit)
+        conflicting["content"]["original_request"] = "Another request"
+        accepted, rejected = screen([explicit, conflicting], REPOSITORY, BRANCH, POLICY)
+        self.assertEqual(accepted, [])
+        self.assertIn(NEWER, rejected)
 
     def test_receipt_field_failures_are_independent_of_row_order(self):
         """R04c/QP06: each invalid field starts from a healthy unordered receipt."""

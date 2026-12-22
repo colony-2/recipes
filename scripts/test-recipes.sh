@@ -9,6 +9,7 @@ focused=()
 if [[ -n ${2:-} ]]; then focused=(--focused "$2"); fi
 bash build.sh
 python3 -B -m unittest discover -s recipe-tests -p 'test_recipe_status.py'
+bash scripts/test-go-release-publish.sh "$results/go-release-publish" 2>&1 | tee "$results/go-release-publish.log"
 if [[ -z ${2:-} ]]; then
   python3 -B -m unittest discover -s recipe-tests/review-v2 -p 'test_contract.py' \
     2>&1 | tee "$results/review-contract.log"
@@ -37,6 +38,8 @@ check_controls() {
   python3 recipe-tests/checks/ask_agent_acceptance.py --validate-only --out-dir "$results/ask-agent-declarations" \
     2>&1 | tee "$results/ask-agent-declarations.log"
   python3 -B -m unittest discover -s recipe-tests -p test_merge_queue.py
+  python3 -B -m unittest discover -s recipe-tests -p test_go_release.py \
+    2>&1 | tee "$results/go-release-fixtures.log"
   python3 recipe-tests/checks/package_restore_control.py --out-dir "$results/package-restore-unfiltered" \
     2>&1 | tee "$results/package-restore-unfiltered.log"
   python3 recipe-tests/checks/package_negative_preparation.py --out-dir "$results/package-negative-preparation" \

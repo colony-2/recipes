@@ -1,0 +1,57 @@
+schema_version: 2
+id: go-release-run
+input_schema:
+  config: {type: object, required: true}
+  tool: {type: artifact, required: true}
+inputs:
+  config: ${{ inputs.config }}
+  tool: ${{ inputs.tool }}
+sequence:
+- id: signing_readiness
+  include: ./tool.yaml
+  inputs:
+    action: check-signing
+    config: ${{ inputs.config }}
+    files: {'release.py': '${{ inputs.tool }}'}
+    apple_p12: ${{ context.secrets.MACOS_SIGN_P12 }}
+    apple_password: ${{ context.secrets.MACOS_SIGN_PASSWORD }}
+    apple_issuer: ${{ context.secrets.APPLE_API_ISSUER }}
+    apple_key_id: ${{ context.secrets.APPLE_API_KEY_ID }}
+    apple_key: ${{ context.secrets.APPLE_API_KEY }}
+- id: reserve
+  include: ./tool.yaml
+  inputs:
+    action: reserve
+    config: ${{ inputs.config }}
+    files: {'release.py': '${{ inputs.tool }}'}
+    github: ${{ context.secrets.GO_RELEASE_GITHUB_TOKEN }}
+- id: owner_status
+  include: ./owner-status.yaml
+  when: >-
+    !has(sequence.reserve.outputs.result.complete) && !sequence.reserve.outputs.result.?owns_shipping.orValue(false) &&
+    nonempty(sequence.reserve.outputs.result.?owner.orValue({}).?job_id.orValue('')) &&
+    sequence.reserve.outputs.result.owner.job_id != context.workflow.job_id
+  inputs:
+    job: ${{ sequence.reserve.outputs.result.owner.job_id }}
+- id: takeover
+  include: ./tool.yaml
+  when: sequence.?owner_status.orValue({}).?outputs.orValue({}).?settled.orValue(false)
+  inputs:
+    action: reserve
+    config: ${{ inputs.config }}
+    payload:
+      proof:
+        owner: ${{ sequence.reserve.outputs.result.owner }}
+        job: ${{ sequence.owner_status.outputs.job }}
+    files: {'release.py': '${{ inputs.tool }}'}
+    github: ${{ context.secrets.GO_RELEASE_GITHUB_TOKEN }}
+- id: dispatch
+  include: ./dispatch.yaml
+  inputs:
+    reservation: ${{ sequence.?takeover.orValue({}).?outputs.orValue({}).?result.orValue(sequence.reserve.outputs.result) }}
+    config: ${{ inputs.config }}
+    tool: ${{ inputs.tool }}
+outputs:
+  status: ${{ sequence.dispatch.outputs.status }}
+  summary: ${{ sequence.dispatch.outputs.summary }}
+  artifact_refs: ${{ sequence.dispatch.outputs.artifact_refs }}

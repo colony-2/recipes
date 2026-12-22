@@ -1,0 +1,35 @@
+schema_version: 2
+id: go-release-dispatch
+input_schema:
+  config: {type: object, required: true}
+  tool: {type: artifact, required: true}
+  reservation: {type: object, required: true}
+inputs:
+  config: ${{ inputs.config }}
+  tool: ${{ inputs.tool }}
+  reservation: ${{ inputs.reservation }}
+vars:
+  owns: >-
+    ${{ inputs.reservation.?owns_shipping.orValue(false) && !has(inputs.reservation.complete) &&
+      inputs.reservation.?owner.orValue({}).?job_id.orValue('') == context.workflow.job_id }}
+  completed: >-
+    ${{ has(inputs.reservation.complete) &&
+      inputs.reservation.complete.?intent.orValue({}) == inputs.reservation.intent &&
+      inputs.reservation.complete.?npm.orValue({}).?install_check.orValue('') == 'passed' }}
+sequence:
+- id: ship
+  include: ./ship.yaml
+  when: vars.owns
+  inputs:
+    reservation: ${{ inputs.reservation }}
+    config: ${{ inputs.config }}
+    tool: ${{ inputs.tool }}
+outputs:
+  status: "${{ vars.completed ? 'passed' : (vars.owns ? sequence.ship.outputs.status : 'failed') }}"
+  summary: >-
+    ${{ vars.completed ? 'Go release ' + inputs.reservation.intent.tag + ' already verified; retained receipt reconciled.' :
+      vars.owns ? sequence.ship.outputs.summary :
+      has(inputs.reservation.complete) ? 'Go release ended without a verified completion receipt.' :
+      'Go release ' + inputs.reservation.intent.tag + ' is still in progress or shipping ownership is uncertain. Retry the same reservation once the owner is confirmed stopped.' }}
+  artifact_refs: >-
+    ${{ vars.owns && sequence.ship.outputs.status == 'passed' ? sequence.ship.outputs.artifact_refs : {} }}

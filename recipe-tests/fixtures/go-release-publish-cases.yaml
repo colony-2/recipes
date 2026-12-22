@@ -1,0 +1,48 @@
+recipe: ./go-release-publish-caller.yaml
+cases:
+- id: ordinary-merge-skips-installed-go-release-hook
+  type: integration_case
+  inputs: {request: Improve help text}
+  runtime: &installed_hook
+    secrets:
+      GO_RELEASE_GITHUB_TOKEN: synthetic-github-fixture
+      MACOS_SIGN_P12: synthetic-p12
+      MACOS_SIGN_PASSWORD: synthetic-password
+      APPLE_API_ISSUER: synthetic-issuer
+      APPLE_API_KEY_ID: synthetic-key-id
+      APPLE_API_KEY: synthetic-key
+    cells:
+      root:
+        files: {README.md: fixture}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.api_version == 'c2.build-hook/v1' && outputs.result.status == 'skipped' &&
+      outputs.result.summary == 'No explicit Go release request.' &&
+      size(outputs.result.artifact_refs) == 0 && size(calls) == 0
+- id: requested-release-stops-at-installed-hook-readiness-gate
+  type: integration_case
+  inputs: {request: Release Go artifacts}
+  runtime: *installed_hook
+  mocks:
+    ops:
+    - match: {node_path: go-release-publish-caller/invoke/repository-go-release-publish/release/go-release/prepare/sequence/preflight}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"repository":"github.com/example/fixture"}'}
+    - match: {node_path: go-release-publish-caller/invoke/repository-go-release-publish/release/go-release/prepare/sequence/kit/go-release-kit/materialize}
+      behavior: {mode: passthrough}
+    - match: {node_path: go-release-publish-caller/invoke/repository-go-release-publish/release/go-release/prepare/sequence/npm_readiness/go-release-npm-publisher/qualified_publisher}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.result.api_version == 'c2.build-hook/v1' && outputs.result.status == 'failed' &&
+      outputs.result.summary == 'No qualified unattended C2 npm publisher is installed. No release writes were attempted.' &&
+      size(outputs.result.artifact_refs) == 0
+  - type: cel_true
+    expr: >-
+      size(calls) == 3 &&
+      calls.filter(call, call.node_path.endsWith('/preflight')).size() == 1 &&
+      calls.filter(call, call.node_path.endsWith('/materialize')).size() == 1 &&
+      calls.filter(call, call.node_path.endsWith('/qualified_publisher') && call.inputs.env.PHASE == 'readiness').size() == 1

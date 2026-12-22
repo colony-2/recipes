@@ -1,0 +1,96 @@
+schema_version: 2
+id: go-release
+input_schema:
+  release_requested: {type: boolean, default_value: false}
+  candidate: {type: string, required: true}
+  merged_hash: {type: string, required: true}
+  target_branch: {type: string, required: true}
+inputs:
+  requested: ${{ inputs.release_requested }}
+  candidate: ${{ inputs.candidate }}
+  commit: ${{ inputs.merged_hash }}
+  branch: ${{ inputs.target_branch }}
+state:
+  initial:
+  - to: prepare
+    when: inputs.requested
+  - to: skipped
+    when: 'true'
+  states:
+    skipped:
+      sequence: []
+    prepare:
+      inputs:
+        candidate: ${{ inputs.candidate }}
+        commit: ${{ inputs.commit }}
+        branch: ${{ inputs.branch }}
+      sequence:
+      - id: kit
+        include: ./go-release/kit.yaml
+      - id: preflight
+        op: command_execution
+        const: true
+        execution_needs:
+          packages:
+          - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3
+          - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#git
+        artifacts:
+          release.py: ${{ sequence.kit.outputs.tool }}
+        inputs:
+          env:
+            REPO: ${{ context.environment.op.worktree_path }}
+            INBOX: ${{ context.environment.op.inbox }}
+            release_candidate: ${{ inputs.candidate }}
+            release_commit: ${{ inputs.commit }}
+            release_branch: ${{ inputs.branch }}
+            release_repository: ${{ context.config.?go_release_repository.orValue('') }}
+            release_allowed_branch: ${{ context.config.?go_release_branch.orValue('main') }}
+            release_state_branch: ${{ context.config.?go_release_state_branch.orValue('c2-release-state') }}
+            release_first_tag: ${{ context.config.?go_release_first_tag.orValue('v0.0.1') }}
+            release_binary: ${{ context.config.?go_release_binary.orValue('') }}
+            release_entrypoint: ${{ context.config.?go_release_entrypoint.orValue('') }}
+            release_module: ${{ context.config.?go_release_module.orValue('.') }}
+            release_go_version: ${{ context.config.?go_release_go_version.orValue('1.26.1') }}
+            release_linker: '${{ context.config.?go_release_linker_symbols.orValue("{\"version\":\"main.version\"}") }}'
+            release_docs: '${{ context.config.?go_release_documents.orValue("[\"README.md\",\"LICENSE\",\"docs\"]") }}'
+            release_wrapper: ${{ context.config.?go_release_npm_wrapper.orValue('') }}
+            release_package: ${{ context.config.?go_release_npm_package.orValue('') }}
+            release_dist_tag: ${{ context.config.?go_release_npm_dist_tag.orValue('latest') }}
+            release_check_args: '${{ context.config.?go_release_check_args.orValue("[\"version\"]") }}'
+            release_check_stdout: ${{ context.config.?go_release_check_stdout.orValue('') }}
+          run: exec python3 -I "$INBOX/release.py" preflight
+      - id: npm_readiness
+        include: ./go-release/npm-publisher.yaml
+        inputs:
+          phase: readiness
+          config: ${{ json_parse(sequence.preflight.outputs.stdout) }}
+      outputs:
+        config: ${{ json_parse(sequence.preflight.outputs.stdout) }}
+        tool: ${{ sequence.kit.outputs.tool }}
+        ready: ${{ sequence.npm_readiness.outputs.result.ready == true }}
+        reason: ${{ sequence.npm_readiness.outputs.result.?reason.orValue('Required unattended npm publisher not ready.') }}
+      transitions:
+      - to: release
+        when: outputs.ready
+      - to: blocked
+        when: 'true'
+    blocked:
+      sequence: []
+    release:
+      include: ./go-release/run.yaml
+      inputs:
+        config: ${{ states.prepare.outputs.config }}
+        tool: ${{ states.prepare.outputs.tool }}
+      transitions:
+      - to: done
+        when: 'true'
+    done:
+      sequence: []
+outputs:
+  api_version: c2.build-hook/v1
+  status: >-
+    ${{ !inputs.requested ? 'skipped' : (states.prepare.outputs.ready ? states.release.outputs.status : 'failed') }}
+  summary: >-
+    ${{ !inputs.requested ? 'No explicit Go release request.' : (states.prepare.outputs.ready ? states.release.outputs.summary : states.prepare.outputs.reason + ' No release writes were attempted.') }}
+  artifact_refs: >-
+    ${{ inputs.requested && states.prepare.outputs.ready ? states.release.outputs.artifact_refs : {} }}

@@ -1,0 +1,24 @@
+schema_version: 2
+id: go-release-owner-status
+input_schema:
+  job: {type: string, required: true}
+inputs:
+  job: ${{ inputs.job }}
+sequence:
+- id: inspect
+  op: recipe.await_result_soft
+  inputs:
+    target: {job: '${{ inputs.job }}'}
+    wait: {on: job, condition: complete}
+    return_when: current_status
+outputs:
+  settled: >-
+    ${{ sequence.inspect.outputs.job_id == inputs.job && sequence.inspect.outputs.terminal &&
+      ((sequence.inspect.outputs.status == 'completed' && sequence.inspect.outputs.?failure_kind.orValue('') == 'none') ||
+       (sequence.inspect.outputs.status == 'failed' && sequence.inspect.outputs.?failure_kind.orValue('') == 'task_error')) &&
+      nonempty(sequence.inspect.outputs.?finished_at.orValue('')) }}
+  job: ${{ jq(sequence.inspect.outputs, '{job_id,terminal,status,failure_kind,finished_at}') }}
+catch:
+- when: failure.kind != 'cancellation'
+  continue:
+    outputs: {settled: false, job: {}}

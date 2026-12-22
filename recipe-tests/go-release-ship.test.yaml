@@ -1,0 +1,191 @@
+recipe: ../recipes/go-release/ship.yaml
+cases:
+- id: retry-publishes-only-the-retained-tested-npm-artifact
+  type: integration_case
+  inputs: &retry
+    config:
+      package: '@example/fixture'
+      dist_tag: latest
+    tool: {kind: value, name: release.py, format: text, value: fixture-kit}
+    reservation:
+      intent: {tag: v1.2.3, version: 1.2.3, binary_name: fixture}
+      owner: {job_id: recovered-job, invocation: takeover}
+      assets: {files: [{name: checksums.txt}]}
+      prepared: {files: [{name: fixture.tgz}]}
+  runtime: &runtime
+    secrets:
+      GO_RELEASE_GITHUB_TOKEN: synthetic-github-fixture
+    cells:
+      root:
+        files: {README.md: fixture}
+  mocks:
+    ops:
+    - &assets
+      match: {node_path: go-release-ship/keep_assets/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"files":[{"name":"checksums.txt"}],"provenance":{}}'}
+        artifacts: {checksums.txt: fixture-checksums}
+    - &smoke
+      match: {node_path: go-release-ship/smoke/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"status":"passed"}'}
+    - &github
+      match: {node_path: go-release-ship/github}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"output":{"release":{"tag":"v1.2.3","public":true}}}'}
+    - &identity
+      match: {node_path: go-release-ship/release_identity/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"tag":"v1.2.3","public":true}'}
+    - &npm
+      match: {node_path: go-release-ship/keep_npm/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"files":[{"name":"fixture.tgz"}],"install_check":{"status":"passed"}}'}
+        artifacts: {fixture.tgz: exact-tested-fixture}
+    - match: {node_path: go-release-ship/observe_npm/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"receipt":null}'}
+    - match: {node_path: go-release-ship/publish_npm/go-release-npm-publisher/qualified_publisher}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"acknowledged":false,"fixture":"upload-response-lost"}'}
+    - &verify
+      match: {node_path: go-release-ship/verify_npm/go-release-tool/public_install}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"receipt":{"install_check":"passed","version":"1.2.3"}}'}
+    - &finish
+      match: {node_path: go-release-ship/finish/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"intent":{"tag":"v1.2.3","version":"1.2.3","binary_name":"fixture"},"npm":{"install_check":"passed"}}'}
+        artifacts: {release-receipt.json: '{"intent":{"tag":"v1.2.3","version":"1.2.3","binary_name":"fixture"},"npm":{"install_check":"passed"}}'}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls) == 9 && !calls.exists(c, c.op == 'extension_execution')
+      && calls.exists(c,c.node_path.contains('/publish_npm/') && c.inputs.env.HANDOFF.contains('fixture.tgz') && !('GITHUB_TOKEN' in c.inputs.env))
+      && !calls.exists(c,c.node_path.endsWith('/prepare') || c.node_path.contains('/sign/'))
+      && calls.filter(c,c.node_path.contains('/keep_assets/') || c.node_path.contains('/keep_npm/') || c.node_path.contains('/finish/'))
+        .all(c,c.inputs.env.PAYLOAD.contains('recovered-job'))
+      && outputs.receipt.npm.install_check == 'passed'
+      && size(outputs.artifact_refs) == 3 && 'fixture.tgz' in outputs.artifact_refs
+- id: retry-with-the-same-public-version-does-not-call-publisher
+  type: integration_case
+  inputs: *retry
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: {node_path: go-release-ship/keep_assets/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs:
+          stdout: >-
+            {"provenance":{},"files":[
+            {"schema_version":1,"release_id":"fixture-release","repository":"github.com/example/fixture","source_commit":"0123456789abcdef0123456789abcdef01234567","version":"1.2.3","tag":"v1.2.3","name":"fixture_1.2.3_Linux_x86_64.tar.gz","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"archive","goos":"linux","goarch":"amd64"},
+            {"schema_version":1,"release_id":"fixture-release","repository":"github.com/example/fixture","source_commit":"0123456789abcdef0123456789abcdef01234567","version":"1.2.3","tag":"v1.2.3","name":"fixture_1.2.3_Linux_arm64.tar.gz","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"archive","goos":"linux","goarch":"arm64"},
+            {"schema_version":1,"release_id":"fixture-release","repository":"github.com/example/fixture","source_commit":"0123456789abcdef0123456789abcdef01234567","version":"1.2.3","tag":"v1.2.3","name":"fixture_1.2.3_Darwin_x86_64.tar.gz","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"archive","goos":"darwin","goarch":"amd64"},
+            {"schema_version":1,"release_id":"fixture-release","repository":"github.com/example/fixture","source_commit":"0123456789abcdef0123456789abcdef01234567","version":"1.2.3","tag":"v1.2.3","name":"fixture_1.2.3_Darwin_arm64.tar.gz","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"archive","goos":"darwin","goarch":"arm64"},
+            {"schema_version":1,"release_id":"fixture-release","repository":"github.com/example/fixture","source_commit":"0123456789abcdef0123456789abcdef01234567","version":"1.2.3","tag":"v1.2.3","name":"checksums.txt","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"checksums"}]}
+        artifacts: {checksums.txt: fixture-checksums}
+    - *smoke
+    - *github
+    - match: {node_path: go-release-ship/release_identity/go-release-tool/invoke}
+      behavior: {mode: return, outputs: {stdout: '{}'}}
+    - *npm
+    - match: {node_path: go-release-ship/observe_npm/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"receipt":{"version":"1.2.3"}}'}
+    - *verify
+    - *finish
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls) == 8 && !calls.exists(c, c.op == 'extension_execution' || c.node_path.contains('/publish_npm/'))
+      && 'release-receipt.json' in outputs.artifact_refs
+- id: fresh-release-passes-checkpointed-assets-and-no-credential-to-npm-prepare
+  type: integration_case
+  inputs:
+    <<: *retry
+    config:
+      package: '@example/fixture'
+      dist_tag: latest
+      module: .
+      entrypoint: .
+      go_version: 1.26.1
+      linker: {version: main.version}
+      docs: [README.md]
+      wrapper: npm/fixture
+      check_args: [version]
+      check_stdout: "fixture {version}\n"
+    reservation:
+      owner: {job_id: fresh-job, invocation: reserve}
+      intent:
+        schema_version: 1
+        release_id: fixture-release
+        repository: github.com/example/fixture
+        source_commit: '0123456789abcdef0123456789abcdef01234567'
+        target_branch: main
+        build_date: '2026-11-30T00:00:00Z'
+        tag: v1.2.3
+        version: 1.2.3
+        binary_name: fixture
+  runtime:
+    <<: *runtime
+    secrets:
+      GO_RELEASE_GITHUB_TOKEN: synthetic-github-fixture
+      MACOS_SIGN_P12: synthetic-p12
+      MACOS_SIGN_PASSWORD: synthetic-password
+      APPLE_API_ISSUER: synthetic-issuer
+      APPLE_API_KEY_ID: synthetic-key-id
+      APPLE_API_KEY: synthetic-key
+  mocks:
+    ops:
+    - match: {node_path: go-release-ship/build}
+      behavior:
+        mode: return
+        outputs: {provenance: {fixture: true}}
+        artifacts: {fixture: build-artifact}
+    - match: {node_path: go-release-ship/sign/go-release-tool/signer}
+      behavior:
+        mode: return
+        outputs:
+          stdout: >-
+            [{"schema_version":1,"release_id":"fixture-release","repository":"github.com/example/fixture","source_commit":"0123456789abcdef0123456789abcdef01234567","version":"1.2.3","tag":"v1.2.3","name":"fixture","size":15,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"binary","goos":"linux","goarch":"amd64"}]
+        artifacts: {fixture: signed-artifact}
+    - match: {node_path: go-release-ship/pack}
+      behavior:
+        mode: return
+        outputs: {files: [], provenance: {fixture: true}}
+        artifacts: {checksums.txt: fixture-checksums}
+    - *assets
+    - *smoke
+    - *github
+    - *identity
+    - match: {node_path: go-release-ship/prepare}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"output":{"files":[{"name":"fixture.tgz"}],"phase":"prepare"}}'}
+        artifacts: {fixture.tgz: exact-tested-fixture}
+    - *npm
+    - match: {node_path: go-release-ship/observe_npm/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"receipt":{"version":"1.2.3"}}'}
+    - *verify
+    - *finish
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.op == 'extension_execution')) == 2
+      && calls.exists(c,c.node_path == 'go-release-ship/build' && c.inputs.inputs.linker_values['main.version'] == '1.2.3')
+      && calls.exists(c,c.node_path == 'go-release-ship/prepare' && c.inputs.env.REQUEST.contains('"phase":"prepare"')
+        && c.inputs.env.REQUEST.contains('"stdout":"fixture 1.2.3\\n"')
+        && !c.inputs.env.REQUEST.contains('registry_token_file') && !('GITHUB_TOKEN' in c.inputs.env))

@@ -64,7 +64,7 @@ def validate_contribution(append, content, repository, branch, authority):
     stored = ref.get("stored") if isinstance(ref, dict) else None
     key = stored.get("key") if isinstance(stored, dict) else None
     owner = key.get("jobId") if isinstance(key, dict) else None
-    if not isinstance(content.get("request", ""), str):
+    if not isinstance(content.get("request", ""), str) or not isinstance(content.get("original_request", ""), str):
         raise ValueError("Contribution request must be text")
     documents = content.get("documents", {})
     if not isinstance(documents, dict):
@@ -98,7 +98,7 @@ def screen_contributions(appends, repository, branch, policy):
     authority = policy_key(policy)
     accepted = {}
     rejected = {}
-    source_fields = ("repository", "base_hash", "head_hash", "initial_submitted_at", "documents")
+    source_fields = ("repository", "base_hash", "head_hash", "initial_submitted_at", "documents", "original_request")
     for append in appends:
         content = append.get("content") if isinstance(append, dict) else None
         change_id = content.get("changeid") if isinstance(content, dict) else None
@@ -106,7 +106,8 @@ def screen_contributions(appends, repository, branch, policy):
             raise UnidentifiedContribution(rejected)
         try:
             validate_contribution(append, content, repository, branch, authority)
-            content = dict(content, documents=content.get("documents", {}), request=content.get("request", ""))
+            content = dict(content, documents=content.get("documents", {}), request=content.get("request", ""),
+                           original_request=content.get("original_request", ""))
             previous = accepted.get(change_id)
             if previous and any(previous[key] != content[key] for key in source_fields):
                 raise ValueError("Duplicate Change-Id names different source commits or submission times")
@@ -284,6 +285,7 @@ def publication_context(landing, branch, owner_job, contributions):
     instructions = [f"{item}: {request}" for item in accepted for request in by_id[item].get("requests", [])]
     return {"owner_job": owner_job, "source": {"merged_hash": head, "target_branch": branch},
             "reason": "hook", "base": base, "merge": merge, "accepted": accepted,
+            "original_request": by_id[accepted[0]].get("original_request", "") if len(accepted) == 1 else "",
             "request": f"Publish merged batch on {branch}: " + ", ".join(accepted) + "".join("\n" + line for line in instructions), "documents": documents}
 
 

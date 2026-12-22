@@ -1,0 +1,258 @@
+recipe: ../recipes/go-release.yaml
+cases:
+- id: ordinary-merge-has-no-release-effects
+  type: integration_case
+  inputs: &common
+    candidate: not-a-release-commit
+    merged_hash: not-a-release-commit
+    target_branch: main
+  runtime:
+    cells:
+      root:
+        files: {README.md: fixture}
+  assertions:
+  - type: cel_true
+    expr: outputs.status == 'skipped' && size(calls) == 0 && size(outputs.artifact_refs) == 0
+- id: requested-release-fails-closed-without-a-qualified-publisher
+  type: integration_case
+  inputs:
+    <<: *common
+    release_requested: true
+  runtime:
+    cells:
+      root:
+        files: {README.md: fixture}
+  mocks:
+    ops:
+    - match: {node_path: go-release/prepare/sequence/preflight}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"repository":"github.com/example/fixture"}'}
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: outputs.status == 'failed' && outputs.summary.contains('No release writes were attempted')
+  - type: cel_true
+    expr: size(calls) == 3 && !calls.exists(c, c.node_path.contains('/release/') || c.op == 'extension_execution')
+- id: explicit-retry-reconciles-the-original-completed-reservation
+  type: integration_case
+  inputs: &requested
+    <<: *common
+    release_requested: true
+  runtime: &release_runtime
+    secrets:
+      GO_RELEASE_GITHUB_TOKEN: synthetic-github-fixture
+      MACOS_SIGN_P12: synthetic-p12
+      MACOS_SIGN_PASSWORD: synthetic-password
+      APPLE_API_ISSUER: synthetic-issuer
+      APPLE_API_KEY_ID: synthetic-key-id
+      APPLE_API_KEY: synthetic-key
+    cells:
+      root:
+        files: {README.md: fixture}
+  mocks:
+    ops:
+    - &preflight
+      match: {node_path: go-release/prepare/sequence/preflight}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"repository":"github.com/example/fixture"}'}
+    - &ready
+      match: {node_path: go-release/prepare/sequence/npm_readiness/go-release-npm-publisher/qualified_publisher}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"ready":true}'}
+    - &sign_ready
+      match: {node_path: go-release/release/release/go-release-run/signing_readiness/go-release-tool/signer}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"ready":true}'}
+    - match: &reserve {node_path: go-release/release/release/go-release-run/reserve/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"intent":{"tag":"v1.2.3"},"complete":{"intent":{"tag":"v1.2.3"},"npm":{"install_check":"passed"}}}'}
+    - &kit
+      match: &materialize {node_path: go-release/prepare/sequence/kit/go-release-kit/materialize}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: outputs.status == 'passed' && outputs.summary.contains('v1.2.3 already verified') && !calls.exists(c,c.node_path.contains('/ship/'))
+- id: mismatched-completion-receipt-cannot-report-success
+  type: integration_case
+  inputs: *requested
+  runtime: *release_runtime
+  mocks:
+    ops:
+    - *preflight
+    - *ready
+    - *sign_ready
+    - *kit
+    - match: *reserve
+      behavior:
+        mode: return
+        outputs: {stdout: '{"intent":{"tag":"v1.2.3"},"complete":{"intent":{"tag":"v1.2.2"},"npm":{"install_check":"passed"}}}'}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status == 'failed' && size(outputs.artifact_refs) == 0 &&
+      outputs.summary.contains('without a verified completion receipt') && !calls.exists(c,c.node_path.contains('/ship/'))
+- id: overlapping-duplicate-reports-in-progress-without-shipping
+  type: integration_case
+  inputs: *requested
+  runtime: *release_runtime
+  mocks:
+    ops:
+    - *preflight
+    - *ready
+    - *sign_ready
+    - *kit
+    - &not_owner
+      match: *reserve
+      behavior:
+        mode: return
+        outputs: {stdout: '{"intent":{"tag":"v1.2.3"},"owns_shipping":false,"owner":{"job_id":"previous-job","invocation":"previous-reserve"}}'}
+    - match: &inspect {op: recipe.await_result_soft}
+      behavior:
+        mode: return
+        outputs: {job_id: previous-job, terminal: false, status: running}
+  assertions: &not_shipped
+  - type: cel_true
+    expr: >-
+      outputs.status == 'failed' && outputs.summary.contains('v1.2.3 is still in progress') && size(outputs.artifact_refs) == 0
+      && calls.exists(c,c.op == 'recipe.await_result_soft' && c.inputs.target.job == 'previous-job')
+      && !calls.exists(c,c.node_path.contains('/ship/') || c.node_path.contains('/takeover/'))
+- id: unreadable-owner-status-does-not-authorize-takeover
+  type: integration_case
+  inputs: *requested
+  runtime: *release_runtime
+  mocks:
+    ops:
+    - *preflight
+    - *ready
+    - *sign_ready
+    - *kit
+    - *not_owner
+    - match: *inspect
+      behavior:
+        mode: fail
+        error: {message: owner state unavailable}
+  assertions: *not_shipped
+- id: unarchived-attempt-failure-does-not-authorize-takeover
+  type: integration_case
+  inputs: *requested
+  runtime: *release_runtime
+  mocks:
+    ops:
+    - *preflight
+    - *ready
+    - *sign_ready
+    - *kit
+    - *not_owner
+    - match: *inspect
+      behavior:
+        mode: return
+        outputs: {job_id: previous-job, terminal: true, status: failed, failure_kind: task_error}
+  assertions: *not_shipped
+- id: loser-of-a-takeover-race-does-not-ship
+  type: integration_case
+  inputs: *requested
+  runtime: *release_runtime
+  mocks:
+    ops:
+    - *preflight
+    - *ready
+    - *sign_ready
+    - *kit
+    - *not_owner
+    - &archived
+      match: *inspect
+      behavior:
+        mode: return
+        outputs: {job_id: previous-job, terminal: true, status: failed, failure_kind: task_error, finished_at: '2026-11-30T00:00:00Z'}
+    - match: &takeover {node_path: go-release/release/release/go-release-run/takeover/go-release-tool/invoke}
+      behavior:
+        mode: return
+        outputs: {stdout: '{"intent":{"tag":"v1.2.3"},"owns_shipping":false,"owner":{"job_id":"winner-job","invocation":"winner-takeover"}}'}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status == 'failed' && outputs.summary.contains('v1.2.3 is still in progress') && size(outputs.artifact_refs) == 0
+      && calls.exists(c,c.node_path.contains('/takeover/') && c.inputs.env.PAYLOAD.contains('previous-reserve'))
+      && !calls.exists(c,c.node_path.contains('/ship/'))
+- id: confirmed-owner-ships-the-original-retained-release
+  type: integration_case
+  inputs: *requested
+  runtime: *release_runtime
+  mocks:
+    ops:
+    - *preflight
+    - *ready
+    - *sign_ready
+    - *not_owner
+    - *archived
+    - match: *materialize
+      behavior:
+        mode: return
+        artifacts:
+          release.py: |
+            import json
+            import os
+            import sys
+            payload = json.loads(os.environ['PAYLOAD'])
+            intent = {'tag': 'v1.2.3'}
+            action = sys.argv[1]
+            if action == 'reserve':
+                proof = payload['proof']
+                assert proof['owner']['job_id'] == proof['job']['job_id'] == 'previous-job'
+                assert proof['job']['terminal'] and proof['job']['finished_at']
+                owner = {'job_id': os.environ['RELEASE_JOB'], 'invocation': os.environ['RELEASE_INVOCATION']}
+                assert all(owner.values())
+                result = dict(intent=intent, owner=owner, owns_shipping=True, assets=True, prepared=True)
+            else:
+                directory = os.environ['OUTBOX']
+                if action in ('retain-assets', 'retain-npm', 'finish'):
+                    assert payload['owner']['job_id'] == os.environ['RELEASE_JOB']
+                if action == 'retain-assets':
+                    with open(directory + '/checksums.txt', 'w') as artifact:
+                        artifact.write('retained archive bytes')
+                    result = {'files': [{'name': 'checksums.txt'}], 'provenance': {}}
+                elif action == 'retain-npm':
+                    with open(directory + '/fixture.tgz', 'w') as artifact:
+                        artifact.write('retained tested tarball bytes')
+                    result = {'files': [{'name': 'fixture.tgz'}]}
+                elif action == 'finish':
+                    result = {'intent': intent, 'npm': payload['npm']}
+                    with open(directory + '/release-receipt.json', 'w') as artifact:
+                        json.dump(result, artifact)
+                else:
+                    assert action in ('smoke', 'project-github', 'observe-npm', 'verify-npm')
+                    result = {'receipt': {'install_check': 'passed'}}
+            print(json.dumps(result))
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/github}
+      behavior: {mode: return, outputs: {stdout: '{"output":{"release":{"tag":"v1.2.3","public":true}}}'}}
+    - match: *takeover
+      behavior: &local_fixture {mode: passthrough}
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/keep_assets/go-release-tool/invoke}
+      behavior: *local_fixture
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/smoke/go-release-tool/invoke}
+      behavior: *local_fixture
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/release_identity/go-release-tool/invoke}
+      behavior: *local_fixture
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/keep_npm/go-release-tool/invoke}
+      behavior: *local_fixture
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/observe_npm/go-release-tool/invoke}
+      behavior: *local_fixture
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/verify_npm/go-release-tool/public_install}
+      behavior: *local_fixture
+    - match: {node_path: go-release/release/release/go-release-run/dispatch/go-release-dispatch/ship/go-release-ship/finish/go-release-tool/invoke}
+      behavior: *local_fixture
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status == 'passed' && outputs.summary.contains('v1.2.3 verified')
+      && 'release-receipt.json' in outputs.artifact_refs && 'fixture.tgz' in outputs.artifact_refs
+      && size(calls.filter(c,c.node_path.contains('/ship/') && c.node_path.contains('/finish/'))) == 1
+      && !calls.exists(c,c.op == 'extension_execution' || c.node_path.contains('/ship/') &&
+        (c.node_path.contains('/sign/') || c.node_path.endsWith('/prepare') || c.node_path.contains('/publish_npm/')))

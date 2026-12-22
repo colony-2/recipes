@@ -1,0 +1,80 @@
+schema_version: 2
+id: go-release-tool
+input_schema:
+  action: {type: string, required: true}
+  config: {type: object, required: true}
+  payload: {type: object, default_value: {}}
+  files: {type: artifact_map, default_value: {}}
+  github: {type: string, secret: true, default_value: ''}
+  apple_p12: {type: string, secret: true, default_value: ''}
+  apple_password: {type: string, secret: true, default_value: ''}
+  apple_issuer: {type: string, secret: true, default_value: ''}
+  apple_key_id: {type: string, secret: true, default_value: ''}
+  apple_key: {type: string, secret: true, default_value: ''}
+inputs:
+  action: ${{ inputs.action }}
+  config: ${{ inputs.config }}
+  payload: ${{ inputs.payload }}
+  files: ${{ inputs.files }}
+  github: ${{ inputs.github }}
+  apple_p12: ${{ inputs.apple_p12 }}
+  apple_password: ${{ inputs.apple_password }}
+  apple_issuer: ${{ inputs.apple_issuer }}
+  apple_key_id: ${{ inputs.apple_key_id }}
+  apple_key: ${{ inputs.apple_key }}
+sequence:
+- id: invoke
+  op: command_execution
+  const: true
+  git_profile: null
+  execution_needs:
+    packages:
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#git
+  artifacts: &bindings
+    ./: ${{ inputs.files }}
+  inputs: &invocation
+    env:
+      ACTION: ${{ inputs.action }}
+      CONFIG: ${{ json_stringify(inputs.config) }}
+      PAYLOAD: ${{ json_stringify(inputs.payload) }}
+      RELEASE_JOB: ${{ context.workflow.job_id }}
+      RELEASE_INVOCATION: ${{ context.invocation.hash }}
+      REPO: ${{ context.environment.op.worktree_path }}
+      INBOX: ${{ context.environment.op.inbox }}
+      OUTBOX: ${{ context.environment.op.outbox }}
+      GITHUB_TOKEN: ${{ inputs.github }}
+      APPLE_P12: ${{ inputs.apple_p12 }}
+      APPLE_PASSWORD: ${{ inputs.apple_password }}
+      APPLE_ISSUER: ${{ inputs.apple_issuer }}
+      APPLE_KEY_ID: ${{ inputs.apple_key_id }}
+      APPLE_KEY: ${{ inputs.apple_key }}
+    run: exec python3 -I "$INBOX/release.py" "$ACTION"
+  when: '! (inputs.action in ["sign", "check-signing", "verify-npm"])'
+- id: signer
+  op: command_execution
+  const: true
+  git_profile: null
+  when: inputs.action in ['sign', 'check-signing']
+  execution_needs:
+    packages:
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#rcodesign
+  artifacts: *bindings
+  inputs: *invocation
+- id: public_install
+  op: command_execution
+  const: true
+  git_profile: null
+  when: inputs.action == 'verify-npm'
+  execution_needs:
+    packages:
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#nodejs_24
+  artifacts: *bindings
+  inputs: *invocation
+outputs:
+  result: >-
+    ${{ json_parse(inputs.action == 'verify-npm' ? sequence.public_install.outputs.stdout : (inputs.action in ['sign', 'check-signing'] ? sequence.signer.outputs.stdout : sequence.invoke.outputs.stdout)) }}
+  files: >-
+    ${{ jq(inputs.action == 'verify-npm' ? sequence.public_install.artifacts : (inputs.action in ['sign', 'check-signing'] ? sequence.signer.artifacts : sequence.invoke.artifacts), 'with_entries(select(.key | startswith("_c2j/") | not))') }}

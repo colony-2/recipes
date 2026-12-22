@@ -1,0 +1,173 @@
+schema_version: 2
+id: go-release-ship
+input_schema:
+  config: {type: object, required: true}
+  tool: {type: artifact, required: true}
+  reservation: {type: object, required: true}
+inputs:
+  config: ${{ inputs.config }}
+  tool: ${{ inputs.tool }}
+  reservation: ${{ inputs.reservation }}
+  intent: ${{ inputs.reservation.intent }}
+sequence:
+- id: build
+  op: nix:github:colony-2/c2ops/79a0bf06921d14f969446e35caa445d526ad4aba#go-build
+  const: true
+  when: '!has(inputs.reservation.assets)'
+  inputs:
+    intent: ${{ inputs.intent }}
+    worktree_path: ${{ context.environment.op.worktree_path }}
+    artifact_inbox_path: ${{ context.environment.op.inbox }}
+    artifact_outbox_path: ${{ context.environment.op.outbox }}
+    module_dir: ${{ inputs.config.module }}
+    entrypoint: ${{ inputs.config.entrypoint }}
+    go_version: ${{ inputs.config.go_version }}
+    linker_values: >-
+      ${{ jq([inputs.config.linker,inputs.intent],'.[0] as $symbols | .[1] as $release | {version:$release.version,commit:$release.source_commit,date:$release.build_date} | to_entries | map(select($symbols[.key] != null) | {key:$symbols[.key],value:.value}) | from_entries') }}
+- id: sign
+  when: '!has(inputs.reservation.assets)'
+  include: ./tool.yaml
+  inputs:
+    action: sign
+    config: ${{ inputs.config }}
+    payload: {intent: '${{ inputs.intent }}', build: '${{ sequence.build.outputs }}'}
+    files: ${{ jq([{'release.py':inputs.tool},sequence.build.artifacts], 'add') }}
+    apple_p12: ${{ context.secrets.MACOS_SIGN_P12 }}
+    apple_password: ${{ context.secrets.MACOS_SIGN_PASSWORD }}
+    apple_issuer: ${{ context.secrets.APPLE_API_ISSUER }}
+    apple_key_id: ${{ context.secrets.APPLE_API_KEY_ID }}
+    apple_key: ${{ context.secrets.APPLE_API_KEY }}
+- id: pack
+  when: '!has(inputs.reservation.assets)'
+  op: nix:github:colony-2/c2ops/79a0bf06921d14f969446e35caa445d526ad4aba#release-pack
+  const: true
+  artifacts:
+    ./: ${{ sequence.sign.outputs.files }}
+  inputs:
+    intent: ${{ inputs.intent }}
+    worktree_path: ${{ context.environment.op.worktree_path }}
+    artifact_inbox_path: ${{ context.environment.op.inbox }}
+    artifact_outbox_path: ${{ context.environment.op.outbox }}
+    docs: ${{ inputs.config.docs }}
+    files: ${{ sequence.sign.outputs.result }}
+- id: keep_assets
+  include: ./tool.yaml
+  inputs:
+    action: retain-assets
+    config: ${{ inputs.config }}
+    payload: >-
+      ${{ has(inputs.reservation.assets) ? inputs.reservation : {'intent':inputs.intent,'pack':sequence.pack.outputs,
+          'build':sequence.build.outputs.provenance,'owner':inputs.reservation.owner} }}
+    files: >-
+      ${{ jq([{'release.py':inputs.tool},has(inputs.reservation.assets) ? {} : sequence.pack.artifacts], 'add') }}
+    github: ${{ context.secrets.GO_RELEASE_GITHUB_TOKEN }}
+- id: smoke
+  include: ./tool.yaml
+  inputs:
+    action: smoke
+    config: ${{ inputs.config }}
+    payload: {intent: '${{ inputs.intent }}', files: '${{ sequence.keep_assets.outputs.result.files }}'}
+    files: ${{ jq([{'release.py':inputs.tool},sequence.keep_assets.outputs.files], 'add') }}
+- id: github
+  op: command_execution
+  const: true
+  git_profile: null
+  execution_needs:
+    packages:
+    - nix:github:colony-2/c2ops/79a0bf06921d14f969446e35caa445d526ad4aba#github-release
+  artifacts:
+    ./: ${{ sequence.keep_assets.outputs.files }}
+  inputs:
+    env:
+      GITHUB_TOKEN: ${{ context.secrets.GO_RELEASE_GITHUB_TOKEN }}
+      REQUEST: >-
+        ${{ json_stringify({'intent':inputs.intent,'files':sequence.keep_assets.outputs.result.files,
+         'provenance':sequence.keep_assets.outputs.result.provenance,
+         'workspace_root':context.environment.op.worktree_path,'inbox_root':context.environment.op.inbox,
+         'outbox_root':context.environment.op.outbox}) }}
+    run: printf '%s\n' "$REQUEST" | github-release
+- id: release_identity
+  include: ./tool.yaml
+  inputs:
+    action: project-github
+    config: ${{ inputs.config }}
+    payload:
+      intent: ${{ inputs.intent }}
+      github: ${{ json_parse(sequence.github.outputs.stdout).output }}
+      files: ${{ sequence.keep_assets.outputs.result.files }}
+    files: {'release.py': '${{ inputs.tool }}'}
+- id: prepare
+  when: '!has(inputs.reservation.prepared)'
+  op: command_execution
+  const: true
+  git_profile: null
+  execution_needs:
+    packages:
+    - nix:github:colony-2/c2ops/79a0bf06921d14f969446e35caa445d526ad4aba#npm-publish
+  artifacts:
+    ./: ${{ sequence.keep_assets.outputs.files }}
+  inputs:
+    env:
+      REQUEST: >-
+        ${{ json_stringify({'phase':'prepare','intent':inputs.intent,'workspace':context.environment.op.worktree_path,
+          'inbox':context.environment.op.inbox,'outbox':context.environment.op.outbox,'files':sequence.keep_assets.outputs.result.files,
+          'release':sequence.release_identity.outputs.result,'wrapper_path':inputs.config.wrapper,'package_name':inputs.config.package,
+          'documents':jq(inputs.config.docs,'map(select(. == "README.md" or . == "LICENSE") | {source:.,destination:.})'),
+          'access':'public','registry':'https://registry.npmjs.org/','dist_tag':inputs.config.dist_tag,
+          'check':{'bin':inputs.intent.binary_name,'args':inputs.config.check_args,
+          'stdout':jq([inputs.config.check_stdout,inputs.intent.version],'.[1] as $v | .[0] | split("{version}") | join($v)')} }) }}
+    run: printf '%s\n' "$REQUEST" | npm-publish
+- id: keep_npm
+  include: ./tool.yaml
+  inputs:
+    action: retain-npm
+    config: ${{ inputs.config }}
+    payload: >-
+      ${{ has(inputs.reservation.prepared) ? inputs.reservation : {'intent':inputs.intent,'owner':inputs.reservation.owner,
+          'pack_result':json_parse(sequence.prepare.outputs.stdout).output} }}
+    files: >-
+      ${{ jq([{'release.py':inputs.tool},has(inputs.reservation.prepared) ? {} : sequence.prepare.artifacts], 'add') }}
+    github: ${{ context.secrets.GO_RELEASE_GITHUB_TOKEN }}
+- id: observe_npm
+  include: ./tool.yaml
+  inputs:
+    action: observe-npm
+    config: ${{ inputs.config }}
+    payload: {intent: '${{ inputs.intent }}', prepared: '${{ sequence.keep_npm.outputs.result }}'}
+    files: ${{ jq([{'release.py':inputs.tool},sequence.keep_npm.outputs.files], 'add') }}
+- id: publish_npm
+  when: sequence.observe_npm.outputs.result.receipt == null
+  include: ./npm-publisher.yaml
+  inputs:
+    phase: publish
+    config: ${{ inputs.config }}
+    prepared: ${{ sequence.keep_npm.outputs.result }}
+    tarball: ${{ sequence.keep_npm.outputs.files[sequence.keep_npm.outputs.result.files[0].name] }}
+- id: verify_npm
+  include: ./tool.yaml
+  inputs:
+    action: verify-npm
+    config: ${{ inputs.config }}
+    payload: {intent: '${{ inputs.intent }}', prepared: '${{ sequence.keep_npm.outputs.result }}', files: '${{ sequence.keep_assets.outputs.result.files }}'}
+    files: ${{ jq([{'release.py':inputs.tool},sequence.keep_npm.outputs.files,sequence.keep_assets.outputs.files], 'add') }}
+- id: finish
+  include: ./tool.yaml
+  inputs:
+    action: finish
+    config: ${{ inputs.config }}
+    payload:
+      owner: ${{ inputs.reservation.owner }}
+      github: ${{ sequence.release_identity.outputs.result }}
+      npm: ${{ sequence.verify_npm.outputs.result.receipt }}
+    files: {'release.py': '${{ inputs.tool }}'}
+    github: ${{ context.secrets.GO_RELEASE_GITHUB_TOKEN }}
+outputs:
+  status: >-
+    ${{ sequence.finish.outputs.result.?intent.orValue({}) == inputs.intent &&
+      sequence.finish.outputs.result.?npm.orValue({}).?install_check.orValue('') == 'passed' ? 'passed' : 'failed' }}
+  summary: >-
+    ${{ sequence.finish.outputs.result.?intent.orValue({}) == inputs.intent &&
+      sequence.finish.outputs.result.?npm.orValue({}).?install_check.orValue('') == 'passed' ?
+      'Go release ' + inputs.intent.tag + ' verified on GitHub and npm.' : 'Go release ended without a verified completion receipt.' }}
+  receipt: ${{ sequence.finish.outputs.result }}
+  artifact_refs: ${{ jq([sequence.keep_assets.outputs.files,sequence.keep_npm.outputs.files,sequence.finish.outputs.files], 'add') }}

@@ -384,6 +384,11 @@ All hooks receive these inputs:
 Hooks after configure also receive `settings`, the configuration artifact. Publish
 additionally receives `merged_hash` and `target_branch`. Hooks run from the repository
 root; use `target_directory` when your command should run in a component directory.
+Adaptive4 Publish also reserves `documents["c2-original-request.txt"]` for the
+original, undecorated build prompt when available for one accepted contribution.
+This value-backed text document does not change `request` or `settings`; its
+absence cannot be filled from caller-selected documents, agent instructions, or
+the batch summary. It conveys intent, not permission or a merge receipt.
 The [full verify example](../examples/build-hooks/verify.yaml) shows typed input
 declarations. Binding only the inputs a hook uses is sufficient; if you declare
 an `input_schema`, include all fields supplied by its callsite.

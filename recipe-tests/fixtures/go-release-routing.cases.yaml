@@ -1,0 +1,140 @@
+- <<: *delivery
+  id: go-routing-exact-title
+  inputs: &go_request
+    <<: *request
+    prompt: Release Go artifacts
+  runtime: &exact_runtime
+    <<: *runtime
+    secrets:
+      GO_RELEASE_GITHUB_TOKEN: fixture-github
+      MACOS_SIGN_P12: fixture-p12
+      MACOS_SIGN_PASSWORD: fixture-password
+      APPLE_API_ISSUER: fixture-issuer
+      APPLE_API_KEY_ID: fixture-key-id
+      APPLE_API_KEY: fixture-key
+    config: &go_config
+      go_release_repository: github.com/example/cli
+      go_release_npm_package: '@example/cli'
+      go_release_check_stdout: "cli {version}\n"
+      _c2j_hook_policy_tenant:
+        version: 1
+        hooks:
+          .c2/recipes/hooks/build/publish.yaml:
+            perms:
+              jobdb:
+                secrets:
+                  resolve: [GO_RELEASE_GITHUB_TOKEN, MACOS_SIGN_P12, MACOS_SIGN_PASSWORD, APPLE_API_ISSUER, APPLE_API_KEY_ID, APPLE_API_KEY]
+            source_trust:
+              jobdb.secrets.resolve:
+                GO_RELEASE_GITHUB_TOKEN: &candidate_trust {mode: candidate}
+                MACOS_SIGN_P12: *candidate_trust
+                MACOS_SIGN_PASSWORD: *candidate_trust
+                APPLE_API_ISSUER: *candidate_trust
+                APPLE_API_KEY_ID: *candidate_trust
+                APPLE_API_KEY: *candidate_trust
+    cells:
+      root:
+        file_sources:
+          .c2/recipes/hooks/build/publish.yaml: ../../publish.yaml
+          .c2/recipes/hooks/build/go-release.yaml: ../../go-release.yaml
+          .c2/recipes/hooks/build/go-release: ../../go-release
+        files:
+          .c2/recipes/hooks/build/verify.yaml: *marker_verify
+          README.md: A small release routing fixture.
+          go.mod: "module example.com/cli\ngo 1.26.1\n"
+          cmd/cli/main.go: "package main\nfunc main() {}\n"
+          LICENSE: Fixture license
+          npm/cli/bin/cli.js: "#!/usr/bin/env node\n"
+          npm/cli/scripts/postinstall.js: '"use strict";'
+          npm/cli/package.json: >-
+            {"name":"@example/cli","version":"0.0.0-development","repository":"https://github.com/example/cli",
+             "bin":{"cli":"bin/cli.js"},"scripts":{"postinstall":"node scripts/postinstall.js"},
+             "os":["darwin","linux"],"cpu":["arm64","x64"],"engines":{"node":">=14"}}
+    backend: sqlite
+    controls:
+      scenario:
+        jobs: {root: {root: true}}
+        dispatch_holds:
+        - id: after-publish
+          job: root
+          task:
+            task_type: extension_execution:extension_execution
+            node_path: adaptive4/work/work/adaptive4-loop/decide/decide/adaptive4-decide/choose/adaptive4-session/resume_read_only/resume_read_only
+            attempt: 1
+            occurrence: 2
+        events: [{id: held, kind: dispatch, hold: after-publish}]
+        actions:
+        - {id: cancel, do: cancel_job, target: root, after_all: [held]}
+        - {id: release, do: release, target: after-publish, after_all: [cancel]}
+        outcomes: {root: {status: cancelled}}
+  mocks: &exact_mocks
+    ops:
+    - *edit
+    - *implementation
+    - *outcome
+    - &release_instruction
+      match: *owner
+      behavior:
+        mode: return
+        effects: *session
+        outputs:
+          status: completed
+          output_schema_valid: true
+          response:
+            <<: *choice
+            next_step: {activity: integrate, integration_action: null, recovery: null}
+            instruction: Release Go artifacts
+    - *command
+    - *squash
+    - *merge
+  assertions: &gate_assertions
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.op=='merge'))==1 &&
+      calls.exists(c,c.node_path.endsWith('/preflight') && c.inputs.env.release_branch=='refs/heads/main' &&
+        c.inputs.env.release_candidate==c.inputs.env.release_commit && c.outputs.success==true) &&
+      calls.exists(c,c.node_path.endsWith('/qualified_publisher') && c.inputs.env.PHASE=='readiness' &&
+        c.outputs.stdout.contains('"ready":false')) &&
+      !calls.exists(c,c.node_path.contains('/go-release-run/'))
+- &exact_owner
+  id: go-routing-exact-owner
+  type: integration_case
+  inputs: {<<: *go_request, title: ''}
+  runtime: *exact_runtime
+  mocks: *exact_mocks
+  assertions: *gate_assertions
+- id: go-routing-ordinary-title
+  type: integration_case
+  inputs: {<<: *request, title: Release Go artifacts}
+  runtime: &skip_runtime
+    <<: *exact_runtime
+    controls: null
+  mocks: &skip_mocks
+    ops: [*edit, *implementation, *outcome, *release_instruction, *finish, *command, *squash, *merge]
+  assertions: &skip_assertions
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.op=='merge'))==1 && outputs.publication.status=='skipped' &&
+      outputs.publication.summary=='No explicit Go release request.' &&
+      !calls.exists(c,c.node_path.contains('/go-release/prepare/') || c.node_path.contains('/go-release-run/'))
+- id: go-routing-near-match
+  type: integration_case
+  inputs:
+    <<: *go_request
+    prompt: Please Release Go artifacts
+    documents:
+      c2-original-request.txt: {kind: value, name: c2-original-request.txt, format: text, value: Release Go artifacts}
+  runtime: *skip_runtime
+  mocks: *skip_mocks
+  assertions: *skip_assertions
+- <<: *exact_owner
+  id: go-routing-wrong-branch
+  runtime:
+    <<: *exact_runtime
+    config: {<<: *go_config, go_release_branch: development}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.endsWith('/preflight') && c.inputs.env.release_branch=='refs/heads/main' &&
+        c.inputs.env.release_allowed_branch=='development') &&
+      !calls.exists(c,c.node_path.endsWith('/qualified_publisher') || c.node_path.contains('/go-release-run/'))

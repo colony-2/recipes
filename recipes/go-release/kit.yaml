@@ -1,0 +1,639 @@
+id: go-release-kit
+sequence:
+- id: materialize
+  op: command_execution
+  const: true
+  inputs:
+    env:
+      OUTBOX: ${{ context.environment.op.outbox }}
+    run: |
+      cat > "$OUTBOX/release.py" <<'PYTHON'
+      import base64
+      import hashlib
+      import io
+      import json
+      import os
+      import re
+
+      import subprocess
+      import sys
+      import tarfile
+      import tempfile
+      import urllib.error
+      import urllib.parse
+      import urllib.request
+      import zipfile
+      from pathlib import Path, PurePosixPath
+
+      TARGETS = {('linux', 'amd64'), ('linux', 'arm64'), ('darwin', 'amd64'), ('darwin', 'arm64')}
+      CORE = ('schema_version', 'repository', 'source_commit', 'release_id', 'tag', 'version')
+      REGISTRY = 'https://registry.npmjs.org/'
+      STABLE = re.compile(r'v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})')
+      COMMIT = re.compile(r'[a-f0-9]{40}')
+      FILE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
+      LIMIT = 95 * 1024 * 1024
+
+
+      class ReleaseError(Exception):
+          pass
+
+
+      def require(ok, diagnostic):
+          if not ok:
+              raise ReleaseError(diagnostic)
+
+
+      def unique(pairs):
+          result = {}
+          for key, value in pairs:
+              require(key not in result, 'duplicate JSON key')
+              result[key] = value
+          return result
+
+
+      def decode(data):
+          return json.loads(data, object_pairs_hook=unique)
+
+
+      def encode(data):
+          return json.dumps(data, sort_keys=True, separators=(',', ':'))
+
+
+      def digest(data):
+          return hashlib.sha256(data).hexdigest()
+
+
+      def integrity(data):
+          return 'sha512-' + base64.b64encode(hashlib.sha512(data).digest()).decode()
+
+
+      def safe_path(value):
+          return isinstance(value, str) and all(FILE.fullmatch(part) and not part.endswith('.') for part in value.split('/'))
+
+
+      def clean_env(home=None):
+          env = {key: os.environ[key] for key in ('PATH', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NIX_SSL_CERT_FILE') if key in os.environ}
+          return dict(env, HOME=str(home or '/nonexistent'), XDG_CONFIG_HOME=str(home or '/nonexistent'),
+                      GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0', GIT_NO_REPLACE_OBJECTS='1', LANG='C.UTF-8')
+
+
+      def run(argv, cwd, env, data=None):
+          return subprocess.run(argv, cwd=cwd, env=env, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+      def git(repo, *args, env=None, data=None, check=True):
+          result = run(['git', '-c', 'core.hooksPath=/dev/null', '-C', str(repo), *args], '/', env or clean_env(), data)
+          if check:
+              require(result.returncode == 0, f'Git {args[0]} failed; no successful release recorded')
+              return result.stdout
+          return result
+
+
+      def local_blob(repo, commit, path):
+          require(safe_path(path), 'unsafe committed file path')
+          entry = git(repo, 'ls-tree', '-r', commit, '--', path).splitlines()
+          require(len(entry) == 1 and entry[0].endswith(b'\t' + path.encode()) and
+                  entry[0].startswith((b'100644 blob ', b'100755 blob ')), f'expected committed regular file: {path}')
+          return git(repo, 'cat-file', 'blob', entry[0].split()[2].decode())
+
+
+      def identity(pkg, name, version):
+          require(isinstance(pkg, dict) and pkg.get('name') == name and pkg.get('version') == version,
+                  'npm manifest identity mismatch')
+          forbidden = {'publishconfig', 'config', 'workspaces', 'private', 'dependencies', 'devdependencies',
+                       'optionaldependencies', 'peerdependencies', 'bundleddependencies', 'bundledependencies',
+                       '_npmuser', '_npmversion', '_nodeversion'}
+          require(not (forbidden & {key.lower() for key in pkg}), 'npm manifest embeds disallowed configuration')
+
+
+      def branch_name(repo, value):
+          name = value.removeprefix('refs/heads/')
+          require(name and not name.startswith(('refs/', '-')), 'expected a branch name or refs/heads/ ref')
+          git(repo, 'check-ref-format', 'refs/heads/' + name)
+          return name
+
+
+      def preflight(repo, config):
+          repository = config['repository']
+          require(isinstance(repository, str) and re.fullmatch(r'github\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*', repository)
+                  and len(repository) <= 150 and not repository.endswith('.git'), 'configure a canonical github.com/OWNER/REPO destination')
+          binary = config['binary'] or repository.split('/')[-1]
+          require(FILE.fullmatch(binary) and not binary.endswith('.') and config['package'].split('/')[-1] == binary and
+                  re.fullmatch(r'(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*', config['package']) and
+                  len(config['package']) <= 214, 'configure an npm package whose leaf matches the binary name')
+          require(re.fullmatch(r'[a-z][a-z0-9_-]{0,127}', config['dist_tag']), 'invalid npm dist-tag')
+          commit = config['commit']
+          require(COMMIT.fullmatch(commit) and commit == config['candidate'] and
+                  git(repo, 'rev-parse', 'HEAD').decode().strip() == commit,
+                  'checkout, candidate and verified merge must identify the same full commit')
+          config = {**config, **{key: branch_name(repo, config[key]) for key in ('branch', 'allowed_branch', 'state_branch')}}
+          require(config['branch'] == config['allowed_branch'], 'verified merge is not on the authorized release branch')
+          require(config['state_branch'] != config['branch'], 'release state ref cannot be the source branch')
+          origin = git(repo, 'config', '--local', '--get', 'remote.origin.url').decode().strip()
+          require(origin in {'https://' + repository + suffix for suffix in ('', '.git')} |
+                  {'git@github.com:' + repository.split('/', 1)[1] + '.git',
+                   'ssh://git@' + repository + '.git'}, 'committed checkout origin is not the configured GitHub destination')
+          seed = config['first_tag']
+          require(STABLE.fullmatch(seed), 'first release tag must look like v0.0.1')
+          module = config['module']
+          require(module == '.' or safe_path(module), 'invalid Go module directory')
+          local_blob(repo, commit, ('' if module == '.' else module + '/') + 'go.mod')
+          entry = config['entrypoint'] or './cmd/' + binary
+          require(entry == '.' or entry.startswith('./') and safe_path(entry[2:]), 'invalid Go entrypoint')
+          entry_dir = '/'.join(part.removeprefix('./') for part in (module, entry) if part != '.')
+          require(not entry_dir or git(repo, 'ls-tree', commit, '--', entry_dir).startswith(b'040000 tree '),
+                  'Go entrypoint is not in the verified commit')
+          require(config['go_version'] in ('1.26', '1.26.1', '1.26.8'), 'Go SDK is not mapped by the pinned go-build operation')
+          wrapper = config['wrapper'] or 'npm/' + binary
+          require(safe_path(wrapper), 'invalid npm wrapper path')
+          docs = config['docs']
+          require(isinstance(docs, list) and len(docs) <= 16 and len(set(docs)) == len(docs) and
+                  all(safe_path(doc) for doc in docs), 'invalid archive document paths')
+          docs = [doc for doc in docs if doc != 'docs' or git(repo, 'ls-tree', commit, '--', doc).startswith(b'040000 tree ')]
+          for doc in docs:
+              require(bool(git(repo, 'ls-tree', commit, '--', doc)), f'missing configured archive document: {doc}')
+          pkg = decode(local_blob(repo, commit, wrapper + '/package.json'))
+          identity(pkg, config['package'], '0.0.0-development')
+          require(pkg.get('bin') == {binary: 'bin/cli.js'} and pkg.get('scripts') == {'postinstall': 'node scripts/postinstall.js'} and
+                  sorted(pkg.get('os', [])) == ['darwin', 'linux'] and sorted(pkg.get('cpu', [])) == ['arm64', 'x64'] and
+                  isinstance(pkg.get('engines', {}).get('node'), str), 'incompatible committed npm launcher, targets or Node engine')
+          repo_meta = pkg.get('repository')
+          if isinstance(repo_meta, dict):
+              repo_meta = repo_meta.get('url')
+          require(repo_meta in {'https://' + repository, 'https://' + repository + '.git', 'git+https://' + repository + '.git'},
+                  'npm wrapper repository does not match the destination')
+          for filename in ('bin/cli.js', 'scripts/postinstall.js'):
+              require(local_blob(repo, commit, wrapper + '/' + filename), 'missing npm wrapper launcher')
+          entries = git(repo, 'ls-tree', '-r', '--name-only', commit, '--', wrapper).decode().splitlines()
+          require(all('.npmrc' not in PurePosixPath(name).parts and 'node_modules' not in PurePosixPath(name).parts
+                      and 'vendor' not in PurePosixPath(name).parts for name in entries), 'npm wrapper contains embedded configuration or install state')
+          require(isinstance(config['check_args'], list) and 1 <= len(config['check_args']) <= 32 and
+                  all(isinstance(arg, str) and '\x00' not in arg for arg in config['check_args']) and
+                  sum(len(arg.encode()) for arg in config['check_args']) <= 512 and
+                  '{version}' in config['check_stdout'] and len(config['check_stdout'].encode()) <= 512,
+                  'configure a valid CLI check with exact output containing {version}')
+          symbols = config['linker']
+          require(isinstance(symbols, dict) and set(symbols) <= {'version', 'commit', 'date'} and 'version' in symbols and
+                  all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_./-]+\.[A-Za-z0-9_]+', value) for value in symbols.values()),
+                  'configure the Go version linker symbol and any commit/date symbols')
+          tree = git(repo, 'rev-parse', commit + '^{tree}').decode().strip()
+          date = git(repo, 'show', '-s', '--format=%ct', commit).decode().strip()
+          from datetime import datetime, timezone
+          date = datetime.fromtimestamp(int(date), timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+          return {**config, 'binary': binary, 'entrypoint': entry, 'wrapper': wrapper, 'docs': docs, 'tree': tree, 'date': date}
+
+
+      def next_tag(tags, seed):
+          versions = [tuple(map(int, match.groups())) for tag in tags if (match := STABLE.fullmatch(tag))]
+          if not versions:
+              return seed
+          major, minor, patch = max(versions)
+          result = f'v{major}.{minor}.{patch + 1}'
+          require(STABLE.fullmatch(result), 'patch range exhausted')
+          return result
+
+
+      def make_intent(config, tag):
+          return {'schema_version': 1, 'release_id': config['commit'] + ':' + tag,
+                  'repository': config['repository'], 'target_branch': config['branch'], 'source_commit': config['commit'],
+                  'build_date': config['date'], 'tag': tag, 'version': tag[1:], 'binary_name': config['binary']}
+
+
+      class State:
+          def __init__(self, scratch, url, config, env):
+              self.repo, self.url, self.config, self.env = scratch, url, config, env
+              self.ref = 'refs/heads/' + config['state_branch']
+              self.sha = config['commit']
+              self.call('init', '--bare', '-q')
+
+          def call(self, *args, **kwargs):
+              return git(self.repo, *args, env=self.env, **kwargs)
+
+          def refs(self):
+              refs = {}
+              for line in self.call('ls-remote', '--refs', self.url, self.ref, 'refs/tags/*').decode().splitlines():
+                  oid, ref = line.split('\t')
+                  require(COMMIT.fullmatch(oid) and ref not in refs, 'invalid or ambiguous release ref')
+                  refs[ref] = oid
+              return refs
+
+          def read(self):
+              refs = self.refs()
+              oid = refs.get(self.ref)
+              state = {'version': 1, 'active': None, 'records': {}}
+              if oid:
+                  self.call('fetch', '--depth=1', '--no-tags', self.url, self.ref)
+                  require(self.call('rev-parse', 'FETCH_HEAD').decode().strip() == oid, 'release state moved during read; retry')
+                  state = decode(self.call('show', oid + ':state.json'))
+                  require(state['version'] == 1 and isinstance(state['records'], dict), 'unknown release-state schema')
+              row = state['records'].get(self.sha)
+              if row:
+                  require(row['config'] == self.config and row['intent'] == make_intent(self.config, row['intent']['tag']),
+                          'release reservation differs from current source or destination settings')
+                  require((state['active'] == self.sha) == ('complete' not in row), 'release reservation has inconsistent active state')
+              return oid, state, row, refs
+
+          def prove_source(self):
+              branch = 'refs/heads/' + self.config['branch']
+              self.call('fetch', '--no-tags', '--filter=blob:none', self.url, branch)
+              self.call('merge-base', '--is-ancestor', self.sha, 'FETCH_HEAD')
+              require(self.call('rev-parse', self.sha + '^{tree}').decode().strip() == self.config['tree'],
+                      'GitHub branch commit tree does not match the verified merge')
+
+          def write(self, parent, state, files=None, preserve=True):
+              if preserve and parent:
+                  self.call('read-tree', parent)
+              else:
+                  self.call('read-tree', '--empty')
+              for name, value in {'state.json': encode(state).encode(), **(files or {})}.items():
+                  require(safe_path(name) and len(value) < LIMIT, 'checkpoint file exceeds the Git state size limit or has an unsafe name')
+                  blob = self.call('hash-object', '-w', '--stdin', data=value).decode().strip()
+                  self.call('update-index', '--add', '--cacheinfo', '100644,' + blob + ',' + name)
+              tree = self.call('write-tree').decode().strip()
+              commit = self.call('-c', 'user.name=C2 Release', '-c', 'user.email=release@c2.invalid', 'commit-tree', tree,
+                                 *(['-p', parent] if parent else []), '-m', 'C2 release checkpoint').decode().strip()
+              self.call('push', '--porcelain', f'--force-with-lease={self.ref}:{parent or ""}', self.url,
+                        f'{commit}:{self.ref}', check=False)
+              return self.read()
+
+          def reserve(self, owner, proof=None):
+              require(valid_owner(owner), 'shipping owner identity is unavailable')
+              self.prove_source()
+              oid, state, row, refs = self.read()
+              if row:
+                  previous = row.get('owner')
+                  if ('complete' in row or state['active'] != self.sha or not valid_owner(previous) or previous == owner or
+                      not isinstance(proof, dict) or proof.get('owner') != previous or previous['job_id'] == owner['job_id'] or
+                      not settled_owner(previous, proof.get('job', {}))):
+                      return row
+                  row['owner'] = owner
+                  _, _, observed, _ = self.write(oid, state)
+                  require(observed is not None, 'shipping ownership not confirmed; retry the recorded merge')
+                  return observed
+              require(proof is None, 'cannot transfer a missing reservation')
+              require(state['active'] is None, 'another merge owns an unfinished release; retry it before allocating another tag')
+              tags = [ref.removeprefix('refs/tags/') for ref in refs if ref.startswith('refs/tags/')]
+              tags += [record['intent']['tag'] for record in state['records'].values()]
+              row = {'config': self.config, 'intent': make_intent(self.config, next_tag(tags, self.config['first_tag'])), 'owner': owner}
+              state['records'][self.sha], state['active'] = row, self.sha
+              _, _, observed, _ = self.write(oid, state, preserve=False)
+              require(observed is not None, 'reservation not confirmed; retry the same merge, not a new tag')
+              return observed
+
+          def owned(self, owner):
+              oid, state, row, _ = self.read()
+              require(valid_owner(owner) and row and row.get('owner') == owner and
+                      (state['active'] == self.sha or 'complete' in row), 'shipping ownership is not confirmed')
+              return oid, state, row
+
+          def checkpoint(self, owner, phase, record, files=None):
+              oid, state, row = self.owned(owner)
+              if phase not in row:
+                  require(state['active'] == self.sha, 'release lost its active reservation')
+                  row[phase] = record
+                  if phase == 'complete':
+                      state['active'] = None
+                  _, _, row, _ = self.write(oid, state, files)
+                  require(row is not None and row.get('owner') == owner and phase in row,
+                          'checkpoint not confirmed; retry the recorded merge')
+              return row
+
+          def hydrate(self, row, field, outbox):
+              oid, _, observed, _ = self.read()
+              require(observed and observed.get(field) == row[field], 'retained release artifacts changed or are not readable')
+              for desc in row[field]['files']:
+                  name = desc['name']
+                  require(safe_path(name), 'unsafe retained file name')
+                  path = ('npm/' if field == 'prepared' else 'assets/') + name
+                  value = self.call('show', oid + ':' + path)
+                  require(len(value) == desc['size'] and digest(value) == desc['sha256'], 'retained artifact bytes do not match checkpoint')
+                  destination = outbox / name
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(value)
+
+
+      def valid_owner(owner):
+          return (isinstance(owner, dict) and set(owner) == {'job_id', 'invocation'} and
+                  all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', value) for value in owner.values()))
+
+
+      def settled_owner(owner, job):
+          return (isinstance(job, dict) and job.get('job_id') == owner['job_id'] and job.get('terminal') is True and
+                  (job.get('status'), job.get('failure_kind')) in (('completed', 'none'), ('failed', 'task_error')) and
+                  isinstance(job.get('finished_at'), str) and bool(job['finished_at'].strip()))
+
+
+      def reservation(row, owner):
+          receipt = row.get('complete')
+          if 'complete' in row:
+              require(isinstance(receipt, dict) and receipt.get('intent') == row['intent'] and
+                      isinstance(receipt.get('npm'), dict) and receipt['npm'].get('install_check') == 'passed',
+                      'retained completion receipt is invalid')
+          result = {'intent': row['intent'], 'owner': row.get('owner') or {},
+                    'owns_shipping': receipt is None and row.get('owner') == owner}
+          result.update({phase: True for phase in ('assets', 'prepared') if phase in row})
+          return {**result, 'complete': receipt} if receipt is not None else result
+
+
+      def checked_file(root, desc, intent):
+          name = desc['name']
+          require(safe_path(name) and all(desc[k] == intent[k] for k in CORE), 'artifact has the wrong release identity')
+          path = root / name
+          require(path.resolve() == path and path.is_file() and 0 < path.stat().st_size == desc['size'] < LIMIT,
+                  'artifact is missing, unsafe or too large for the checkpoint')
+          value = path.read_bytes()
+          require(digest(value) == desc['sha256'], 'artifact bytes differ from the recorded descriptor')
+          return value
+
+
+      def github_for_npm(github, intent, files):
+          require(github['intent'] == intent and github['files'] == files, 'GitHub did not verify the retained release assets')
+          release = github['release']
+          base = 'https://' + intent['repository'] + '/releases/'
+          require(release['tag'] == intent['tag'] and release['commit'] == intent['source_commit'] and release['draft'] is False and
+                  release['url'] == base + 'tag/' + intent['tag'] and len(release['assets']) == len(files) == 5,
+                  'GitHub release identity, visibility or asset count differs from the retained release')
+          by_name = {item['name']: item for item in files}
+          assets = []
+          for asset in release['assets']:
+              name = asset['name']
+              expected = by_name.pop(name)
+              url = base + 'download/' + intent['tag'] + '/' + name
+              require(asset['file'] == expected and asset['download_url'] == url, 'GitHub release asset descriptor or URL mismatch')
+              assets.append({**expected, 'download_url': url})
+          require(not by_name, 'GitHub did not verify every retained asset')
+          return {**release, 'public': True, 'assets': assets}
+
+
+      def signing_inputs():
+          secret = {key: os.environ['APPLE_' + key.upper()] for key in ('p12', 'password', 'issuer', 'key_id', 'key')}
+          pem = re.fullmatch(r'\s*-----BEGIN PRIVATE KEY-----\s+([a-zA-Z0-9+/=\s]+?)\s+-----END PRIVATE KEY-----\s*', secret['key'])
+          require(secret['p12'] and secret['password'] and pem and re.fullmatch(r'[A-Za-z0-9]+', secret['key_id']) and
+                  re.fullmatch(r'[a-fA-F0-9-]{36}', secret['issuer']), 'missing or malformed Apple signing configuration')
+          secret['p12'] = base64.b64decode(secret['p12'], validate=True)
+          secret['key'] = ''.join(pem[1].split())
+          require(base64.b64decode(secret['key'], validate=True), 'empty Apple notary private key')
+          return secret
+
+
+      def signed(build, intent, inbox, outbox, secret):
+          require(build['intent'] == intent, 'Go build did not use the exact release intent')
+          descriptors = [item for item in build['files'] if item['kind'] == 'binary']
+          require(len(descriptors) == 4 and {(item['goos'], item['goarch']) for item in descriptors} == TARGETS,
+                  'Go build did not produce all four release binaries')
+          with tempfile.TemporaryDirectory() as temp:
+              scratch = Path(temp)
+              scratch.chmod(0o700)
+              env = clean_env(scratch)
+              for item in descriptors:
+                  path = outbox / item['name']
+                  value = checked_file(inbox, item, intent)
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  path.write_bytes(value)
+                  path.chmod(0o755)
+              cert, password, key = [scratch / name for name in ('signing.p12', 'password', 'notary.json')]
+              cert.write_bytes(secret['p12'])
+              password.write_text(secret['password'])
+              key.write_text(encode({'issuer_id': secret['issuer'], 'key_id': secret['key_id'],
+                                      'private_key': secret['key']}))
+              for item in descriptors:
+                  if item['goos'] != 'darwin':
+                      continue
+                  path = outbox / item['name']
+                  sign = ['rcodesign', 'sign', '--for-notarization', '--p12-file', str(cert), '--p12-password-file', str(password),
+                          '--binary-identifier', 'c2.release.' + intent['binary_name'], str(path)]
+                  require(run(sign, scratch, env).returncode == 0, 'Darwin signing failed')
+                  require(run(['rcodesign', 'verify', str(path)], scratch, env).returncode == 0, 'Darwin signature verification failed')
+                  bundle = scratch / ('notary-' + item['goarch'] + '.zip')
+                  with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                      archive.write(path, intent['binary_name'])
+                  result = run(['rcodesign', 'notary-submit', '--api-key-file', str(key), '--wait', str(bundle)], scratch, env)
+                  require(result.returncode == 0, 'Apple notarization not accepted; no release assets checkpointed')
+                  submission = re.search(rb'for package upload ([a-fA-F0-9-]{36}) to finish', result.stderr)
+                  require(submission, 'accepted notarization did not report a submission ID')
+                  data = path.read_bytes()
+                  require(digest(data) != item['sha256'], 'signer did not change the Darwin binary')
+                  item.update(unsigned_sha256=item['sha256'], size=len(data), sha256=digest(data),
+                              signing={'tool': 'rcodesign 0.29.0', 'notarization': 'accepted', 'submission_id': submission[1].decode()})
+          return descriptors
+
+
+      def validated_tarball(prepared, intent, config, inbox):
+          require(prepared['intent'] == intent and prepared['phase'] == 'prepare' and
+                  prepared['package'] == {'name': config['package'], 'version': intent['version']} and
+                  prepared['install_check']['status'] == 'passed' and prepared['registry']['outcome'] == 'not_attempted' and
+                  prepared['registry']['url'] == REGISTRY and len(prepared['files']) == 1,
+                  'npm handoff is not the credential-free successful prepare result for this release')
+          desc = prepared['files'][0]
+          require(desc['kind'] == 'npm_tarball' and desc['name'].endswith('.tgz'), 'invalid npm tarball descriptor')
+          value = checked_file(inbox, desc, intent)
+          require(integrity(value) == prepared['registry']['integrity'], 'npm tarball SRI differs from the successful prepare')
+          with tarfile.open(fileobj=io.BytesIO(value), mode='r:gz') as archive:
+              seen, total, manifest = set(), 0, None
+              for member in archive:
+                  name = member.name
+                  require(name.startswith('package/') and safe_path(name) and name not in seen and len(seen) < 10000 and
+                          not any(part.lower() in {'.npmrc', 'node_modules'} for part in name.split('/')) and
+                          (member.isfile() or member.isdir()), 'unsafe, ambiguous or configuration-bearing npm tarball')
+                  seen.add(name)
+                  total += member.size
+                  require(total <= 256 * 1024 * 1024, 'npm tarball uncompressed size exceeds limit')
+                  if name == 'package/package.json':
+                      require(member.isfile() and member.size <= 256 * 1024, 'unsafe npm package manifest')
+                      manifest = decode(archive.extractfile(member).read())
+              identity(manifest, config['package'], intent['version'])
+          return value
+
+
+      class NoRedirect(urllib.request.HTTPRedirectHandler):
+          def redirect_request(self, *args, **kwargs):
+              return None
+
+
+      def public_fetch(url, limit, absent=False):
+          require(url.startswith(REGISTRY), 'non-npm registry destination refused')
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+          try:
+              with opener.open(urllib.request.Request(url, headers={'Cache-Control': 'no-cache'})) as response:
+                  value = response.read(limit + 1)
+                  require(len(value) <= limit, 'public registry response exceeds limit')
+                  return value
+          except urllib.error.HTTPError as error:
+              if absent and error.code == 404:
+                  return None
+              raise ReleaseError('public registry read failed; refusing to infer publication state') from None
+          except OSError:
+              raise ReleaseError('public registry read failed; refusing to infer publication state') from None
+
+
+      def observe_npm(prepared, intent, config, fetch=public_fetch, *, dist_tag=True):
+          name = urllib.parse.quote(config['package'], safe='@')
+          version = intent['version']
+          expected = prepared['files'][0]
+          sri = prepared['registry']['integrity']
+          raw = fetch(REGISTRY + name + '/' + version, 2 * 1024 * 1024, True)
+          if raw is None:
+              return None
+          info = decode(raw)
+          require(info['name'] == config['package'] and info['version'] == version and info['dist']['integrity'] == sri,
+                  'public npm version conflicts with the tested package or integrity')
+          url = info['dist']['tarball']
+          leaf = config['package'].split('/')[-1]
+          require(url == REGISTRY + config['package'] + '/-/' + leaf + '-' + version + '.tgz',
+                  'public npm tarball URL is not the canonical configured package/version')
+          data = fetch(url, expected['size'])
+          require(len(data) == expected['size'] and digest(data) == expected['sha256'] and integrity(data) == sri,
+                  'public npm tarball differs from the exact tested bytes')
+          if dist_tag:
+              tags = decode(fetch(REGISTRY + '-/package/' + name + '/dist-tags', 256 * 1024))
+              require(tags.get(config['dist_tag']) == version, 'public npm dist-tag does not point to the release version')
+          return {'name': config['package'], 'version': version, 'url': url, 'size': len(data),
+                  'sha256': expected['sha256'], 'integrity': sri, 'dist_tag': config['dist_tag']}
+
+
+      def native_binary(intent, inbox):
+          arch = {'x86_64': 'x86_64', 'aarch64': 'arm64', 'arm64': 'arm64'}.get(os.uname().machine)
+          label = 'Linux' if sys.platform == 'linux' else 'Darwin'
+          archive = f'{intent["binary_name"]}_{intent["version"]}_{label}_{arch}.tar.gz'
+          with tarfile.open(inbox / archive, mode='r:gz') as package:
+              return package.extractfile(intent['binary_name']).read()
+
+
+      def smoke(intent, config, inbox):
+          with tempfile.TemporaryDirectory() as temp:
+              scratch = Path(temp)
+              binary = scratch / intent['binary_name']
+              binary.write_bytes(native_binary(intent, inbox))
+              binary.chmod(0o755)
+              result = run([str(binary), *config['check_args']], scratch, clean_env(scratch))
+              require(result.returncode == 0 and result.stdout == config['check_stdout'].replace('{version}', intent['version']).encode(),
+                      'packaged native CLI output mismatch')
+
+
+      def install_public(receipt, intent, config, inbox):
+          expected = config['check_stdout'].replace('{version}', intent['version'])
+          with tempfile.TemporaryDirectory() as temp:
+              scratch = Path(temp)
+              env = dict(clean_env(scratch), NPM_CONFIG_USERCONFIG=os.devnull, NPM_CONFIG_GLOBALCONFIG=os.devnull,
+                         NPM_CONFIG_CACHE=str(scratch / 'cache'), NPM_CONFIG_REGISTRY=REGISTRY, CI='true')
+              (scratch / 'package.json').write_text('{"name":"release-verification","version":"1.0.0","private":true}')
+              result = run(['npm', 'install', '--no-audit', '--no-fund', '--package-lock=true', '--',
+                            receipt['name'] + '@' + receipt['version']], scratch, env)
+              require(result.returncode == 0, 'public exact-version npm install failed')
+              lock = decode((scratch / 'package-lock.json').read_bytes())['packages']['node_modules/' + receipt['name']]
+              require((lock['version'], lock['resolved'], lock['integrity']) == (receipt['version'], receipt['url'], receipt['integrity']),
+                      'npm installed a version or tarball other than the verified release')
+              binary = native_binary(intent, inbox)
+              installed = scratch / 'node_modules' / receipt['name'] / 'vendor' / intent['binary_name']
+              require(installed.is_file() and installed.read_bytes() == binary,
+                      'public npm installation did not deliver the verified release binary')
+              result = run([str(scratch / 'node_modules/.bin' / intent['binary_name']), *config['check_args']], scratch, env)
+              require(result.returncode == 0 and result.stdout == expected.encode(), 'public npm CLI output mismatch')
+
+
+      def main():
+          action = sys.argv[1]
+          if action == 'preflight':
+              config = {key.removeprefix('release_'): value for key, value in os.environ.items() if key.startswith('release_')}
+              for key in ('linker', 'docs', 'check_args'):
+                  config[key] = decode(config[key])
+              return preflight(Path(os.environ['REPO']).resolve(), config)
+          config, payload = decode(os.environ['CONFIG']), decode(os.environ['PAYLOAD'])
+          inbox, outbox = (Path(os.environ[name]).resolve() for name in ('INBOX', 'OUTBOX'))
+          intent = payload.get('intent')
+          if action == 'check-signing':
+              signing_inputs()
+              with tempfile.TemporaryDirectory() as temp:
+                  result = run(['rcodesign', '--version'], temp, clean_env(temp))
+                  require(result.returncode == 0 and b'0.29.0' in result.stdout, 'pinned rcodesign is not available')
+              return {'ready': True}
+          if action == 'sign':
+              return signed(payload['build'], intent, inbox, outbox, signing_inputs())
+          if action == 'smoke':
+              for desc in payload['files']:
+                  checked_file(inbox, desc, intent)
+              smoke(intent, config, inbox)
+              return {'status': 'passed'}
+          if action == 'project-github':
+              return github_for_npm(payload['github'], intent, payload['files'])
+          if action in ('validate-npm', 'observe-npm', 'verify-npm'):
+              prepared = payload['prepared']
+              validated_tarball(prepared, intent, config, inbox)
+              if action == 'validate-npm':
+                  return {'validated': True}
+              receipt = observe_npm(prepared, intent, config)
+              if action == 'verify-npm':
+                  require(receipt, 'npm version is not publicly verifiable; retry without rebuilding')
+                  for desc in payload['files']:
+                      checked_file(inbox, desc, intent)
+                  install_public(receipt, intent, config, inbox)
+                  receipt['install_check'] = 'passed'
+              return {'receipt': receipt}
+          with tempfile.TemporaryDirectory() as temp:
+              scratch = Path(temp)
+              env = clean_env(scratch)
+              url = 'https://' + config['repository'] + '.git'
+              token = os.environ.get('GITHUB_TOKEN', '')
+              require(token and not any(char.isspace() for char in token), 'missing GitHub release credential')
+              basic = base64.b64encode(('x-access-token:' + token).encode()).decode()
+              env.update(GIT_CONFIG_COUNT='3', GIT_CONFIG_KEY_0='http.' + url + '.extraHeader',
+                         GIT_CONFIG_VALUE_0='Authorization: Basic ' + basic, GIT_CONFIG_KEY_1='http.followRedirects',
+                         GIT_CONFIG_VALUE_1='false', GIT_CONFIG_KEY_2='core.logAllRefUpdates', GIT_CONFIG_VALUE_2='false')
+              state = State(scratch, url, config, env)
+              if action == 'reserve':
+                  owner = {'job_id': os.environ['RELEASE_JOB'], 'invocation': os.environ['RELEASE_INVOCATION']}
+                  row = state.reserve(owner, payload.get('proof'))
+                  return reservation(row, owner)
+              owner = payload['owner']
+              require(valid_owner(owner) and owner['job_id'] == os.environ['RELEASE_JOB'], 'shipping owner must be the current job')
+              _, _, row = state.owned(owner)
+              if action == 'retain-assets':
+                  if 'assets' not in payload:
+                      package = payload['pack']
+                      require(package['intent'] == intent and package['provenance']['source_tree'] == config['tree'],
+                              'package source provenance mismatch')
+                      files = {'assets/' + item['name']: checked_file(inbox, item, intent) for item in package['files']}
+                      provenance = {key: intent[key] for key in CORE}
+                      build = payload['build']
+                      require(build['source']['tree'] == config['tree'], 'build source tree differs from release intent')
+                      pack = package['provenance']
+                      signers = [{key: binary[key] for key in ('goos', 'goarch', 'sha256', 'unsigned_sha256', 'signing')}
+                                 for binary in pack['selected_inputs'] if binary['goos'] == 'darwin']
+                      require(len(signers) == 2 and all(item['signing']['notarization'] == 'accepted' for item in signers),
+                              'packaged Darwin binaries lack accepted notarization')
+                      provenance.update(source_tree=config['tree'], source_materialization='git-tree-verified',
+                                        build={'compiler': build['sdk']['actual_version']},
+                                        pack={'policy': pack['archive_policy'], 'signing': signers})
+                      row = state.checkpoint(owner, 'assets', {'files': package['files'], 'provenance': provenance}, files)
+                  else:
+                      require('assets' in row, 'retained release assets are not recoverable')
+                  state.hydrate(row, 'assets', outbox)
+                  return row['assets']
+              if action == 'retain-npm':
+                  if 'pack_result' in payload:
+                      prepared = payload['pack_result']
+                      value = validated_tarball(prepared, intent, config, inbox)
+                      files = {'npm/' + prepared['files'][0]['name']: value}
+                      row = state.checkpoint(owner, 'prepared', prepared, files)
+                  else:
+                      require('prepared' in row, 'the exact tested npm tarball is not recoverable')
+                  state.hydrate(row, 'prepared', outbox)
+                  return row['prepared']
+              require(action == 'finish' and payload['npm']['install_check'] == 'passed', 'cannot complete an unverified release')
+              require('prepared' in row and 'assets' in row, 'completion requires the verified release checkpoint')
+              row = state.checkpoint(owner, 'complete', {'github': payload['github'], 'npm': payload['npm'],
+                                                          'intent': row['intent'], 'provenance': row['assets']['provenance']})
+              (outbox / 'release-receipt.json').write_text(encode(row['complete']) + '\n')
+              return reservation(row, owner)['complete']
+
+
+      if __name__ == '__main__':
+          try:
+              print(encode(main()))
+          except ReleaseError as error:
+              sys.exit(str(error))
+          except (OSError, ValueError, TypeError, KeyError, IndexError, tarfile.TarError):
+              sys.exit('release step failed: missing, malformed or unreadable inputs or remote state; no success recorded')
+      PYTHON
+outputs:
+  tool: ${{ sequence.materialize.artifacts['release.py'] }}
