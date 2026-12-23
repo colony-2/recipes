@@ -1,8 +1,7 @@
 # Adaptive build
 
-This is the previous Adaptive flow. Root `build.yaml` selects
-[Adaptive3](../adaptive3/README.md), which uses shared helpers here.
-The flow described below remains covered by its own regression tests.
+This is a historical workflow. The public build now uses
+[Adaptive5](../adaptive5/README.md).
 Execution, artifact, Git, and
 serving-consultation helpers are owned here; there are no kernel recipe includes.
 One adaptive loop handles build work. The retired light/heavy workflows have been
@@ -13,7 +12,7 @@ When supplied, the title precedes the request in classification and agent contex
 and is preserved in the build's `title` output. Omitting it keeps the request
 unchanged and returns an empty title.
 
-See [the default Adaptive3 process](../../ADAPTIVE_BUILD_PROCESS.md) for the current workflow,
+See [the current build process](../../ADAPTIVE_BUILD_PROCESS.md) for the current workflow,
 focused execution handoffs, native rebase recovery, and approval reuse.
 
 ```mermaid
@@ -270,13 +269,6 @@ See the [policy example](../../examples/build-hooks/package-policy.yaml). Reques
 outside that policy receive one specific approval. Identical accepted requests
 reuse their recorded validation job and diagnostics. A changed proposal/probe starts
 a new job after its policy decision; it cannot silently expand an old approval.
-
-Adaptive3 additionally distinguishes installation authority from an exact legacy
-policy match. Private pnpm authorization covers direct, transitive and selected
-optional dependency builds and repeated preparation; a legacy pnpm match alone
-uses the existing review. See the [current package service](../adaptive3/README.md)
-for comparison before writing and the boundary between baseline source authority
-and personal job approval. Existing uv/Nix policy behavior is unchanged.
 
 Validation stages the proposed `.c2/config.yaml` in a separate child, leaving the
 parent's management environment unchanged. Adoption requires a successful probe

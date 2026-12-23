@@ -242,41 +242,16 @@ for optional review presentation. Adaptive publishes review annotations directly
 has a separate packaged policy; its historical activation notes do not disable
 adaptive presentation.
 
-## Adaptive recovery regression tests
+## Adaptive5 regression tests
 
-For an inspection sequence and the distinction between output inventories and
-exact values, see the [job inspection playbook](JOB_INSPECTION_PLAYBOOK.md).
+Use [the job inspection playbook](JOB_INSPECTION_PLAYBOOK.md) to distinguish
+output inventories from exact values. For child orchestration, run
+`c2j test run --file recipe-tests/adaptive5/cells.test.yaml`. The
+[delivery cases](../recipe-tests/adaptive5/delivery.test.yaml) also exercise
+the receiving cell's transition from negotiation to planning.
 
-When changing child orchestration, run `recipe-tests/adaptive/parent-recovery.test.yaml`
-and `required-jobs.test.yaml`: these create a real failing child, submit a fresh
-corrected execution, and verify normal starting state and parent continuity.
-`consultation-candidate.test.yaml` tests unpublished requester restoration;
-`response-files.test.yaml` reads original repair evidence; `package-recovery.test.yaml`
-executes bad/corrected probes and invalid package setup.
-
-Response schemas live in `recipes/response-schemas.yaml`, an empty include.
-Optional provider fields are required nullable values; `agent-turn.yaml` normalizes
-nulls before routing. `response-schema.test.yaml` checks actual schemas and invalid
-values. The explicit `response-schema-native.live.yaml` suite checks native provider
-acceptance with repair/fallback disabled and requires configured authentication.
-A mock returning `output_schema_valid: true` is not evidence of schema acceptance.
-
-See the [implementation assessment](ASSESSMENT_AGENT_AUTONOMY_AND_PARENT_RECOVERY.md)
-for runtime limitations, including any-child wakeup and dynamic environment needs.
-
-For execution handoffs and selective recovery, run `focused-handoff.test.yaml`,
-`phase-persistence.test.yaml`, `inspection-recovery.test.yaml`, `job-monitoring.test.yaml`,
-`scheduling.test.yaml`, and `required-jobs.test.yaml` under `recipe-tests/adaptive`.
-The inspection suite needs the c2j version pinned in `.c2j-version`; it uses actual
-task-token reads, snapshot export, and a fresh child that applies recovered changes.
-It maps only a synthetic fixture repository URL to real local Git objects for the
-snapshot prerequisite fetch. Production snapshot behavior is not mocked.
-
-An execution request selects an explicit cell and `handoff: work/<assignment>/`.
-Its selected artifacts must include `handoff.md`; only that directory reaches the
-child's inbox. Do not reintroduce agreement keys or copy consultation instructions
-into an execution prompt. Planning mocks must produce a handoff with their formal
-statements. Phase changes start fresh sessions; within-phase corrections may resume.
+Run `bash scripts/test-recipes.sh /tmp/recipe-results` for the complete
+Adaptive5 checks, including upgrades against a local Git mirror.
 
 ## Keep workflow progress in native state
 

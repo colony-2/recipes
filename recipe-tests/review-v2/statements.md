@@ -5,7 +5,9 @@ These expectations were approved before implementation in Recipes job
 `010b7735-1d81-498e-9e49-b00dfa9fb11c` (2026-11-15). Their expectation text is
 unchanged; filename annotations now name the implementing checks. Each expectation is at most 30 words; filenames, priority, kind and
 dependencies are separate annotations. See the [current contract](../../guides/REVIEW_V2.md)
-and [test instructions](../adaptive3/README.md) for implementation and execution.
+and [test instructions](../../guides/NATIVE_RECIPE_TESTING.md). References to the
+retired Adaptive3 producer and consumer tests describe the original acceptance
+record. Those files are available in [Git history](https://github.com/colony-2/recipes/tree/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipe-tests/adaptive3).
 
 Critical statements gate acceptance. High statements establish the shared contract and compatibility promised by the direction and also require passing results. A failed or unavailable required check is unmet acceptance. Existing Cortex results, capability probes and a hand-authored consumer fixture do not establish migrated-producer acceptance.
 

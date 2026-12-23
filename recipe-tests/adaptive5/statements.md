@@ -20,7 +20,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | ../adaptive4/continue.yaml, continue.yaml | Compatibility checks have no work effects. A malformed transfer or incompatible release condition cannot start a second owner or publish work. |
 | Critical | Integration, Git | checkpoint.yaml, continue.yaml | A human can switch revisions during review. The selected commit resumes the same session, activity, documents and child jobs without repeating the review. |
 | Critical | Integration | review.yaml, checkpoint.yaml | Ordinary replies, keeping the current revision and failed preflight stay on the current workflow. Failure after takeover cannot replay the previous owner. |
-| High | Integration | ../../build.yaml | A reserved release, direct merge or recovery job retains its Adaptive4 controls. An ordinary build with model overrides still uses Adaptive5. |
+| High | Integration | ../../build.yaml | Ordinary builds start Adaptive5. Unsupported release, merge, iteration, recovery and authority options fail before work begins. |
 | Critical | Integration | adaptive5.yaml, delivery.test.yaml | Answers and verified changes deliver requested documents and relevant screenshots. Private notes, earlier drafts and operation logs stay out of public results. |
 | Critical | Integration | cells.yaml, discuss.yaml | Only bug and feature requests reach receiving owners. The receiving owner evaluates each in its repository before any submission. |
 | Critical | Integration | cells.yaml, discuss.yaml | Owners resume separate checkpoints in the requesting job. Only the latest agreed request and its supporting evidence reach the child. |
@@ -29,3 +29,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | retry.yaml, adaptive5.yaml | Progress reporting reads the prior owner session. Continued work resumes that original checkpoint with human guidance. Stopping records an explicit withdrawal without merging. |
 | Critical | Integration, Git | discuss.yaml, cells.yaml, delivery.test.yaml | A negotiated child starts planning with the receiving owner's final checkpoint, agreed request and evidence. It skips triage and continues through plan alignment. |
 | Critical | Integration | cells.yaml, owner.test.yaml | Each child receives only its own receiving session. The requesting owner retains its separate checkpoint after revisions, agreement or withdrawal. |
+| Critical | Integration, Git | adaptive5.yaml, queue.yaml | Only the original request reaches the publication hook as release intent. Titles, owner notes and recovery text cannot trigger release. |
+| Critical | Unit | ../adaptive4/merge-queue/ | The queue checks contribution identity, skips ambiguous publication intent and reports each caller's verified landing independently. |
+| Critical | Integration | ../adaptive4/continue.yaml | The upgrade receiver declines unsupported senders, pending publication and active release holds before work begins. |
+| Critical | Integration | ../adaptive4/processes/merge-queue-repair.yaml | Queue repairs use an isolated Adaptive5 work turn with the original diff and conflict log. An uncertain repair produces no patch. |

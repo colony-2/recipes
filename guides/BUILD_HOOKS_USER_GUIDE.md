@@ -1,5 +1,10 @@
 # Customize your build with local hooks
 
+The [current Adaptive5 build](../recipes/adaptive5/README.md) runs
+[verification](#start-with-verification) and [post-merge publication](#prepare-files-and-publish-deliverables).
+The configure, preparation, research and specialist hooks below apply to older
+pinned workflows. New jobs use the queue and cannot select direct merge.
+
 Add YAML recipes under `.c2/recipes/hooks/build/` in your project repository to
 customize the shared C2 build. You can run tests, supply design research, add prompt
 guidance, require specialist reviews, prepare generated files, and publish after
@@ -278,7 +283,7 @@ preserves the merge; publication does not roll Git or external effects back.
 Publisher-only changes use the same merge recipe inline with one contribution;
 that merging job performs publication itself. Product-only changes use the grouped
 receiver below. Mixed publisher/product changes must be split before either merge
-route. See [integration routing](../recipes/adaptive4/README.md).
+route. See [current delivery](../recipes/adaptive5/README.md#implementation-and-delivery).
 
 When inline publication fails, Integration stays stuck and retains the confirmed
 merge, original source/base/request/documents/settings and hook diagnostics in its
@@ -384,7 +389,7 @@ All hooks receive these inputs:
 Hooks after configure also receive `settings`, the configuration artifact. Publish
 additionally receives `merged_hash` and `target_branch`. Hooks run from the repository
 root; use `target_directory` when your command should run in a component directory.
-Adaptive4 Publish also reserves `documents["c2-original-request.txt"]` for the
+Adaptive5 Publish reserves `documents["c2-original-request.txt"]` for the
 original, undecorated build prompt when available for one accepted contribution.
 This value-backed text document does not change `request` or `settings`; its
 absence cannot be filled from caller-selected documents, agent instructions, or

@@ -11,7 +11,7 @@ import threading
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / 'recipe-tests/adaptive3/fixtures/upgrade'
+FIXTURES = ROOT / 'recipe-tests/adaptive5/fixtures'
 
 
 class GitReader(BaseHTTPRequestHandler):
@@ -64,42 +64,16 @@ def run(scratch, output):
         git('tag', label)
         return git('rev-parse', 'HEAD')
 
-    shutil.copytree(ROOT / 'recipes', repo / 'recipes')
-    shutil.copyfile(FIXTURES / 'delivery.yaml', repo / 'delivery.yaml')
-    shutil.copyfile(ROOT / 'adaptive4.yaml', repo / 'adaptive4.yaml')
-    tokens = {'PROVIDER_COMMIT': publish('provider')}
-    render(FIXTURES / 'sender.yaml', repo / 'sender.yaml', tokens)
-    tokens['SENDER_COMMIT'] = publish('sender')
+    for part in ('adaptive5', 'adaptive4', 'review-v2'):
+        shutil.copytree(ROOT / 'recipes' / part, repo / 'recipes' / part)
+    for name in ('review-v2.yaml', 'review-v2.py'):
+        shutil.copyfile(ROOT / 'recipes' / name, repo / 'recipes' / name)
+    shutil.copyfile(FIXTURES / 'predecessor.yaml', repo / 'predecessor.yaml')
+    tokens = {'SENDER_COMMIT': publish('sender')}
+    (repo / 'predecessor.yaml').unlink()
     tokens['OFFERED_COMMIT'] = publish('offered')
-    # Give the canned Wait response the child ID allocated at runtime. Only the
-    # simulated owner's reply is dynamic. Dispatch, submission and both waits
-    # use the normal recipes and the original job identities.
-    owner = repo / 'recipes/adaptive4/owner/decide.yaml'
-    response = 'sequence.choose.outputs.response'
-    choice = owner.read_text()
-    assert choice.count(response) == 1
-    owner.write_text(choice.replace(response, """jq([sequence.choose.outputs.response,inputs.last],
-                 'if .[0].next_step.job=="FIXTURE_CHILD" then .[0].next_step.job=.[1].job else . end | .[0]')"""))
-    shutil.copyfile(ROOT / 'adaptive3.yaml', repo / 'adaptive3.yaml')
     tokens['RECEIVER_COMMIT'] = publish('compatible')
 
-    # The stricter revision asks for an alias. The next revision fails its final
-    # output contract only after the new owner has collected the delivery.
-    receiver = repo / 'recipes/adaptive3/continue.yaml'
-    original = receiver.read_text()
-    schema, body = original.split('\ninputs:\n', 1)
-    strict = schema + '\n      state:\n        type: object\n        properties:\n          assignment: {type: string, required: true}'
-    receiver.write_text(strict + '\ninputs:\n' + body)
-    tokens['STRICT_COMMIT'] = publish('changed-input')
-    receiver.write_text(original.replace("status: ${{ sequence.resume.outputs.status }}",
-                                         "status: >-\n    ${{ inputs.handoff.check_only ? sequence.resume.outputs.status : 'invalid' }}"))
-    tokens['BROKEN_COMMIT'] = publish('invalid-output')
-    git('update-ref', 'refs/heads/main', tokens['RECEIVER_COMMIT'])
-
-    for name in ('recipes/review-v2/op.yaml', 'recipes/review-v2.py'):
-        destination = scratch / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / name, destination)
     with ThreadingHTTPServer(('127.0.0.1', 0), GitReader) as server:
         server.repository = repo / '.git'
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -108,15 +82,10 @@ def run(scratch, output):
             tokens['MIRROR_URL'] = f'http://127.0.0.1:{server.server_port}/recipes.git'
             # The same private Git mirror serves the Adaptive5 continuation at
             # the exact commit selected in the human's revision review.
-            render(ROOT / 'recipe-tests/adaptive5/fixtures/waiter.yaml', scratch / 'waiter.yaml', tokens)
+            render(FIXTURES / 'waiter.yaml', scratch / 'waiter.yaml', tokens)
             current = scratch / 'adaptive5.test.yaml'
-            render(ROOT / 'recipe-tests/adaptive5/fixtures/upgrade.cases.yaml', current, tokens)
+            render(FIXTURES / 'upgrade.cases.yaml', current, tokens)
             subprocess.run(['c2j', 'test', 'run', '--file', current, '--parallelism', '2',
-                            '--case-timeout', '5m', '--out-dir', output.with_name(output.name + '-adaptive5')], check=True)
-            render(FIXTURES / 'upstream.yaml', scratch / 'upstream.yaml', tokens)
-            suite = scratch / 'family.test.yaml'
-            render(FIXTURES / 'family.cases.yaml', suite, tokens)
-            subprocess.run(['c2j', 'test', 'run', '--file', suite, '--parallelism', '2',
                             '--case-timeout', '5m', '--out-dir', output], check=True)
         finally:
             server.shutdown()
@@ -127,5 +96,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out-dir', type=Path, required=True)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='upgrade-family-') as directory:
+    with tempfile.TemporaryDirectory(prefix='adaptive5-upgrade-') as directory:
         run(Path(directory), args.out_dir.resolve())

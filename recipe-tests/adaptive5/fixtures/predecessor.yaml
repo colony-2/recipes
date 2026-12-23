@@ -1,0 +1,56 @@
+schema_version: 2
+id: predecessor
+# Exercise the pinned Adaptive4 caller's public contract without running its retired owner loop.
+input_schema:
+  title: {type: string}
+  prompt: {type: string, required: true}
+  model: {type: string}
+inputs:
+  state:
+    owner_session: true
+    request: ${{ inputs.prompt }}
+    target_directory: .
+    require_verification: false
+    merge_queue: true
+    max_iterations: 4
+    resume_from: ''
+    agent_settings: {model: "${{ inputs.model }}"}
+    last: {summary: Agreed to compare delivery costs.}
+    record: {documents: {}, settings: {}}
+    session: {}
+    visits: 3
+sequence:
+- id: review
+  include: ./recipes/adaptive4/processes/upgrade-review.yaml
+  inputs:
+    reason: Continue the same assignment.
+    running: ${{ context.recipe_source.ref }}
+- id: prepare
+  inputs:
+    decision: ${{ sequence.review.outputs.decision }}
+    state: ${{ inputs.state }}
+  sequence: []
+  outputs:
+    target: ${{ 'git+https://github.com/colony-2/recipes.git//recipes/adaptive4/continue.yaml@' + inputs.decision.selected }}
+    handoff: {state: "${{ inputs.state }}", decision: "${{ inputs.decision }}", sessions: []}
+- id: check
+  include: {bind: late, recipe: "${{ sequence.prepare.outputs.target }}"}
+  inputs:
+    handoff: ${{ jq(sequence.prepare.outputs.handoff,'. + {check_only:true}') }}
+  expect_outputs:
+    type: object
+    required: [status]
+    properties: {status: {type: string, enum: [ready, declined]}}
+- id: takeover
+  when: sequence.check.outputs.status=='ready'
+  include: {bind: late, recipe: "${{ sequence.prepare.outputs.target }}"}
+  inputs:
+    handoff: ${{ jq(sequence.prepare.outputs.handoff,'. + {check_only:false}') }}
+  expect_outputs:
+    type: object
+    required: [status, result]
+    properties:
+      status: {type: string, enum: [completed]}
+      result: {type: object, required: [presentation, summary, artifact_refs, work_kind, reviews, merge, publication, queue_publication]}
+outputs:
+  result: ${{ sequence.takeover.outputs.result.presentation }}

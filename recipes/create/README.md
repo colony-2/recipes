@@ -80,7 +80,7 @@ acknowledgements use the runtime's existing publication reconciliation.
 There is no root-config proposal, copying, recovery, final catalog-verification
 agent, root squash or root merge. Root coordinates rollout for older jobs that
 captured catalog-writing recipes and for pinned callers. Publish this recipes
-change through the managed adaptive3 lifecycle before root cleanup is published.
+change through the managed build lifecycle before root cleanup is published.
 
 Native acceptance uses seeded disposable repository references, real registration
 and permission probes, child jobs, reviews, artifacts and Git publication with

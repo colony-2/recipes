@@ -119,12 +119,6 @@ and sessions; merging a fix does not restart or repair their earlier handoffs.
 
 ## Validation
 
-[The default-build case](../../recipe-tests/adaptive3/default-build.test.yaml)
-exercises repository-improvement inputs, backgrounders, and the local verification
-hook through the public build. It scripts agent decisions and uses a disposable
-runtime. [Adaptive3 test statements](../../recipe-tests/adaptive3/statements.md)
-record the build contract.
-
-```sh
-c2j test run --file recipe-tests/adaptive3/default-build.test.yaml --case default-repository-improvement-hooks --case-timeout 3m
-```
+The [Adaptive5 delivery cases](../../recipe-tests/adaptive5/delivery.test.yaml)
+exercise the public build, real local verification and publication, session
+continuity and cross-cell delivery. See the [behavior checks](../../recipe-tests/adaptive5/statements.md).

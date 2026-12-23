@@ -17,7 +17,7 @@ input_schema:
   reserve_release:
     type: boolean
     default_value: false
-    description: Require a separate human decision for this result even with a delivery grant.
+    description: Reserved releases require a pinned older build.
   delivery_authority:
     type: object
     default_value: {}
@@ -30,7 +30,7 @@ input_schema:
   merge_queue:
     type: boolean
     default_value: true
-    description: Use the grouped merge queue. Direct merge uses Adaptive4.
+    description: Adaptive5 requires queued delivery.
   max_iterations:
     type: number
     default_value: 4
@@ -52,16 +52,22 @@ input_schema:
   review_threshold: {type: number, default_value: 20}
   negotiation_limit: {type: number, default_value: 3}
   retry_limit: {type: number, default_value: 3}
+# Reject legacy restrictions before any work. Silently dropping them could authorize a merge.
+vars:
+  validate: |-
+    . as [$job,$branch] | $job |
+    if .reserve_release then error("Adaptive5 cannot reserve a release")
+    elif .merge_queue==false then error("Adaptive5 requires the merge queue")
+    elif .resume_from!="" then error("Adaptive5 cannot resume an older job by ID")
+    elif .max_iterations!=4 then error("Use retry_limit instead of max_iterations with Adaptive5")
+    elif (.delivery_authority|length)>0 and
+      (.delivery_authority.effect!="merge_and_publish" or .delivery_authority.branch!=$branch)
+      then error("Delivery authority does not cover this branch")
+    else . end
 inputs:
-  job: ${{ inputs }}
-  # Keep explicit legacy controls effective until Adaptive5 supports them.
-  selected: >-
-    ${{ inputs.reserve_release || !inputs.merge_queue || nonempty(inputs.resume_from) || inputs.max_iterations!=4 ||
-      (size(inputs.delivery_authority)>0 && (inputs.delivery_authority.?effect.orValue('')!='merge_and_publish' ||
-       inputs.delivery_authority.?branch.orValue('')!=context.git.ref)) ? 'legacy' : 'workflow' }}
+  job: ${{ jq([inputs,context.git.ref],vars.validate) }}
 sequence:
 - id: workflow
-  when: inputs.selected=='workflow'
   include: ./recipes/adaptive5/adaptive5.yaml
   inputs:
     title: ${{ inputs.job.title }}
@@ -76,32 +82,16 @@ sequence:
     retry_limit: ${{ inputs.job.retry_limit }}
     model: ${{ inputs.job.model }}
     reasoning_effort: ${{ inputs.job.reasoning_effort }}
-- id: legacy
-  when: inputs.selected=='legacy'
-  include: ./adaptive4.yaml
-  inputs:
-    title: ${{ inputs.job.title }}
-    prompt: ${{ inputs.job.prompt }}
-    target_directory: ${{ inputs.job.target_directory }}
-    documents: ${{ inputs.job.documents }}
-    reserve_release: ${{ inputs.job.reserve_release }}
-    delivery_authority: ${{ inputs.job.delivery_authority }}
-    require_verification: ${{ inputs.job.require_verification }}
-    merge_queue: ${{ inputs.job.merge_queue }}
-    max_iterations: ${{ inputs.job.max_iterations }}
-    resume_from: ${{ inputs.job.resume_from }}
-    model: ${{ inputs.job.model }}
-    reasoning_effort: ${{ inputs.job.reasoning_effort }}
 outputs:
-  result: ${{ sequence[inputs.selected].outputs.?result.orValue(null) }}
-  summary: ${{ sequence[inputs.selected].outputs.summary }}
-  artifact_refs: ${{ sequence[inputs.selected].outputs.artifact_refs }}
-  merge: ${{ sequence[inputs.selected].outputs.merge }}
-  publication: ${{ sequence[inputs.selected].outputs.publication }}
-  queue_publication: ${{ sequence[inputs.selected].outputs.queue_publication }}
-  work_kind: ${{ sequence[inputs.selected].outputs.work_kind }}
-  children: ${{ sequence[inputs.selected].outputs.?children.orValue({}) }}
-  reviews: ${{ sequence[inputs.selected].outputs.?reviews.orValue([]) }}
-  declined: ${{ sequence[inputs.selected].outputs.?declined.orValue(null) }}
-  withdrawal: ${{ sequence[inputs.selected].outputs.?withdrawal.orValue(null) }}
-  consumer_check: ${{ sequence[inputs.selected].outputs.?consumer_check.orValue(null) }}
+  result: ${{ sequence.workflow.outputs.?result.orValue(null) }}
+  summary: ${{ sequence.workflow.outputs.summary }}
+  artifact_refs: ${{ sequence.workflow.outputs.artifact_refs }}
+  merge: ${{ sequence.workflow.outputs.merge }}
+  publication: ${{ sequence.workflow.outputs.publication }}
+  queue_publication: ${{ sequence.workflow.outputs.queue_publication }}
+  work_kind: ${{ sequence.workflow.outputs.work_kind }}
+  children: ${{ sequence.workflow.outputs.?children.orValue({}) }}
+  reviews: ${{ sequence.workflow.outputs.?reviews.orValue([]) }}
+  declined: ${{ sequence.workflow.outputs.?declined.orValue(null) }}
+  withdrawal: ${{ sequence.workflow.outputs.?withdrawal.orValue(null) }}
+  consumer_check: ${{ sequence.workflow.outputs.?consumer_check.orValue(null) }}

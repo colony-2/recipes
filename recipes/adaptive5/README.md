@@ -3,7 +3,7 @@
 [adaptive5.yaml](adaptive5.yaml) is the entry point. Read its states in
 order to see each prompt, its allowed outcomes and where they lead. Two smaller
 workflows handle a [batch of cell requests](cells.yaml) and [one discussion](discuss.yaml).
-The public [build entry point](../../build.yaml) selects Adaptive5 by default.
+The public [build entry point](../../build.yaml) runs Adaptive5 for every new build.
 
 To try a question with the pinned c2j, run
 
@@ -15,6 +15,11 @@ c2j submit --advanced-recipe-file ./recipes/adaptive5/adaptive5.yaml --title "Pr
 **Implementation proceeds to merge and publication automatically.** Use a
 disposable cell for experiments. Queue receivers and child jobs load recipes
 from the source repository and ref, so those files must be available there.
+
+The public build rejects reserved releases, direct merges, recovery by job ID,
+custom legacy iteration limits and delivery grants for a different branch or
+effect. Use an older pinned build for those workflows. Use `retry_limit` for
+progress checks in Adaptive5.
 
 ## Upgrading a running job
 
@@ -145,4 +150,4 @@ a cross-cell child job, a queue receiver and real cell hooks.
 The [Git upgrade tests](../../recipe-tests/checks/workflow_upgrade.py) run
 against a local mirror with immutable sender and receiver commits. Run
 `python3 recipe-tests/checks/workflow_upgrade.py --out-dir /tmp/upgrade-tests`
-to exercise both generations of senders.
+to exercise the Adaptive4 handoff contract and Adaptive5's own upgrade path.

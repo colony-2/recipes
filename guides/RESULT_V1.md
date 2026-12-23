@@ -38,8 +38,10 @@ outputs:
 
 For a text answer, supply only `summary`. The helper rejects blank text, keeps the first occurrence of each selected alias and omits unresolved aliases. Check that every required deliverable exists before completion. The producer knows which files are essential.
 
-## Adaptive4
+## Adaptive5
 
-The owner writes the recap in the instruction for [Finish](../recipes/adaptive4/activities/finish.yaml) and lists any supporting documents in reading order. A blank recap returns to the owner for correction. With no explicit selection, Finish uses the current primary report and described supporting documents under `review/`. It checks that each reference still matches the current packet before using its title. An explicitly requested patch accompanies the answer. Withdrawal preserves the source of the decision and skips automatic report selection.
-
-This final activity needs no extra model call. An outer recipe such as [build](../build.yaml) must forward the result and artifact references together. The [native tests](../recipe-tests/adaptive4/result.test.yaml) exercise the public entrypoint.
+Answers and supporting files appear in the answer review. Implementation
+results use the owner's summary and selected files after delivery.
+The [build entry point](../build.yaml) forwards the result and artifact
+references together. The [delivery tests](../recipe-tests/adaptive5/delivery.test.yaml)
+exercise the public entry point.

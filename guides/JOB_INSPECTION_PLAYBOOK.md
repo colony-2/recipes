@@ -121,11 +121,9 @@ export a snapshot into scratch, select useful artifacts or an explicit patch,
 and supply a corrected handoff to a fresh job. Downloading or attaching a patch
 does not apply it; the next writable task reviews, applies, and retests it.
 
-Validated with the repository's pinned c2j v0.0.124. The native
-`recipe-tests/adaptive/inspection-recovery.test.yaml` exercises task discovery,
-exact fields, missing-field handling, failed-task diagnostics, artifact downloads,
-snapshot recovery, parent artifact retrieval without submission permission,
-selective file delivery, and final outputs using task credentials.
+The [original inspection tests](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipe-tests/adaptive/inspection-recovery.test.yaml)
+exercised task discovery, exact fields, failed-task diagnostics and snapshot
+recovery with c2j v0.0.124.
 
 ## Choose a restart point
 
@@ -137,9 +135,9 @@ task inspection and snapshot recovery.
 Use native restart when rerunning an eligible scope with its recorded execution
 prefix addresses the problem. Use selective snapshot salvage (above) to recover
 saved files into a fresh execution, reviewing and retesting the selected patch.
-Recipes `resume_from` carries prior approval and scope after the recipe checks
-the actual decision and original assignment; it restores neither history nor
-files automatically. Preserve those checks and the receiver's handoff.
+Adaptive5 rejects `resume_from`. For running jobs, check the
+[workflow upgrade path](../recipes/adaptive5/README.md#upgrading-a-running-job).
+For jobs pinned to earlier builds, check that revision's recovery rules.
 
 The prior approval and receiver-authored handoff may belong to an earlier parent.
 Inspect that attempt's latest status and human feedback before selecting files.
@@ -148,7 +146,7 @@ approval when they differ. The coordinator waits for active work and reuses a
 successful result; it does not import the earlier parent's coordination history.
 Consult when the assignment changes or agreement is unclear, rather than merely
 to recreate records. The receiving build still checks approval against the current
-assignment. See [Adaptive3 recovery guidance](../recipes/adaptive3/README.md).
+assignment. See [Adaptive5 handoffs](../recipes/adaptive5/README.md#upgrading-a-running-job).
 
 Check `c2j self`, actual command help, and matching task helper capability on the
 supplied route. Parent help or a successful exit alone does not establish support:

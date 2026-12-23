@@ -10,12 +10,9 @@ practices without redefining ownership.
 
 ## Guidance and skills
 
-For Adaptive4, the default build, start with the [principles](guides/adaptive4/PRINCIPLES.md)
-and [activity reference](recipes/adaptive4/README.md). Keep included recipes, local
-operations and worker selectors self-contained in the Adaptive4 distribution.
-
-For Adaptive3 design, changes or audits, start with the [principles and primitives](guides/adaptive3/PRINCIPLES.md).
-They describe what we want. Compare the job’s pinned recipe and receipts to learn what happened.
+Start with [Adaptive5](recipes/adaptive5/README.md) for the public build.
+For an older job, compare the recipe at its pinned revision with its receipts.
+Use the guides from that same revision for retired workflows.
 
 For recipe changes, use [general improvement guidance](guides/RECIPE_IMPROVEMENT_GUIDE.md).
 The [documentation map](guides/README.md) points to authoring, operation, scope,
@@ -103,7 +100,7 @@ You should start any work by reviewing the existing recipe yaml files under `/sr
 
 
 ## Key Software Development Concepts
-Use the parts of the development process that the assignment needs. The Adaptive4 owner chooses the next activity and C2 records the result.
+Use the parts of the development process that the assignment needs. Adaptive5 routes each owner result to the next activity.
 
 - triage: determining the validity of a request, it's appropriateness to the current cell versus others
 - requirements: iterative definition of the key outcomes/requirements

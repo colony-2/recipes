@@ -4,7 +4,7 @@
 
 | Task | First step |
 |---|---|
-| Understand who decides what in Adaptive4 | Read the [design principles](https://github.com/colony-2/recipes/blob/main/guides/adaptive4/PRINCIPLES.md) or look up an [owner operation](https://github.com/colony-2/recipes/blob/main/recipes/adaptive4/README.md). |
+| Understand the current workflow | Read the [Adaptive5 activity guide](../recipes/adaptive5/README.md). |
 | Find your cell and permissions | Run `c2j self --json`. Read the assignment. Look in root PURPOSE.md for ownership and AGENTS.md for local practice. |
 | Find edits or attachments | Code goes in the managed worktree. Inspect inbox/work/. Put selected review files in outbox/review/. |
 | Use Docker or KVM | Run `c2j execution bases` to see declared worker configurations. For a Docker check use `execution_needs: {base: 'ubuntu*', capabilities: [docker]}`. An authorized diagnostic submission can use `--require-base 'ubuntu*' --require-capability docker`. |
@@ -164,7 +164,7 @@ Use the normal build or inline consultation for owner work. Internal activity
 includes need a containing lifecycle and caller-authorized secret inputs; copying
 one into a custom recipe does not provide those. Before using a foreign include,
 check its reuse guide. Adaptive's guide is at
-https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/recipes/adaptive4/README.md#reuse-and-testing
+https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/recipes/adaptive5/README.md
 and c2j's node-permission guide is at
 https://raw.githubusercontent.com/colony-2/c2j/refs/heads/main/GUIDE-Node-Permissions.md
 A denied secret

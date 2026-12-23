@@ -15,7 +15,7 @@ the checkout, even when c2ops has installed a copy of this skill outside it.
 
 ## Select the references you need
 
-- For Adaptive3, start with `guides/adaptive3/PRINCIPLES.md` for the intended behavior.
+- Read `recipes/adaptive5/README.md` for current behavior. For retired workflows, read the guide at the job’s pinned revision.
   Compare it with the job’s pinned recipe and the decisions people actually saw.
 - For general recipe decisions and ownership, use `PURPOSE.md` and
   `guides/RECIPE_IMPROVEMENT_GUIDE.md`.

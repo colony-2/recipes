@@ -2,7 +2,7 @@
 
 Use `recipes/go-release.yaml` from the consuming repository's **post-merge**
 publish hook. Pin a reviewed Recipes commit; see the [thin hook](../../examples/build-hooks/go-release-publish.yaml).
-The example reads Adaptive4's runner-provided `c2-original-request.txt` Publish
+The example reads Adaptive5's runner-provided `c2-original-request.txt` Publish
 document and treats the exact original build prompt `Release Go artifacts` as
 explicit intent. Titles, owner instructions, and near matches do not count.
 Ordinary work, unrecoverable original intent, and batches with more than one

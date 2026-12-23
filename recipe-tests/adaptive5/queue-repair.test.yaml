@@ -1,0 +1,59 @@
+recipe: ../../recipes/adaptive4/processes/merge-queue-repair.yaml
+cases:
+- &repair
+  id: isolated-conflict-repair
+  type: integration_case
+  runtime:
+    backend: sqlite
+    cells:
+      root:
+        files: {README.md: Project}
+        file_sources:
+          recipes/adaptive4/merge-queue: ../../recipes/adaptive4/merge-queue
+  inputs:
+    base: abc
+    branch: main
+    earlier: []
+    conflict: {previous_head: abc, changeid: change}
+    artifacts:
+      change.diff: {name: change.diff, kind: value, format: text, value: Original edit}
+      change.log: {name: change.log, kind: value, format: text, value: Conflict details}
+      change.paths: {name: change.paths, kind: value, format: text, value: README.md}
+  mocks:
+    includes: &replay
+      root/[0]:
+      - mode: return
+        outputs: {assembly: {head: abc}, artifacts: {}}
+    ops:
+    - &check {match: {op: command_execution}, behavior: {mode: passthrough}}
+    - match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior: &resolve
+        mode: return
+        outputs: &turn {status: completed, output_schema_valid: true, response: {status: resolved, summary: Mechanical reapplication.}}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Repair}}
+    - match: {selector: ./recipes/adaptive4/merge-queue}
+      behavior:
+        mode: return
+        outputs: {result: {}}
+        artifacts: {repair.diff: Applied., repair.txt: Checked.}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.endsWith('/adaptive5-turn/edit') && !has(c.inputs.inputs.session) &&
+        c.artifacts['original.diff']=='Original edit' && c.artifacts['conflict.log']=='Conflict details' &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/original.diff')) &&
+      outputs.repair.base=='abc' && has(outputs.repair.patch) && has(outputs.repair.evidence)
+- <<: *repair
+  id: uncertain-repair-produces-no-patch
+  mocks:
+    includes: *replay
+    ops:
+    - *check
+    - match: *agent
+      behavior:
+        <<: *resolve
+        outputs: {<<: *turn, response: {status: uncertain, summary: Needs a design decision.}}
+  assertions:
+  - {type: cel_true, expr: "size(outputs.repair)==0 && size(calls)==2"}

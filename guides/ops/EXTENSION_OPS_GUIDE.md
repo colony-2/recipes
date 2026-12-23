@@ -12,7 +12,7 @@ optional_inputs:
 
 An absent key leaves the manifest default in effect. A present value is passed
 to the extension. Normalize legacy empty strings before lookup if your caller
-treats them as omission. [Adaptive3 agent calls](../../recipes/adaptive3/agent.yaml)
+treats them as omission. See [the Adaptive5 owner turn](../../recipes/adaptive5/turn.yaml).
 
 ## Overview
 

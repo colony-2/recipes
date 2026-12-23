@@ -6,8 +6,8 @@ describes this cell's responsibilities.
 
 ## Build
 
-[`build.yaml`](build.yaml) starts [Adaptive5](recipes/adaptive5/README.md) by
-default. One owner answers questions, explores options, plans with the requester
+[`build.yaml`](build.yaml) starts [Adaptive5](recipes/adaptive5/README.md) for new
+builds. One owner answers questions, explores options, plans with the requester
 and implements changes. A separate reviewer checks the work. After verification,
 implementation proceeds to the merge queue and configured publication.
 
@@ -17,9 +17,9 @@ c2j submit --advanced-recipe-file ./build.yaml --title "Project layout" \
 ```
 
 The [public inputs](build.yaml) support documents, model and reasoning overrides,
-verification and a threshold for repeating review. A reserved release, direct
-merge, recovery from another job, a custom iteration limit or a mismatched
-delivery grant retains the [Adaptive4 workflow](recipes/adaptive4/README.md).
+verification, review size, negotiation limits and retries. Unsupported legacy
+options fail before work starts. For a reserved release, direct merge or
+job-ID recovery, use a pinned older revision that supports those controls.
 
 To switch a running job, see [workflow upgrades](recipes/adaptive5/README.md#upgrading-a-running-job).
 A change to the default leaves running jobs on their pinned revisions.
@@ -34,9 +34,9 @@ explains invocation, evidence, planning, tests, and later observation.
 
 Repository hooks live under `.c2/recipes/hooks/build/`. See the
 [hook guide](guides/BUILD_HOOKS_USER_GUIDE.md) and
-[examples](examples/build-hooks/README.md). Package requests use the explicit
-reference/probe contract and the configured package approval policy; accepted
-changes are validated before adoption.
+[examples](examples/build-hooks/README.md). Adaptive5 uses verify and publish.
+The [Go release recipe](recipes/go-release/README.md) can run from the publish
+hook. The [question recipe](ask.yaml) remains available independently.
 
 ## Cell creation
 
@@ -50,10 +50,6 @@ Creation alone does not complete the original feature request.
 See [creation behavior and failure handling](recipes/create/README.md).
 
 The helpers still needed by creation remain in [`recipes/kernel/`](recipes/kernel/README.md).
-The old heavy/light build, ticket/job workflows, superpowers family, and their
-exclusive helpers and tests have been removed.
-The retained Adaptive workflow and shared
-helpers live in `recipes/adaptive/`. Adaptive2 has been retired.
 
 ## Tests
 
@@ -64,19 +60,19 @@ with `bash scripts/install-c2j.sh /tmp/recipes-c2j` and put `/tmp/recipes-c2j/bi
 first on `PATH`; see [native testing](guides/NATIVE_RECIPE_TESTING.md).
 
 ```sh
-c2j test run --directory . --case-timeout 10m --out-dir .c2/test-results
+bash scripts/test-recipes.sh /tmp/recipes-results
 ```
 
-Deterministic suites mock model responses and declare human answers while exercising
-native artifacts, Git, reviews, child jobs and publication. Public build coverage
-lives in `recipe-tests/adaptive5/`. Previous-generation regressions have their own fixtures.
-Older Adaptive and shared-helper regressions live in `recipe-tests/adaptive/`.
-Creation coverage is in `recipe-tests/`. Documentation examples are also discovered. Live model/skill checks
-are opt-in with `--include-live` and require configured authentication.
+CI and the Recipes verify hook run the [Adaptive5 checks](recipe-tests/adaptive5/statements.md).
+These cover the build, handoffs, review, merge queue, publication and upgrades.
+The tests script model responses and exercise real local Git repositories.
+Run a standalone recipe's own suite explicitly when changing it.
 
-See [retirement expectations](recipe-tests/retirement-statements.md),
-[coverage ownership](guides/NATIVE_TEST_MIGRATION.md), and
-[the cleanup assessment](guides/ASSESSMENT_LEGACY_WORKFLOW_REMOVAL.md).
+```sh
+c2j test run --file recipe-tests/create.test.yaml
+c2j test run --file recipe-tests/ask.test.yaml
+c2j test run --file recipe-tests/go-release.test.yaml
+```
 
 ## Authoring
 

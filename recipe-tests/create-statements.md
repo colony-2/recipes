@@ -24,15 +24,10 @@ seeded repository references, scripted model/review decisions and local Git.
 | P0 | Integration / Native | `create.yaml` → `creation-publication.test.yaml` | Creation preserves root configuration bytes, tree and history with absent dependents, legacy dependents and unrelated settings. |
 | P0 | Integration / Native | `create.yaml` → `creation-publication.test.yaml` | An independent concurrent root writer's exact advancement survives creation without root publication, refresh or a publication gate. |
 | P0 | Integration / Native, grants | `recipes/create/register-cell.yaml` → `cell-registration.test.yaml` | Same-request retries preserve registration identity; conflicting identities and foreign owners fail without replacing original diagnostics. |
-| P0 | Integration / Native, grants | `recipes/create/register-cell.yaml` → `adaptive/permissions.test.yaml` | Creation authority remains confined to registration and unavailable to model operations or sibling commands. |
 | P0 | Integration / Native, grants | `recipes/create/publish.yaml` → `creation-permissions.test.yaml` | Registration without submission authority cannot initialize a repository or report readiness. |
 | P0 | Integration / Native | `recipes/create/publish.yaml` → `registered-cell-publication.test.yaml` | Repository assertions reject mismatched identities before initialization while retaining registration evidence. |
 | P0 | Integration / Native, Git | `recipes/create/initialize.yaml` → `create-handoff.test.yaml` | Initial publication preserves exact approved PURPOSE bytes, independent initial history and configured author and committer. |
 | P0 | Integration / Native, Git | `recipes/create/initialize.yaml` → `create.test.yaml` | Existing destination branches fail initialization without overwriting history or reporting readiness. |
-| P0 | Integration / Native | `recipes/adaptive/route-target.yaml` → `creation-routing.test.yaml` | The router accepts matching successful publication with merged true and an empty merged_hash and permit continuation. |
-| P0 | Integration / Native | `recipes/adaptive/route-target.yaml` → `creation-routing.test.yaml` | The router rejects incomplete, failed, cancelled, timed-out and mismatched results, including targets already present in the registry. |
-| P0 | Integration / Native | `recipes/adaptive/route-target.yaml` → `creation-routing.test.yaml` | Creation's empty hash is never passed to thinpackrebase. |
-| P1 | Integration / Native | `recipes/adaptive/prompts.yaml` → `creation-routing.test.yaml` | Creation instructions request names, repository identities and exact purposes without promising root configuration approval or catalog edits. |
 
 Publication diagnostics and partial results have additional
 [expectations](creation-publication-statements.md).

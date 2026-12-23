@@ -3,9 +3,9 @@
 | Expected outcome | Importance / kind / dependencies | Evidence files |
 | --- | --- | --- |
 | An ordinary merge reaches the installed publish hook and skips without accessing release secrets, preparing artifacts, or reserving a tag. | Critical · integration · c2j | `go-release.test.yaml`, `fixtures/go-release-publish-cases.yaml` |
-| An exact original release prompt reaches the disabled npm gate despite title or owner text, and fails before any release write. | Critical · integration · c2j and local Git | `fixtures/go-release-routing.cases.yaml` |
-| Near matches, title-only intent, owner instructions and caller documents cannot turn ordinary work into a release. | Critical · integration · c2j | `fixtures/go-release-routing.cases.yaml` |
-| The native main ref and configured short name prove the same checkout; other branches and non-branch refs fail before reservation. | Critical · integration · c2j and local Git | `fixtures/go-release-routing.cases.yaml`, `test_go_release.py` |
+| An exact original release prompt reaches the disabled npm gate despite title or owner text, and fails before any release write. | Critical · integration · c2j and local Git | `adaptive5/delivery.test.yaml`, `fixtures/go-release-publish-cases.yaml` |
+| Near matches, title-only intent, owner instructions and caller documents cannot turn ordinary work into a release. | Critical · integration · c2j | `adaptive5/delivery.test.yaml`, `fixtures/go-release-publish-cases.yaml` |
+| The native main ref and configured short name prove the same checkout; other branches and non-branch refs fail before reservation. | Critical · integration · c2j and local Git | `test_go_release.py` |
 | Queued publication preserves a single accepted original prompt without promoting rejected, conflicting or mixed-batch intent. | Critical · unit · Python | `test_merge_queue.py` |
 | A mismatching checkout, origin, branch or fixed npm manifest version cannot reserve a tag. | Critical · integration · local Git | `test_go_release.py` |
 | The verified merge remains the release source after branch advancement; active releases serialize and stable tags advance numerically. | Critical · integration · local Git | `test_go_release.py` |

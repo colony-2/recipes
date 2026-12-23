@@ -98,11 +98,9 @@ The metadata implementation matches the inspected source
 “unreleased” wording is stale. This establishes a support floor, not deployed
 fleet eligibility or activation of the retained kernel policy above.
 
-Adaptive3 sends complete checked producer descriptors directly to native input;
-it does not use the kernel annotation collector or its activation policy. See
-[adaptive3 document details](adaptive3/DOCUMENT_DETAILS.md). Its workers and
-form-serving integrations need v0.0.117 or a later compatible runtime. Cortex's
-inspected pin qualifies; deployed fleet versions still need operator verification.
+[Adaptive5 reviews](../recipes/adaptive5/review.yaml) send documents and an
+optional overview directly through the shared review form builder. The kernel
+annotation policy below applies to workflows that use that collector.
 
 Before activating the retained kernel's annotated variant:
 

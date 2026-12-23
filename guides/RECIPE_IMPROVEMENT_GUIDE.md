@@ -6,9 +6,8 @@ Read [PURPOSE.md](../PURPOSE.md) for ownership and use the
 [documentation map](README.md) to select the relevant contracts and tools.
 An audit is one way to find work; it is not a prerequisite to every recipe edit.
 
-For Adaptive3, use the [design principles and primitives](adaptive3/PRINCIPLES.md)
-to judge a proposed change. Use the [operation reference](adaptive3/DELEGATE_ORCHESTRATION.md)
-to locate the handoff or decision it affects.
+For changes to the public build, start with the [Adaptive5 activities](../recipes/adaptive5/README.md)
+and [behavior checks](../recipe-tests/adaptive5/statements.md).
 
 ## Principles
 
@@ -71,4 +70,4 @@ Recipes must not impose execution timeouts through metadata, operation inputs,
 command flags or embedded code. Use supported omission; runtime defaults, authority
 bounds and cancellation remain. See the [authoring policy](RECIPE_AUTHORING_GUIDE.md#execution-timeouts).
 
-For an iteration, retry or search heuristic, trace exhaustion through the public caller. Return evidence and remaining options to the delegate. Test the boundary, the authorized next attempt and the human decision when automatic recovery runs out. See [Adaptive3 iteration and recovery](adaptive3/PRINCIPLES.md#iteration-and-recovery).
+For an iteration, retry or search heuristic, trace exhaustion through the public caller. Return evidence and remaining options to the owner. Test the boundary, the authorized next attempt and the human decision when automatic recovery runs out. See [Adaptive5 retry checks](../recipes/adaptive5/retry.yaml).

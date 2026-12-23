@@ -1,0 +1,164 @@
+recipe: ../../recipes/adaptive4/continue.yaml
+cases:
+- id: preflight-accepts-additions-without-running-work
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff: &handoff
+      check_only: true
+      decision: {selected: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+      state: &seed
+        owner_session: true
+        request: Explain the lookup.
+        agent_settings: {}
+        last: {status: ready, summary: Found the answer.}
+        record:
+          parent_request: true
+          documents: {}
+          settings: {}
+          work: {status: ready}
+          kind: explanation
+          source: direction
+          sessions: {planning: {tag: plan}, implementation: {tag: impl}, assessor: {tag: reviewer}, future_role: {tag: other}}
+        session: {tag: delegate}
+        visits: 7
+        max_iterations: 4
+        target_directory: .
+        require_verification: false
+        merge_queue: true
+        resume_from: ''
+        added_field: extra
+  assertions:
+  - {type: output_equals, path: status, value: ready}
+  - {type: cel_true, expr: 'size(calls)==0'}
+- id: incompatible-receiver-declines-before-work
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff:
+      <<: *handoff
+      check_only: false
+      state: {owner_session: true, visits: 7}
+  assertions:
+  - {type: output_equals, path: status, value: declined}
+  - {type: cel_true, expr: "outputs.reason.contains('session') && size(calls)==0"}
+- id: native-upgrade-continues-in-adaptive5
+  type: integration_case
+  runtime:
+    cells:
+      root:
+        files: {README.md: Notes}
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - node_path: adaptive4-continuation/next_owner/adaptive5/answer/answer/adaptive5-review/show
+      actor: {kind: human, id: requester}
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  inputs: {handoff: {<<: *handoff, check_only: false}}
+  mocks:
+    ops:
+    - match: &codex {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior: &turn
+        mode: return
+        outputs: &ok {status: completed, output_schema_valid: true, response: {outcome: answer, answer: Found the lookup.}}
+        effects: {objects: {session: {type: c2ops.codex.session/v1, metadata: {label: New owner}}}}
+    - match: {selector: ./recipes/review-v2}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && outputs.result.summary=='Found the lookup.' &&
+      outputs.result.presentation.summary==outputs.result.summary && outputs.result.withdrawal==null &&
+      calls.exists(c,c.node_path.endsWith('/triage/triage/adaptive5-turn/read') && !has(c.inputs.inputs.session) &&
+        c.inputs.inputs.prompt.contains('Explain the lookup.') && c.inputs.inputs.prompt.contains('Found the answer.') &&
+        'continuation/adaptive4.json' in c.artifacts)
+- id: native-upgrade-preserves-release-hold
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff:
+      <<: *handoff
+      state:
+        <<: *seed
+        record: {reserve_release: true, settings: {}, documents: {}}
+  assertions:
+  - {type: cel_true, expr: "outputs.status=='declined' && outputs.reason.contains('release') && size(calls)==0"}
+- id: decline-unrecognized-sender
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff: {<<: *handoff, state: {<<: *seed, owner_session: false}}
+  assertions:
+  - {type: cel_true, expr: "outputs.status=='declined' && size(calls)==0"}
+- id: decline-pending-landing
+  type: integration_case
+  runtime: {}
+  inputs:
+    handoff:
+      <<: *handoff
+      state:
+        <<: *seed
+        record: {settings: {}, documents: {}, integration: {submission_uncertain: true}}
+  assertions:
+  - {type: cel_true, expr: "outputs.status=='declined' && outputs.reason.contains('landing') && size(calls)==0"}
+- id: native-upgrade-rejoins-a-saved-child
+  type: integration_case
+  runtime:
+    cells:
+      root:
+        files: {README.md: Notes}
+        file_sources:
+          recipes/adaptive4/merge-queue: ../../recipes/adaptive4/merge-queue
+      storage: {files: {README.md: Saved notes}}
+  inputs:
+    handoff:
+      <<: *handoff
+      check_only: false
+      state:
+        <<: *seed
+        record:
+          parent_request: true
+          documents: {}
+          settings: {}
+          source: direction
+          kind: explanation
+          agreements:
+          - {cell: storage, thread: notes, job: original, assignment: Explain note lookup., documents: {}, support: {}}
+  mocks:
+    ops:
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: simple, answer: null}}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: wait, ids: [original], summary: Collect the lookup.}}}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {job_id: original, status: completed, outputs: {summary: Found the answer.}}}
+    - &complete
+      match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: complete, ids: [], summary: Collected.}}}
+    - *complete
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {summary: Reviewed.}}, artifacts: {review/comments.yaml: '[]'}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {summary: Answered.}}, artifacts: {review/response.md: Ready.}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: merge, summary: Ready.}}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {summary: No changes.}}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {title: Lookup, summary: Found the answer., description: Collected.}}}
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {op: rebase}
+      behavior: {mode: passthrough}
+    - match: {selector: ./recipes/adaptive4/merge-queue}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && outputs.result.summary.startsWith('Found the answer.') &&
+      !calls.exists(c,c.op=='recipes.run') &&
+      calls.exists(c,c.node_path.contains('/triage/') && c.inputs.inputs.prompt.contains('"job":"original"')) &&
+      calls.exists(c,c.op=='recipe.await_result_soft' && c.inputs.target.job=='original') &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Found the answer.'))
