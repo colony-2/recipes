@@ -100,8 +100,13 @@ session during the exchange. After `negotiation_limit` assessments without
 agreement (default 3), the requester sees the dialogue and both sides' files.
 They can drop the dependency or give guidance for another bounded exchange.
 
-Only an agreed bug or feature starts a child job, using the latest body and
-that request's evidence. C2 remembers IDs, submits the batch before waiting
+Only an agreed bug or feature starts a child job. The receiving owner resumes
+its final negotiation session there, with the agreed request and its evidence.
+Its first task is `initial_plan`, followed by the usual AskMe alignment and
+implementation. The requesting owner keeps its own session in the parent job.
+An ordinary request without a negotiation checkpoint still starts in triage.
+
+C2 remembers IDs, submits the batch before waiting
 and collects every `need: now` job plus any IDs the owner explicitly names.
 Dropped requests never start a job or a wait. Use the separate
 [cell creation workflow](../../create.yaml) to add a cell.

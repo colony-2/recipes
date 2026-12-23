@@ -180,17 +180,17 @@ cases:
     backend: sqlite
     cells:
       root: *root
-      storage:
-        files: {README.md: Storage}
-        file_sources:
-          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
-          recipes/review-v2.py: ../../recipes/review-v2.py
+      storage: *root
+    extension_manifests:
+      &question_set 'git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e': fixtures/askme-question-set/op.yaml
+    config: {ask_model: fixture-model}
+    secrets: {ask_api_key: synthetic-key}
     responses:
-    - node_path: adaptive5/answer/answer/adaptive5-review/show
+    - node_path: adaptive5/plan_alignment/plan_alignment/adaptive5-plan/alignment/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: done, feedback: '', settings: {}, attachments: []}
+      response: {direction: submit, feedback: Check restarts., settings: {q0: '0'}, attachments: []}
   inputs:
-    build_inputs: {type: build, prompt: Update our write marker.}
+    build_inputs: {type: build, prompt: Update our write marker., model: fixture, reasoning_effort: high}
   mocks:
     ops:
     - *triage
@@ -220,7 +220,51 @@ cases:
     - match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {outcome: answer, answer: Fixed upstream in the meantime.}}
+        outputs: {<<: *reply, response: {summary: Flush on write.}}
+        artifacts: {plan/index.md: Flush before acknowledging writes.}
+        effects: *owner
+    - match: {selector: *question_set}
+      behavior:
+        mode: return
+        outputs:
+          packet:
+            schema_version: 1
+            packet_id: '1a086c5d601a4b77b59da9d4ea7d7d30'
+            exploration:
+              settings: {depth: 1, target_questions: 8, max_questions: 16, max_requests: 24, timeout_seconds: 600, token_targets: {}}
+              stop_reason: frontier_closed
+              audit_status: provider_audited
+              branches: []
+              budget_reasons: []
+              requests_started: 2
+              reported_tokens: {input: null, cached_input: null, output: null}
+              missing_usage_attempts: {input: 2, cached_input: 2, output: 2}
+            questions:
+            - id: guarantee
+              version: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+              topic: Durability
+              why: Choose which writes must survive a restart.
+              sources: [plan-0.md]
+              priority: 3
+              text: Which writes need the guarantee?
+              options: [{id: sent, label: Acknowledged writes}, {id: all, label: All writes}]
+              requires: []
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: impl, summary: Acknowledged writes.}}
+        artifacts: {plan/index.md: Verify acknowledged writes survive restart.}
+        effects: *owner
+    - *implement
+    - *clean
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {summary: Writes now survive restart., title: Keep writes, description: Flush before acknowledging.}}
         effects: *owner
     - match: {selector: ./recipes/review-v2}
       behavior: {mode: passthrough}
@@ -239,12 +283,21 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      outputs.children.writes.status=='completed' && outputs.children.writes.summary.contains('Fixed upstream') &&
+      outputs.children.writes.status=='completed' && outputs.children.writes.summary.contains('Writes now survive restart.') &&
       calls.exists(c,c.cell=='storage' && c.node_path.contains('/target/') && c.job_id!=outputs.children.writes.job &&
         c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' && !('evidence/local.md' in c.artifacts)) &&
-      calls.exists(c,c.cell=='storage' && c.node_path.contains('/triage/') && c.job_id==outputs.children.writes.job &&
+      !calls.exists(c,c.job_id==outputs.children.writes.job && c.node_path.contains('/triage/')) &&
+      calls.exists(c,c.cell=='storage' && c.node_path.contains('/initial_plan/') && c.job_id==outputs.children.writes.job &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/target/'))[0].outputs.session &&
+        c.inputs.inputs.model=='fixture' && c.inputs.inputs.reasoning_effort=='high' &&
         c.inputs.inputs.prompt.contains('Agent root prompted:') && c.inputs.inputs.prompt.contains('Preserve writes on restart.') &&
         c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' &&
         c.artifacts['round-1/target/evidence/notes.md']=='Look at sync.' && !('evidence/local.md' in c.artifacts)) &&
-      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Fixed upstream')) &&
-      outputs.publication.status=='passed'
+      calls.exists(c,c.cell=='storage' && c.node_path.contains('/iterate_plan/') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/initial_plan/'))[0].outputs.session &&
+        c.artifacts['plan/qa.md'].contains('Acknowledged writes') && c.artifacts['plan/qa.md'].contains('Check restarts.')) &&
+      calls.exists(c,c.cell=='storage' && c.node_path.contains('/implement/') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/iterate_plan/'))[0].outputs.session) &&
+      calls.exists(c,c.cell=='root' && c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Writes now survive restart.') &&
+        c.inputs.inputs.session==calls.filter(t,t.cell=='root' && t.node_path.contains('/implement/'))[0].outputs.session) &&
+      outputs.publication.status=='passed' && repositories.storage.files['marker.txt']=='done\n'
