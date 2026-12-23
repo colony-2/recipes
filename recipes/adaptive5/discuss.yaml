@@ -1,0 +1,155 @@
+id: adaptive5-discuss
+# One request, two checkpoints. Only the requester's checkpoint leaves this discussion.
+inputs:
+  agent: ${{ inputs.agent }}
+  owner: ${{ inputs.owner }}
+  request: ${{ inputs.request }}
+  files: ${{ inputs.files }}
+  limit: >-
+    ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
+vars:
+  # Preserve both owners' attachments even when they reuse a filename.
+  evidence: |-
+    . as [$prior,$new,$round,$role] | $prior + ($new | with_entries(
+      .key="round-"+($round|tostring)+"/"+$role+"/"+.key | .value.name=.key))
+state:
+  initial: evaluate
+  states:
+    evaluate:
+      inputs:
+        agent: ${{ inputs.agent }}
+        request: ${{ inputs.request }}
+        round: ${{ state_output('evaluate','round',0)+1 }}
+        session: ${{ state_output('evaluate','session',{}) }}
+        files: ${{ transition.payload.?files.orValue(inputs.files) }}
+        text: ${{ transition.payload.?text.orValue(inputs.request.body) }}
+        history: ${{ transition.payload.?history.orValue('# '+inputs.request.title) }}
+      sequence:
+      - id: target
+        workspace: {cell: "${{ inputs.request.cell }}"}
+        include: ./turn.yaml
+        inputs:
+          session: ${{ inputs.session }}
+          agent: ${{ inputs.agent }}
+          documents: >-
+            ${{ jq([inputs.files, {'request.md':{'name':'request.md','format':'text','kind':'value','value':inputs.text} }],'add') }}
+          prompt: |-
+            You own {{ inputs.request.cell }}. Cell {{ context.workflow.cell }} sent a ${{ inputs.request.kind=='bug' ? 'bug report' : 'feature request' }} titled “{{ inputs.request.title }}”.
+            Read {{ context.environment.op.inbox }}/request.md and supporting files. Check against your repository. Is the need real, yours to address and worth changing existing behavior?
+            Return agree for this scope or concerns with concrete evidence, impact and a smaller alternative where possible. Don't implement. Put shareable supporting files in {{ context.environment.op.outbox }}/evidence/.
+          schema:
+            type: object
+            additionalProperties: false
+            required: [outcome, summary]
+            properties:
+              outcome: {type: string, enum: [agree, concerns]}
+              summary: {type: string, minLength: 1}
+      outputs:
+        session: ${{ sequence.target.outputs.session }}
+        round: ${{ inputs.round }}
+        text: ${{ inputs.text }}
+        response: ${{ sequence.target.outputs.response }}
+        files: ${{ jq([inputs.files,sequence.target.outputs.evidence,inputs.round,'target'],vars.evidence) }}
+        history: |-
+          {{ inputs.history }}
+
+          ## Round {{ inputs.round }} — {{ context.workflow.cell }}
+
+          {{ inputs.text }}
+
+          ### {{ inputs.request.cell }}
+
+          {{ sequence.target.outputs.response.summary }}
+      transitions:
+      - {to: agreed, when: "outputs.response.outcome=='agree'"}
+      - {to: mediate, when: 'int(outputs.round) % int(inputs.limit)==0'}
+      - {to: respond, when: 'true'}
+    mediate:
+      inputs:
+        request: ${{ inputs.request }}
+        assessment: ${{ states.evaluate.outputs.response.summary }}
+        history: ${{ states.evaluate.outputs.history }}
+        files: ${{ states.evaluate.outputs.files }}
+      sequence:
+      - id: record
+        op: command_execution
+        const: true
+        artifacts:
+          ./: >-
+            ${{ jq([inputs.files,{'discussion.md':{'name':'discussion.md','format':'text','kind':'value','value':inputs.history} }],'add') }}
+        inputs:
+          run: cp -R "{{ context.environment.op.inbox }}/." "{{ context.environment.op.outbox }}/"
+      - id: ask
+        include: ./review.yaml
+        inputs:
+          title: "Resolve the request to {{ inputs.request.cell }} — {{ inputs.request.title }}"
+          summary: |-
+            {{ context.workflow.cell }} and {{ inputs.request.cell }} disagree. {{ inputs.assessment }}
+            What should change about this request, or should we handle it without this dependency?
+          primary: discussion.md
+          files: ${{ jq(sequence.record.artifacts,'with_entries(select(.key|startswith("_c2j/")|not))') }}
+          directions:
+          - {id: revise, label: Revise with my guidance, feedback_mode: required}
+          - {id: drop, label: Proceed without this request}
+      outputs:
+        reply: ${{ sequence.ask.outputs.reply }}
+      transitions:
+      - to: dropped
+        when: outputs.reply.direction=='drop'
+        payload: {reason: "Requester dropped the dependency. {{ outputs.reply.feedback }}"}
+      - to: respond
+        when: 'true'
+        payload: {guidance: "Requester guidance: {{ outputs.reply.feedback }}"}
+    respond:
+      include: ./turn.yaml
+      inputs:
+        agent: ${{ inputs.agent }}
+        session: ${{ state_output('respond','session',inputs.owner) }}
+        documents: ${{ states.evaluate.outputs.files }}
+        prompt: |-
+          {{ inputs.request.cell }} raised concerns about “{{ inputs.request.title }}”.
+          Current request: {{ states.evaluate.outputs.text }}
+          Concerns: {{ states.evaluate.outputs.response.summary }}
+          ${{ transition.payload.?guidance.orValue('') }}
+          Evaluate these independently against the goal and evidence. Return revise with the complete new request body, explaining the need and addressing the concerns, or drop with a local alternative and an empty request.
+          Summarize your reasoning. Put shareable evidence in {{ context.environment.op.outbox }}/evidence/. Implementation resumes separately.
+        schema:
+          type: object
+          additionalProperties: false
+          required: [outcome, summary, request]
+          properties:
+            outcome: {type: string, enum: [revise, drop]}
+            summary: {type: string, minLength: 1}
+            request: {type: string}
+      transitions:
+      - to: dropped
+        when: outputs.response.outcome=='drop'
+        payload: {reason: "${{ outputs.response.summary }}"}
+      - to: evaluate
+        when: 'true'
+        payload:
+          text: ${{ jq(outputs.response.request,'if test("[^[:space:]]") then . else error("Missing revised request") end') }}
+          files: ${{ jq([states.evaluate.outputs.files,outputs.evidence,states.evaluate.outputs.round,'requester'],vars.evidence) }}
+          history: |-
+            {{ states.evaluate.outputs.history }}
+
+            ${{ int(states.evaluate.outputs.round) % int(inputs.limit)==0 ? 'Requester guidance: '+states.mediate.outputs.reply.feedback : '' }}
+
+            ### {{ context.workflow.cell }} response
+
+            {{ outputs.response.summary }}
+    agreed:
+      sequence: []
+    dropped:
+      sequence: []
+      outputs:
+        reason: ${{ transition.payload.reason }}
+outputs:
+  session: ${{ state_output('respond','session',inputs.owner) }}
+  send: ${{ state_exists('agreed') }}
+  reason: ${{ state_output('dropped','reason','') }}
+  prompt: |-
+    ${{ inputs.request.kind=='bug' ? 'Bug report' : 'Feature request' }} from {{ context.workflow.cell }}.
+
+    {{ states.evaluate.outputs.text }}
+  files: ${{ states.evaluate.outputs.files }}

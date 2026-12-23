@@ -1,13 +1,19 @@
 schema_version: 2
 id: adaptive5-cells
 input_schema:
+  agent: {type: object, default_value: {}}
+  limit: {type: number, default_value: 3}
   revision: {type: string, default_value: ''}
   files: {type: artifact_map, required: true}
+  evidence: {type: artifact_map, default_value: {}}
   response: {type: object, required: true}
   jobs: {type: object, required: true}
   session: {type: checkpoint, object_type: c2ops.codex.session/v1}
 inputs:
+  agent: ${{ inputs.agent }}
+  limit: ${{ inputs.limit }}
   files: ${{ inputs.files }}
+  evidence: ${{ inputs.evidence }}
   response: ${{ inputs.response }}
   session: ${{ inputs.?session.orValue({}) }}
   jobs: ${{ inputs.jobs }}
@@ -30,6 +36,7 @@ state:
       inputs:
         env:
           INBOX: ${{ context.environment.op.inbox }}
+          REQUESTER: ${{ context.workflow.cell }}
           KNOWN: ${{ json_stringify(inputs.jobs) }}
           WAIT: ${{ json_stringify(inputs.response.?ids.orValue([])) }}
           OUTCOME: ${{ inputs.response.outcome }}
@@ -39,8 +46,11 @@ state:
           from pathlib import Path
           jobs, wait = json.loads(os.environ['KNOWN']), json.loads(os.environ['WAIT'])
           new = {}
-          for path in sorted((Path(os.environ['INBOX']) / 'requests').rglob('*')):
+          folder = Path(os.environ['INBOX']) / 'requests'
+          for path in sorted(folder.glob('*')):
               if path.is_dir():
+                  if not (folder / (path.name+'.md')).is_file():
+                      raise ValueError(f'No request for supporting files in {path.name}/')
                   continue
               lines = path.read_text().splitlines()
               if path.suffix != '.md' or lines[:1] != ['---'] or '---' not in lines[1:]:
@@ -49,14 +59,16 @@ state:
               r = yaml.safe_load('\n'.join(lines[1:end]))
               body = '\n'.join(lines[end+1:]).strip()
               if not body or not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r[k].strip()
-                      for k in ('id','title','cell','need','type')) or r['need'] not in ('now','later') or r['type'] not in ('create','feature','bug'):
+                      for k in ('id','title','cell','need','type')) or r['need'] not in ('now','later') or r['cell']==os.environ['REQUESTER']:
                   raise ValueError(f'Invalid cell request in {path.name}')
+              if r['type'] not in ('feature','bug'):
+                  raise ValueError(f'{path.name} must be a bug or feature request')
               key = r['id']
               if key in new:
                   raise ValueError(f'Duplicate request ID {key}')
               if key not in jobs:
-                  new[key] = dict(id=key, cell=r['cell'], title=r['title'], create=r['type']=='create',
-                                  prompt=f"{r['type']} request for {r['cell']}\n\n{body}")
+                  new[key] = dict(id=key, cell=r['cell'], title=r['title'], kind=r['type'],
+                                  body=body, support='requests/'+path.stem+'/')
               if r['need']=='now':
                   wait.append(key)
           if (os.environ['OUTCOME']=='wait' and not wait) or set(wait)-jobs.keys()-new.keys():
@@ -75,23 +87,41 @@ state:
         pending: ${{ inputs.requests.new.filter(r,!(r.id in inputs.jobs)) }}
         wait: ${{ inputs.requests.wait.filter(id,!(id in inputs.jobs) || !has(inputs.jobs[id].status)) }}
       transitions:
-      - {to: submit, when: size(outputs.pending)>0}
+      - {to: discuss, when: size(outputs.pending)>0}
       - {to: wait, when: size(outputs.wait)>0}
+    discuss:
+      include: ./discuss.yaml
+      inputs:
+        request: ${{ states.next.outputs.pending[0] }}
+        owner: ${{ state_output('discuss','session',inputs.session) }}
+        agent: ${{ inputs.agent }}
+        limit: ${{ inputs.limit }}
+        files: >-
+          ${{ jq([inputs.files,states.next.outputs.pending[0].support],
+            '.[1] as $prefix | .[0] | with_entries(select(.key|startswith($prefix)))') }}
+      transitions:
+      - {to: submit, when: outputs.send}
+      - to: next
+        when: 'true'
+        payload:
+          jobs: >-
+            ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.reason],
+              '.[0] + {(.[1]):{status:"withdrawn",summary:.[2]} }') }}
     submit:
       op: recipes.run
       workspace:
-        cell: &target >-
-          ${{ states.next.outputs.pending[0].create ? 'root' : states.next.outputs.pending[0].cell }}
+        cell: &target ${{ states.next.outputs.pending[0].cell }}
       inputs:
         git_ref: ${{ context.git.ref }}
         recipes:
         - cell_name: *target
-          name: >-
-            ${{ inputs.source + (states.next.outputs.pending[0].create ? '//create.yaml@' : '//recipes/adaptive5/adaptive5.yaml@') + inputs.ref }}
+          name: ${{ inputs.source + '//recipes/adaptive5/adaptive5.yaml@' + inputs.ref }}
           title: ${{ states.next.outputs.pending[0].title }}
-          inputs: >-
-            ${{ jq([states.next.outputs.pending[0],context.workflow.cell],
-              '.[1] as $cell | .[0] | {title,prompt} + (if .create then {} else {requester_cell:$cell} end)') }}
+          inputs:
+            title: ${{ states.next.outputs.pending[0].title }}
+            requester_cell: ${{ context.workflow.cell }}
+            prompt: ${{ states.discuss.outputs.prompt }}
+            documents: ${{ states.discuss.outputs.files }}
       transitions:
       - to: next
         when: 'true'
@@ -110,11 +140,13 @@ state:
         when: 'true'
         payload:
           jobs: >-
-            ${{ jq([states.next.outputs.jobs,states.next.outputs.wait[0],outputs.status,
+            ${{ jq([states.next.outputs.jobs,states.next.outputs.wait[0],
+              outputs.?outputs.orValue({}).?withdrawal.orValue(null)!=null ? 'withdrawn' : outputs.status,
               outputs.?outputs.orValue({}).?summary.orValue(outputs.?failure_message.orValue(''))],
               '. as [$jobs,$id,$status,$summary] | $jobs | .[$id]+={status:$status,summary:$summary}') }}
 outputs:
-  session: ${{ inputs.?session.orValue({}) }}
+  evidence: ${{ inputs.evidence }}
+  session: ${{ state_output('discuss','session',inputs.session) }}
   response: ${{ inputs.response }}
   jobs: ${{ states.next.outputs.jobs }}
   feedback: |-

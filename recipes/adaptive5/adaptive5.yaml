@@ -16,6 +16,8 @@ input_schema:
   target_directory: {type: string, default_value: .}
   documents: {type: artifact_map, default_value: {}}
   review_threshold: {type: number, default_value: 20}
+  negotiation_limit: {type: number, default_value: 3}
+  retry_limit: {type: number, default_value: 3}
   require_verification: {type: boolean, default_value: false}
 inputs:
   job: ${{ jq(inputs,'del(.resume)') }}
@@ -42,12 +44,14 @@ state:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.?session.orValue({}) }}
         documents: ${{ inputs.documents }}
+        prefix: result/
         prompt: |-
           {{ inputs.request }}
           ${{ inputs.resume.?notice.orValue('') }}
           ${{ transition.payload.?feedback.orValue('') }}
 
           Categorize this request. For a simple question, answer it and return answer.
+          Put requested documents and useful screenshots supporting an answer in {{ context.environment.op.outbox }}/result/.
           For work, return simple to implement directly or plan to align first.
           If unclear, choose interview to clarify the need or brainstorm to explore options.
         schema:
@@ -74,6 +78,7 @@ state:
       inputs:
         title: ${{ inputs.title }}
         summary: ${{ states.triage.outputs.response.answer }}
+        files: ${{ states.triage.outputs.files }}
         directions:
         - {id: follow_up, label: Ask a follow-up, feedback_mode: required}
         - {id: done, label: Done}
@@ -85,7 +90,7 @@ state:
           point: {next: triage, session: "${{ states.triage.outputs.session }}", feedback: "${{ outputs.reply.feedback }}"}
       - to: done
         when: 'true'
-        payload: {summary: "${{ states.triage.outputs.response.answer }}"}
+        payload: {summary: "${{ states.triage.outputs.response.answer }}", files: "${{ states.triage.outputs.files }}"}
     interview:
       include: ./turn.yaml
       inputs:
@@ -123,7 +128,7 @@ state:
         documents: ${{ transition.payload.?documents.orValue(inputs.documents) }}
         prompt: |-
           Brainstorm options or answers in {{ context.environment.op.outbox }}/brainstorm/index.md. Add useful supporting files alongside it.
-          Give the reader a short summary.
+          Give the reader a short summary. Include requested documents and visual examples when they help compare options.
           ${{ has(transition.payload.documents) ? 'Requester feedback: '+transition.payload.feedback+'\nPast thinking is in '+context.environment.op.inbox+'/brainstorm. Update the index and copy over any documents still relevant.' : '' }}
         schema: *summary
       transitions:
@@ -168,6 +173,7 @@ state:
           ${{ transition.payload.?feedback.orValue('') }}
 
           Write a plan in {{ context.environment.op.outbox }}/plan/index.md and any useful supporting documents alongside it.
+          Include requested material and screenshots of existing behavior when they help explain a decision.
           Include what other cells would need to deliver. Summarize the plan briefly for the reader.
         schema: *summary
       transitions:
@@ -222,7 +228,9 @@ state:
       inputs:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.session }}
-        documents: &work_files ${{ jq([inputs.documents,state_output('iterate_plan','files',inputs.resume.?plan.orValue({}))],'add') }}
+        documents: >-
+          ${{ jq([inputs.documents,state_output('iterate_plan','files',inputs.resume.?plan.orValue({})),
+            transition.payload.?evidence.orValue({})],'add') }}
         prompt: |-
           Implement and test the plan in {{ context.environment.op.inbox }}/plan/ or, for simple work, the original request.
           ${{ transition.payload.?feedback.orValue('') }}
@@ -232,18 +240,20 @@ state:
         when: size(outputs.files)>0 || outputs.response.outcome=='wait'
         payload:
           files: ${{ outputs.files }}
+          evidence: ${{ outputs.evidence }}
           session: ${{ outputs.session }}
           response: ${{ outputs.response }}
       - &route_snag
         to: snag
         when: outputs.response.outcome=='snag'
         payload:
+          evidence: ${{ outputs.evidence }}
           summary: ${{ outputs.response.summary }}
           session: ${{ outputs.session }}
       - &route_implement
-        to: implement
+        to: retry
         when: outputs.response.outcome=='continue'
-        payload: {session: "${{ outputs.session }}"}
+        payload: {next: implement, session: "${{ outputs.session }}", issue: "${{ outputs.response.summary }}", evidence: "${{ outputs.evidence }}"}
       - &route_clean
         to: clean
         when: "!state_exists('resolve_review')"
@@ -255,24 +265,28 @@ state:
     cell_work:
       include: ./cells.yaml
       inputs:
+        agent: ${{ inputs.agent }}
+        limit: ${{ inputs.job.negotiation_limit }}
         revision: ${{ inputs.resume.?revision.orValue('') }}
         files: ${{ transition.payload.files }}
+        evidence: ${{ transition.payload.evidence }}
         response: ${{ transition.payload.response }}
         jobs: ${{ state_output('cell_work','jobs',inputs.resume.?jobs.orValue({})) }}
         session: ${{ transition.payload.session }}
       transitions:
       - to: snag
         when: outputs.response.outcome=='snag'
-        payload: {session: "${{ outputs.session }}", summary: "${{ outputs.feedback }}"}
-      - to: implement
+        payload: {session: "${{ outputs.session }}", summary: "${{ outputs.feedback }}", evidence: "${{ outputs.evidence }}"}
+      - to: retry
         when: 'true'
-        payload: {session: "${{ outputs.session }}", feedback: "${{ outputs.feedback }}"}
+        payload: {next: implement, session: "${{ outputs.session }}", issue: "${{ outputs.feedback }}", evidence: "${{ outputs.evidence }}"}
     snag:
       include: ./review.yaml
       inputs:
         title: "Next step for {{ inputs.title }}"
         session: ${{ transition.payload.session }}
         summary: ${{ transition.payload.summary }}
+        files: ${{ transition.payload.evidence }}
         directions: [{id: submit, label: Submit, feedback_mode: required}]
       transitions:
       - to: checkpoint
@@ -281,6 +295,7 @@ state:
           upgrade: ${{ outputs.upgrade }}
           point:
             next: implement
+            evidence: ${{ outputs.request.documents }}
             session: ${{ outputs.session }}
             feedback: ${{ outputs.reply.feedback }}
             plan: ${{ state_output('iterate_plan','files',inputs.resume.?plan.orValue({})) }}
@@ -315,16 +330,19 @@ state:
         payload: *with_files
       - to: implement
         when: outputs.point.next=='implement'
-        payload: *reply
+        payload:
+          <<: *reply
+          evidence: ${{ outputs.point.?evidence.orValue({}) }}
     clean:
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.session }}
-        documents: *work_files
+        documents: ${{ jq([inputs.documents,state_output('iterate_plan','files',inputs.resume.?plan.orValue({})),states.implement.outputs.evidence],'add') }}
         prompt: |-
           Review the entire diff against the base. Remove unrelated changes, test the work and make it ready for review.
           Describe the result, lessons learned, omissions and anything done outside the plan.
+          Carry forward relevant evidence. For a visible UI change, capture real screenshots of the changed behavior, including desktop and mobile where relevant.
       transitions:
       - *route_cell_work
       - *route_snag
@@ -334,7 +352,7 @@ state:
       include: ./turn.yaml
       inputs:
         agent: ${{ inputs.agent }}
-        documents: *work_files
+        documents: ${{ jq([inputs.documents,state_output('iterate_plan','files',inputs.resume.?plan.orValue({})),states.clean.outputs.evidence],'add') }}
         prefix: review/
         required_file: review/comments.yaml
         prompt: |-
@@ -342,7 +360,7 @@ state:
           Independently review the complete diff against the original goals, the plan in {{ context.environment.op.inbox }}/plan/ if present,
           and code quality, completeness and tests. Write {{ context.environment.op.outbox }}/review/comments.yaml with a list of comments
           with file, start_line, end_line, level (goal, plan or quality) and comment. Use an empty list if there are no findings.
-          Summarize your assessment.
+          Check requested deliverables and visual evidence where applicable. Summarize your assessment.
         schema: *summary
       transitions:
       - to: address_review
@@ -358,12 +376,13 @@ state:
         edit: true
         peer: ${{ transition.payload.reviewer }}
         session: ${{ transition.payload.session }}
-        documents: ${{ states.review.outputs.files }}
+        documents: ${{ jq([states.review.outputs.files,states.clean.outputs.evidence],'add') }}
         prefix: review/
         required_file: review/response.md
         prompt: |-
           Read {{ context.environment.op.inbox }}/review/comments.yaml. {{ transition.payload.feedback }}
           Address warranted concerns and run relevant tests. Document your response, including any disagreements, in {{ context.environment.op.outbox }}/review/response.md.
+          Refresh any affected screenshots and documents in {{ context.environment.op.outbox }}/evidence/.
         schema: *summary
       transitions:
       - to: resolve_review
@@ -376,7 +395,7 @@ state:
       inputs:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.reviewer }}
-        documents: ${{ states.address_review.outputs.files }}
+        documents: ${{ jq([states.address_review.outputs.files,states.address_review.outputs.evidence],'add') }}
         prompt: |-
           Check the updated work and {{ context.environment.op.inbox }}/review/response.md against your review. Is it ready to merge?
           Return merge if sufficient or changes with the remaining concrete concerns.
@@ -388,12 +407,14 @@ state:
             outcome: {type: string, enum: [merge, changes]}
             summary: {type: string, minLength: 1}
       transitions:
-      - to: address_review
+      - to: retry
         when: outputs.response.outcome=='changes'
         payload:
+          next: address_review
           session: ${{ states.address_review.outputs.session }}
           reviewer: ${{ outputs.session }}
-          feedback: ${{ outputs.response.summary }}
+          issue: "Reviewer requested further changes. {{ outputs.response.summary }}"
+          evidence: ${{ states.address_review.outputs.files }}
       - to: remember
         when: 'true'
         payload: {session: "${{ states.address_review.outputs.session }}"}
@@ -465,7 +486,7 @@ state:
         target_base_hash: ${{ jq(states.upstream.outputs.hash,'split("\n")[0]') }}
       catch:
       - when: failure.kind!='cancellation'
-        to: address_issue
+        to: retry
         payload:
           session: ${{ states.upstream.outputs.session }}
           issue: |-
@@ -489,11 +510,11 @@ state:
         candidate: >-
           ${{ nonempty(context.git.hash) ? context.git.hash : context.git.execution.base_hash }}
         base: ${{ context.git.execution.base_hash }}
-        documents: *work_files
+        documents: ${{ jq([inputs.documents,state_output('iterate_plan','files',inputs.resume.?plan.orValue({}))],'add') }}
         settings: {kind: value, name: build-settings.json, format: json, value: {}}
       catch:
       - when: failure.kind!='cancellation'
-        to: address_issue
+        to: retry
         payload:
           session: ${{ states.upstream.outputs.session }}
           issue: "Verification could not run. Inspect the failed verify task and correct the cause. {{ failure.message }}"
@@ -501,12 +522,42 @@ state:
       - to: summarize
         when: outputs.status=='passed' || (outputs.status=='skipped' && !inputs.required)
         payload: {session: "${{ states.upstream.outputs.session }}"}
-      - to: address_issue
+      - to: retry
         when: 'true'
         payload:
           session: ${{ states.upstream.outputs.session }}
           issue: "Verification failed. Inspect the verify logs and fix the cause. {{ outputs.summary }}"
           evidence: ${{ outputs.?artifact_refs.orValue({}) }}
+    retry:
+      include: ./retry.yaml
+      inputs:
+        title: ${{ inputs.title }}
+        agent: ${{ inputs.agent }}
+        limit: ${{ inputs.job.retry_limit }}
+        history: ${{ state_output('retry','history',[]) }}
+        resume: ${{ transition.payload }}
+      transitions:
+      - to: done
+        when: outputs.withdrawal!=null
+        payload:
+          withdrawal: ${{ outputs.withdrawal }}
+          summary: ${{ outputs.withdrawal.summary }}
+          files: ${{ outputs.files }}
+      - to: implement
+        when: outputs.resume.?next.orValue('')=='implement'
+        payload: {session: "${{ outputs.resume.session }}", feedback: "${{ outputs.issue }}", evidence: "${{ outputs.resume.evidence }}"}
+      - to: address_review
+        when: outputs.resume.?next.orValue('')=='address_review'
+        payload:
+          session: ${{ outputs.resume.session }}
+          reviewer: ${{ outputs.resume.reviewer }}
+          feedback: ${{ outputs.issue }}
+      - to: address_issue
+        when: 'true'
+        payload:
+          session: ${{ outputs.resume.session }}
+          issue: ${{ outputs.issue }}
+          evidence: ${{ outputs.resume.?evidence.orValue({}) }}
     address_issue:
       include: ./work.yaml
       inputs:
@@ -528,11 +579,18 @@ state:
       inputs:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.session }}
-        documents: *work_files
+        documents: >-
+          ${{ jq([inputs.documents,state_output('iterate_plan','files',inputs.resume.?plan.orValue({})),
+            states.clean.outputs.evidence,states.address_review.outputs.evidence,state_output('address_issue','evidence',{})],'add') }}
+        prefix: result/
         prompt: |-
           Verification: {{ states.verify.outputs.summary }}
           Explain the problem and result in plain English. Quantify core code, test framework and test changes separately.
           Explain surprising scope, omissions and anything the requester might not expect.
+          Put requested documents and useful supporting evidence in {{ context.environment.op.outbox }}/result/ with readable filenames.
+          For visible changes include current screenshots of the affected screens and relevant desktop or mobile views.
+          Check files in {{ context.environment.op.inbox }}/evidence/ against the final work. Copy only current, shareable files.
+          State any missing evidence. Keep private notes, secrets and raw logs out of the result.
           Supply a one-line commit title and description covering the whole change. Merge and publication are still pending.
         schema:
           type: object
@@ -553,7 +611,7 @@ state:
         directory: ${{ inputs.directory }}
         required: ${{ inputs.required }}
       transitions:
-      - to: address_issue
+      - to: retry
         when: outputs.result.status=='changes' || outputs.result.?retryable.orValue(false)
         payload:
           session: ${{ states.summarize.outputs.session }}
@@ -565,6 +623,7 @@ state:
           summary: >-
             ${{ states.summarize.outputs.response.summary + '\n\n' + outputs.result.summary }}
           delivery: ${{ outputs.result }}
+          files: ${{ states.summarize.outputs.files }}
     done:
       sequence: []
       outputs:
@@ -572,15 +631,17 @@ state:
         files: ${{ transition.payload.?files.orValue({}) }}
         delivery: ${{ transition.payload.?delivery.orValue({}) }}
         completed: ${{ transition.payload.?completed.orValue({}) }}
+        withdrawal: ${{ transition.payload.?withdrawal.orValue(null) }}
 outputs:
+  withdrawal: ${{ states.done.outputs.completed.?withdrawal.orValue(states.done.outputs.withdrawal) }}
   summary: ${{ states.done.outputs.completed.?summary.orValue(states.done.outputs.summary) }}
   result: >-
     ${{ states.done.outputs.completed.?result.orValue({'type':'result/v1','summary':states.done.outputs.summary,
-      'documents':jq(states.done.outputs.files,'keys | sort_by(.!="brainstorm/index.md") | map({document_id:.})')}) }}
+      'documents':jq(states.done.outputs.files,'keys | sort_by(.!="brainstorm/index.md" and .!="result/index.md") | map({document_id:.})')}) }}
   artifact_refs: ${{ states.done.outputs.completed.?artifact_refs.orValue(states.done.outputs.files) }}
   merge: ${{ states.done.outputs.completed.?merge.orValue(states.done.outputs.delivery.?publication.orValue(null)) }}
   publication: ${{ states.done.outputs.completed.?publication.orValue(states.done.outputs.delivery.?publish.orValue(null)) }}
   queue_publication: ${{ states.done.outputs.completed.?queue_publication.orValue(states.done.outputs.delivery.?queue_publication.orValue({})) }}
   work_kind: >-
-    ${{ states.done.outputs.completed.?work_kind.orValue(state_exists('summarize') ? 'implementation' : size(states.done.outputs.files)>0 ? 'research' : 'explanation') }}
+    ${{ states.done.outputs.completed.?work_kind.orValue(state_exists('implement') ? 'implementation' : state_exists('brainstorm_review') ? 'research' : 'explanation') }}
   children: ${{ states.done.outputs.completed.?children.orValue(state_output('cell_work','jobs',inputs.resume.?jobs.orValue({}))) }}

@@ -10,8 +10,8 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | adaptive5.yaml, turn.yaml | The owner continues across activities. A separate reviewer checks the work and resumes after the owner responds. |
 | Critical | Integration | adaptive5.yaml, turn.yaml, work.yaml | Each turn names the current operation's absolute artifact paths. Following a prompt literally must never place handoff files in the Git checkout. |
 | Critical | Integration | adaptive5.yaml, work.yaml | A snag returns human guidance. Small repairs avoid unnecessary review. Substantive changes restart cleanup and independent review. |
-| Critical | Integration | cells.yaml | Start new work with the nested Adaptive5 recipe, route creation through root and wait for blocking or named jobs. Never resubmit an existing ID. |
-| High | Integration | cells.yaml | Reject malformed requests before dispatch. Return unsuccessful child results to the owner without claiming delivery. |
+| Critical | Integration | cells.yaml | Submit agreed requests through Adaptive5 and wait for blocking or named jobs. Never resubmit an existing ID. |
+| High | Integration | cells.yaml | Reject malformed requests before dispatch. Return failed or withdrawn child results to the owner without claiming delivery. |
 | Critical | Integration | adaptive5.yaml, queue.yaml | Rebase and verification failures return evidence to the owner. A successful change lands through the existing queue and publishes once. |
 | Critical | Integration | adaptive5.yaml, queue.yaml | Queue rejection permits repair. An uncertain landing or failed publication cannot finish successfully or trigger blind resubmission. |
 | High | Integration | turn.yaml | Missing required plan or review files stop the handoff before another agent receives incomplete work. |
@@ -21,3 +21,9 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration, Git | checkpoint.yaml, continue.yaml | A human can switch revisions during review. The selected commit resumes the same session, activity, documents and child jobs without repeating the review. |
 | Critical | Integration | review.yaml, checkpoint.yaml | Ordinary replies, keeping the current revision and failed preflight stay on the current workflow. Failure after takeover cannot replay the previous owner. |
 | High | Integration | ../../build.yaml | A reserved release, direct merge or recovery job retains its Adaptive4 controls. An ordinary build with model overrides still uses Adaptive5. |
+| Critical | Integration | adaptive5.yaml, delivery.test.yaml | Answers and verified changes deliver requested documents and relevant screenshots. Private notes, earlier drafts and operation logs stay out of public results. |
+| Critical | Integration | cells.yaml, discuss.yaml | Only bug and feature requests reach receiving owners. The receiving owner evaluates each in its repository before any submission. |
+| Critical | Integration | cells.yaml, discuss.yaml | Owners resume separate checkpoints in the requesting job. Only the latest agreed request and its supporting evidence reach the child. |
+| Critical | Integration | discuss.yaml | Unresolved concerns reach a human with both sides' discussion and evidence. Dropping a request starts no job or wait. Guidance permits another bounded round. |
+| Critical | Integration | adaptive5.yaml, retry.yaml | Repeated implementation, review or integration failures pause before the next attempt. Ordinary work, initial review and passing verification never spend a retry. |
+| Critical | Integration | retry.yaml, adaptive5.yaml | Progress reporting reads the prior owner session. Continued work resumes that original checkpoint with human guidance. Stopping records an explicit withdrawal without merging. |

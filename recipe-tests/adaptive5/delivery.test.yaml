@@ -5,7 +5,7 @@ cases:
   runtime:
     backend: sqlite
     cells:
-      root:
+      root: &root
         files:
           README.md: A small project.
           .c2/recipes/hooks/build/verify.yaml: |
@@ -76,9 +76,10 @@ cases:
         effects:
           <<: *owner
           worktree: {marker.txt: "done\n"}
+        artifacts: {evidence/marker.png: Candidate., evidence/draft.md: Draft.}
     - &clean
       match: *agent
-      behavior: {mode: return, outputs: *complete, effects: *owner}
+      behavior: {mode: return, outputs: *complete, effects: *owner, artifacts: {evidence/marker.png: Verified.}}
     - &review
       match: *agent
       behavior:
@@ -117,6 +118,7 @@ cases:
           <<: *reply
           response: {summary: Marker tested., title: Add a marker, description: Record successful work.}
         effects: *owner
+        artifacts: {result/marker.png: Verified., result/guide.md: Usage., private.md: Notes.}
     - &command
       match: {op: command_execution}
       repeat: true
@@ -138,6 +140,13 @@ cases:
       repeat: true
       behavior: {mode: passthrough}
   assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/clean/clean/') && c.artifacts['evidence/marker.png']=='Candidate.') &&
+      calls.exists(c,c.node_path.contains('/review/review/') && c.artifacts['evidence/marker.png']=='Verified.') &&
+      calls.exists(c,c.node_path.contains('/summarize/') && c.artifacts['evidence/marker.png']=='Verified.' &&
+        !('evidence/draft.md' in c.artifacts) && c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/result/')) &&
+      size(outputs.artifact_refs)==2 && outputs.result.documents.map(d,d.document_id)==['result/guide.md','result/marker.png']
   - type: cel_true
     expr: calls.exists(c,c.node_path.startsWith("build/workflow/adaptive5/triage/"))
   - type: cel_true
@@ -165,3 +174,77 @@ cases:
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/clean/clean/'))[0].outputs.session) &&
       calls.exists(c,c.node_path.contains('/remember/') &&
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/address_review/'))[0].outputs.session)
+- id: negotiate-and-send-supporting-files
+  type: integration_case
+  runtime:
+    backend: sqlite
+    cells:
+      root: *root
+      storage:
+        files: {README.md: Storage}
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - node_path: adaptive5/answer/answer/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  inputs:
+    build_inputs: {type: build, prompt: Update our write marker.}
+  mocks:
+    ops:
+    - *triage
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: wait, summary: Need a storage fix., ids: [writes]}}
+        effects: *owner
+        artifacts:
+          requests/save.md: |
+            ---
+            id: writes
+            title: Keep writes
+            type: bug
+            cell: storage
+            need: now
+            ---
+            Preserve writes on restart.
+          requests/save/steps.md: Reproduce with two writes.
+          evidence/local.md: Parent only.
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: agree, summary: This is a storage problem.}}
+        effects: *reviewer
+        artifacts: {evidence/notes.md: Look at sync.}
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: answer, answer: Fixed upstream in the meantime.}}
+        effects: *owner
+    - match: {selector: ./recipes/review-v2}
+      behavior: {mode: passthrough}
+    - *implement
+    - *clean
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - *summary
+    - *command
+    - *squash
+    - *merge
+    - *rebase
+    - *queue
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.children.writes.status=='completed' && outputs.children.writes.summary.contains('Fixed upstream') &&
+      calls.exists(c,c.cell=='storage' && c.node_path.contains('/target/') && c.job_id!=outputs.children.writes.job &&
+        c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' && !('evidence/local.md' in c.artifacts)) &&
+      calls.exists(c,c.cell=='storage' && c.node_path.contains('/triage/') && c.job_id==outputs.children.writes.job &&
+        c.inputs.inputs.prompt.contains('Agent root prompted:') && c.inputs.inputs.prompt.contains('Preserve writes on restart.') &&
+        c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' &&
+        c.artifacts['round-1/target/evidence/notes.md']=='Look at sync.' && !('evidence/local.md' in c.artifacts)) &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Fixed upstream')) &&
+      outputs.publication.status=='passed'

@@ -1,8 +1,8 @@
 # Adaptive5
 
 [adaptive5.yaml](adaptive5.yaml) is the entry point. Read its states in
-order to see each prompt, its allowed outcomes and where they lead. The only
-other Adaptive5 state machine dispatches [cell requests](cells.yaml).
+order to see each prompt, its allowed outcomes and where they lead. Two smaller
+workflows handle a [batch of cell requests](cells.yaml) and [one discussion](discuss.yaml).
 The public [build entry point](../../build.yaml) selects Adaptive5 by default.
 
 To try a question with the pinned c2j, run
@@ -19,7 +19,8 @@ from the source repository and ref, so those files must be available there.
 ## Upgrading a running job
 
 A running job keeps its original recipe until you request a switch. For a
-Git-backed Adaptive5 job, start a review comment with `/upgrade`. Continue with
+Git-backed Adaptive5 job, start an answer, interview, brainstorm, plan or snag
+review comment with `/upgrade`. Continue with
 your feedback in the same comment, for example `/upgrade Compare latency too.`
 Use the normal response, such as **Iterate** or **Submit**. The next review
 offers the shown commit, the latest main at reply time or the current workflow.
@@ -61,12 +62,54 @@ answers and comments in `plan/qa.md` under the current inbox. Configure `ask_mod
 `ask_api_key` secret and, for a compatible gateway, `ask_api_base_url`.
 Generation errors surface in the job. The owner uses separate Codex credentials.
 
+## Documents and screenshots
+
+The summary should make sense on its own. Put requested documents, examples
+and useful screenshots beside the brainstorm or plan index. AskMe reads the
+Markdown. Reviewers can open all the supporting files. For a direct answer,
+put attachments under `result/` for both the answer review and final result.
+
+[Work turns](work.yaml) put shareable material in `evidence/`. A snag shows
+these files with the owner's question. Cleanup checks the evidence and captures
+real screenshots for visible changes, including desktop and mobile views when
+relevant. The owner checks the final candidate and puts current deliverables in
+`result/`. Only that selection goes into the published result. If a screenshot
+or requested file is missing, the owner should say so.
+
+## Requests to other cells
+
+Use one top-level Markdown file per bug or feature in the work turn's
+`requests/` folder. Here is an example for `requests/writes.md`.
+
+```md
+---
+id: durable-writes
+title: Retain acknowledged writes across restarts
+type: bug
+cell: storage
+need: now
+---
+After a restart the last acknowledged write disappears. See requests/writes/steps.md.
+```
+
+Place supporting files for that request in `requests/writes/`. The receiving
+owner inspects its repository read-only inside the requesting job. Each request
+starts a fresh receiving session. If it raises concerns, the original owner
+can revise the body or drop the dependency. Each owner resumes its own
+session during the exchange. After `negotiation_limit` assessments without
+agreement (default 3), the requester sees the dialogue and both sides' files.
+They can drop the dependency or give guidance for another bounded exchange.
+
+Only an agreed bug or feature starts a child job, using the latest body and
+that request's evidence. C2 remembers IDs, submits the batch before waiting
+and collects every `need: now` job plus any IDs the owner explicitly names.
+Dropped requests never start a job or a wait. Use the separate
+[cell creation workflow](../../create.yaml) to add a cell.
+
 ## Implementation and delivery
 
-[Work turns](work.yaml) can report a snag with options, continue, wait for
-request IDs or finish. C2 submits new requests together, remembers their IDs
-and waits for all requests marked `now` and any explicitly named IDs. Creation
-goes to the root cell. A snag brings the requester's reply back to the owner.
+The owner can report a snag with options, continue, wait for request IDs or
+finish. A snag brings the requester's reply back to the owner.
 
 The first complete implementation goes through cleanup, independent review,
 the owner's written response and resolution by the same reviewer. The owner
@@ -80,10 +123,19 @@ and commit message. Set `require_verification` to require a passing hook.
 once. Rejected changes return to the owner with evidence. An unconfirmed
 landing or failed publication stops the job for inspection.
 
+[Retry checks](retry.yaml) count returns to implementation after a continuation
+or cell work, repeated reviewer objections, and rebase, verification or queue
+failures. The first attempt and a normal review consume no retries. With
+`retry_limit: 3` the third return pauses before the next attempt. The owner
+reports what happened and suggests a next step. Continue resets the counter
+and resumes the pre-report checkpoint with the human's comment. Stop records
+a withdrawal and the human receipt, without merging. The report session is
+never used for further work.
+
 Run `c2j test run --directory recipe-tests/adaptive5` for the
 [behavior checks](../../recipe-tests/adaptive5/statements.md). The tests
-script Codex and AskMe responses and isolate cross-cell dispatch. The delivery
-fixture uses local Git repositories, a queue receiver and real cell hooks.
+script Codex and AskMe responses. Delivery fixtures use local Git repositories,
+a cross-cell child job, a queue receiver and real cell hooks.
 
 The [Git upgrade tests](../../recipe-tests/checks/workflow_upgrade.py) run
 against a local mirror with immutable sender and receiver commits. Run

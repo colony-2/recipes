@@ -1,0 +1,52 @@
+id: adaptive5-retry
+# Keep the checkpoint that led here. Reporting is a read-only side conversation.
+inputs:
+  agent: ${{ inputs.agent }}
+  title: ${{ inputs.title }}
+  resume: ${{ inputs.resume }}
+  history: ${{ inputs.history + [inputs.resume.issue] }}
+  limit: >-
+    ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
+sequence:
+- id: report
+  when: size(inputs.history)>=int(inputs.limit)
+  include: ./turn.yaml
+  inputs:
+    agent: ${{ inputs.agent }}
+    session: ${{ inputs.resume.session }}
+    documents: ${{ inputs.resume.?evidence.orValue({}) }}
+    prefix: result/
+    prompt: |-
+      Pause before another attempt. These steps sent the work back:
+      ${{ jq(inputs.history,'join("\n\n")') }}
+      Tell the requester what was tried, what still fails, and whether another attempt is worthwhile. Recommend a concrete next step and explain the tradeoff.
+      Put useful supporting documents or screenshots in {{ context.environment.op.outbox }}/result/. Keep private logs out. Do not change the work.
+    schema:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary: {type: string, minLength: 1}
+- id: ask
+  when: has(sequence.report)
+  include: ./review.yaml
+  inputs:
+    title: "Another attempt at {{ inputs.title }}?"
+    summary: ${{ sequence.report.outputs.response.summary }}
+    files: ${{ sequence.report.outputs.files }}
+    directions:
+    - {id: continue, label: Continue with my feedback}
+    - {id: stop, label: Stop without merging}
+outputs:
+  resume: ${{ inputs.resume }}
+  history: >-
+    ${{ has(sequence.ask) ? [] : inputs.history }}
+  issue: >-
+    ${{ inputs.resume.issue + (has(sequence.ask) && nonempty(sequence.ask.outputs.reply.feedback)
+      ? '\nRequester guidance: '+sequence.ask.outputs.reply.feedback : '') }}
+  files: ${{ sequence.?report.orValue({}).?outputs.orValue({}).?files.orValue({}) }}
+  withdrawal: >-
+    ${{ has(sequence.ask) && sequence.ask.outputs.reply.direction=='stop'
+      ? jq([sequence.ask.outputs.receipt,sequence.ask.outputs.reply,sequence.report.outputs.response.summary],
+        'if .[0].actor.kind!="human" then error("Stopping requires a human response") else {status:"withdrawn",summary:("Stopped by the requester before merge. "+.[2]+"\n\n"+.[1].feedback),source:{receipt:.[0],response:.[1]} } end')
+      : null }}

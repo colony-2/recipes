@@ -26,6 +26,7 @@ cases:
           status: completed
           output_schema_valid: true
           response: {outcome: answer, answer: Example.}
+        artifacts: {result/guide.md: Quick start., result/screen.png: Preview., private.md: Notes.}
         effects: &owner
           objects:
             session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}
@@ -35,7 +36,10 @@ cases:
       behavior: {mode: passthrough}
   assertions:
   - type: cel_true
-    expr: outputs.summary=='Example.' && size(reviews)==1 && size(calls.filter(c,c.op=='merge'))==0
+    expr: >-
+      outputs.summary=='Example.' && size(reviews)==1 && size(calls.filter(c,c.op=='merge'))==0 &&
+      size(reviews[0].form.request.documents)==2 && size(outputs.artifact_refs)==2 &&
+      outputs.result.documents.map(d,d.document_id)==['result/guide.md','result/screen.png']
   - type: cel_true
     expr: calls[0].inputs.inputs.prompt.contains('User Sam prompted:\n## Program name\nWhat is this called?')
 - id: brainstorm-revisions
@@ -347,6 +351,10 @@ cases:
     - node_path: adaptive5/snag/snag/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: submit, feedback: Use the public marker., settings: {}, attachments: []}
+    - &progress
+      node_path: adaptive5/retry/retry/adaptive5-retry/ask/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: continue, feedback: Try the narrower fix., settings: {}, attachments: []}
   mocks:
     includes:
       root/merge_queue:
@@ -359,6 +367,7 @@ cases:
     - match: *agent
       behavior:
         <<: *finished
+        artifacts: {evidence/example.png: Example., internal.log: Logs.}
         outputs: {<<: *reply, response: {outcome: snag, ids: [], summary: "Public or private marker? I suggest public."}}
     - *implement
     - *implement
@@ -373,6 +382,15 @@ cases:
     - *remember
     - *implement
     - *summary
+    - &report
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: The checks still fail. Try a narrower fix.}}
+        artifacts: {result/progress.md: Observations., internal.log: Logs.}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Side report}}
     - *implement
     - *summary
     - *form
@@ -383,12 +401,80 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==1 && reviews[0].form.request.question.contains('I suggest public.') &&
-      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Use the public marker.')) &&
+      size(reviews)==2 && reviews[0].form.request.question.contains('I suggest public.') && size(reviews[0].form.request.documents)==1 &&
+      reviews[1].form.request.question.contains('checks still fail') && size(reviews[1].form.request.documents)==1 &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Use the public marker.') && c.artifacts['evidence/example.png']=='Example.') &&
       calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Check the newline again.')) &&
       calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('Conflicting upstream edit.')) &&
       calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('combined check failed')) &&
       size(calls.filter(c,c.op=='rebase'))==3 && outputs.summary.contains('Publication confirmed.')
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('combined check failed') &&
+        c.inputs.inputs.prompt.contains('Conflicting upstream edit.') && c.inputs.inputs.prompt.contains('Check the newline again.') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session) &&
+      calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('Try the narrower fix.') &&
+        !c.inputs.inputs.prompt.contains('The checks still fail.') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session &&
+        c.inputs.inputs.session!=calls.filter(t,t.node_path.contains('/report/'))[0].outputs.session) &&
+      size(outputs.artifact_refs)==0 && outputs.withdrawal==null
+- id: stop-before-another-attempt
+  type: integration_case
+  inputs: {prompt: Fix the marker., retry_limit: 1}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *progress
+      response: {direction: stop, feedback: Wait for the new design., settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *simple
+    - &again
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Investigating another approach.}}
+    - *report
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && outputs.withdrawal.status=='withdrawn' && outputs.withdrawal.source.receipt.actor.id=='Sam' &&
+      outputs.summary.contains('Stopped by the requester') && outputs.summary.contains('Wait for the new design.') &&
+      size(outputs.artifact_refs)==1 && outputs.merge==null && outputs.publication==null &&
+      size(calls.filter(c,c.node_path.contains('/implement/')))==1 &&
+      !calls.exists(c,c.op=='recipes.run' || c.node_path.contains('/clean/'))
+- id: repeat-review-from-original-checkpoints
+  type: integration_case
+  inputs: {prompt: Fix the marker., retry_limit: 1}
+  runtime: {<<: *runtime, responses: [*progress]}
+  mocks:
+    includes: *landing
+    ops:
+    - *simple
+    - *implement
+    - *implement
+    - *review
+    - *address
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: changes, summary: Missing a newline.}}
+    - *report
+    - *address
+    - *resolve
+    - *remember
+    - *summary
+    - *form
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && outputs.summary.contains('Queue confirmed.') &&
+      calls.filter(c,c.node_path.contains('/address_review/'))[1].inputs.inputs.prompt.contains('Try the narrower fix.') &&
+      calls.filter(c,c.node_path.contains('/address_review/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/address_review/'))[0].outputs.session &&
+      calls.filter(c,c.node_path.contains('/resolve_review/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/resolve_review/'))[0].outputs.session
 - id: brainstorm-to-plan-with-dependency
   type: integration_case
   inputs: {prompt: Explore alerting.}
@@ -426,6 +512,18 @@ cases:
             cell: events
             ---
             Publish outages.
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: concerns, summary: Already available in the stream.}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: revise, summary: Only gaps., request: Add missing outage timestamps.}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: agree, summary: Valid gap.}}
     - *implement
     - *implement
     - *review
@@ -449,6 +547,16 @@ cases:
       calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Feed is ready.') &&
         has(c.inputs.inputs.session) && c.artifacts['plan/index.md']=='Push outage alerts.') &&
       outputs.children.feed.job=='events-job' && outputs.children.feed.status=='completed'
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.contains('/target/')))==2 &&
+      calls.filter(c,c.node_path.contains('/target/')).all(c,c.cell=='events' && c.job_id==calls[0].job_id) &&
+      !has(calls.filter(c,c.node_path.contains('/target/'))[0].inputs.inputs.session) &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/target/'))[0].outputs.session &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].artifacts['request.md']=='Add missing outage timestamps.' &&
+      calls.filter(c,c.node_path.contains('/respond/'))[0].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[0].outputs.session &&
+      calls.filter(c,c.node_path.contains('/implement/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/respond/'))[0].outputs.session &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt.contains('Add missing outage timestamps.'))
 - id: direct-plan-missing-index
   type: integration_case
   inputs: {prompt: Set up search.}
@@ -464,3 +572,22 @@ cases:
       calls.exists(c,c.node_path.contains('/initial_plan/') && c.inputs.inputs.prompt.contains('## Set up search.')) &&
       !calls.exists(c,c.node_path.endsWith('/generate_tree')) && size(reviews)==0
   expect_error: Missing outbox/plan/index.md
+- id: reset-after-progress-review
+  type: integration_case
+  inputs: {prompt: Try another approach., retry_limit: 2}
+  runtime:
+    <<: *runtime
+    responses:
+    - *progress
+    - <<: *progress
+      response: {direction: stop, feedback: Revisit next month., settings: {}, attachments: []}
+  mocks:
+    ops: [*simple, *again, *again, *report, *again, *again, *report, *form]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && outputs.withdrawal.status=='withdrawn' &&
+      size(calls.filter(c,c.node_path.contains('/implement/')))==4 &&
+      calls.filter(c,c.node_path.contains('/implement/'))[2].inputs.inputs.prompt.contains('Try the narrower fix.') &&
+      calls.filter(c,c.node_path.contains('/implement/'))[2].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[1].outputs.session &&
+      calls.filter(c,c.node_path.contains('/report/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[3].outputs.session

@@ -5,7 +5,11 @@ cases:
   runtime: &cells
     backend: sqlite
     cells:
-      root: {files: {README.md: Project}}
+      root:
+        files: {README.md: Project}
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
       storage: {files: {README.md: Storage}}
       ui: {files: {README.md: UI}}
   inputs: &batch
@@ -37,41 +41,39 @@ cases:
           type: feature
           ---
           Link to completed writes.
-      requests/c.md:
-        <<: *file
-        name: requests/c.md
-        value: |
-          ---
-          id: provision
-          title: Add analytics
-          cell: analytics
-          need: later
-          type: create
-          ---
-          Create an analytics cell.
+      requests/a/proof.md: {<<: *file, name: requests/a/proof.md, value: Lost writes.}
   mocks:
     ops:
     - &read
       match: {op: command_execution}
       repeat: true
       behavior: {mode: passthrough}
+    - &accept
+      match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior: &accepted
+        mode: return
+        outputs: &reply {status: completed, output_schema_valid: true, response: {outcome: agree, summary: Valid.}}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Target}}
+    - *accept
     - match: &start {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [a]}}
     - match: *start
       behavior: {mode: return, outputs: {job_ids: [b]}}
-    - match: *start
-      behavior: {mode: return, outputs: {job_ids: [c]}}
     - match: &wait {op: recipe.await_result_soft}
       behavior: {mode: return, outputs: {job_id: a, status: completed, outputs: {summary: Restored.}}}
   assertions:
   - type: cel_true
     expr: >-
-      calls.map(c,c.op)==['command_execution','recipes.run','recipes.run','recipes.run','recipe.await_result_soft'] &&
-      calls[1].inputs.recipes[0].cell_name=='storage' && calls[1].inputs.recipes[0].inputs.requester_cell=='root' &&
-      calls[1].inputs.recipes[0].name.contains('//recipes/adaptive5/adaptive5.yaml@') &&
-      calls[2].inputs.recipes[0].cell_name=='ui' &&
-      calls[3].inputs.recipes[0].cell_name=='root' && calls[3].inputs.recipes[0].name.contains('//create.yaml@') &&
-      calls[4].inputs.target.job=='a' && outputs.jobs.display.job=='b' && outputs.feedback.contains('Restored.')
+      size(calls)==6 && calls[1].cell=='storage' && calls[3].cell=='ui' &&
+      !has(calls[1].inputs.inputs.session) && !has(calls[3].inputs.inputs.session) &&
+      calls[1].artifacts['request.md'].contains('acknowledged') && calls[1].artifacts['requests/a/proof.md']=='Lost writes.' &&
+      calls[2].inputs.recipes[0].cell_name=='storage' && calls[2].inputs.recipes[0].inputs.requester_cell=='root' &&
+      calls[2].inputs.recipes[0].name.contains('//recipes/adaptive5/adaptive5.yaml@') &&
+      size(calls[2].inputs.recipes[0].inputs.documents)==1 && size(calls[4].inputs.recipes[0].inputs.documents)==0 &&
+      size(calls[3].artifacts)==1 && calls[4].inputs.recipes[0].cell_name=='ui' &&
+      calls[5].inputs.target.job=='a' && outputs.jobs.display.job=='b' && outputs.feedback.contains('Restored.')
 - id: wait-for-known-later
   type: integration_case
   runtime: *cells
@@ -104,3 +106,143 @@ cases:
   - type: cel_true
     expr: "!calls.exists(c,c.op=='recipes.run')"
   expect_error: needs Markdown with YAML front matter
+- id: reject-creation-before-launch
+  type: integration_case
+  runtime: *cells
+  inputs:
+    <<: *batch
+    files:
+      requests/a.md: *file
+      requests/b.md:
+        <<: *file
+        name: requests/b.md
+        value: |
+          ---
+          id: provision
+          title: Add analytics
+          cell: analytics
+          need: later
+          type: create
+          ---
+          Create an analytics cell.
+  mocks: {ops: [*read]}
+  expect_error: must be a bug or feature request
+  assertions:
+  - {type: cel_true, expr: "size(calls)==1"}
+- id: mediate-and-drop
+  type: integration_case
+  runtime:
+    <<: *cells
+    responses:
+    - &human
+      node_path: adaptive5-cells/discuss/discuss/adaptive5-discuss/mediate/sequence/ask/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: drop, feedback: Keep our client workaround., settings: {}, attachments: []}
+  inputs: &disputed
+    <<: *batch
+    files:
+      requests/a.md: *file
+      requests/a/proof.md: {<<: *file, name: requests/a/proof.md, value: Lost writes.}
+  mocks:
+    ops:
+    - *read
+    - &object
+      match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: concerns, summary: Flush already guarantees this.}}
+        artifacts: {evidence/api.md: Flush contract., private.md: Internal notes.}
+    - &revise
+      match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: revise, summary: Narrow the issue., request: Retain writes after flush.}}
+        artifacts: {evidence/api.md: Flush reproduction.}
+    - *object
+    - *revise
+    - *object
+    - &form
+      match: {selector: ./recipes/review-v2}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.overview_document_id=='discussion.md' &&
+      size(reviews[0].form.request.documents)==7 &&
+      size(calls.filter(c,c.node_path.contains('/target/')))==3 &&
+      calls.filter(c,c.node_path.contains('/target/'))[2].inputs.inputs.session==calls.filter(c,c.node_path.contains('/target/'))[1].outputs.session &&
+      calls.filter(c,c.node_path.contains('/respond/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/respond/'))[0].outputs.session &&
+      reviews[0].form.request.question.contains('Flush already') &&
+      calls.exists(c,'discussion.md' in c.artifacts && c.artifacts['discussion.md'].contains('Keep acknowledged') &&
+        c.artifacts['discussion.md'].contains('Flush already') && c.artifacts['discussion.md'].contains('Narrow the issue') &&
+        c.artifacts['discussion.md'].contains('Retain writes after flush.')) &&
+      !calls.exists(c,c.op in ['recipes.run','recipe.await_result_soft']) &&
+      outputs.jobs['storage-fix'].status=='withdrawn' && outputs.feedback.contains('client workaround')
+- id: mediate-and-revise
+  type: integration_case
+  runtime:
+    <<: *cells
+    responses:
+    - <<: *human
+      response: {direction: revise, feedback: Focus on flush., settings: {}, attachments: []}
+  inputs: {<<: *disputed, limit: 1}
+  mocks:
+    ops:
+    - *read
+    - *object
+    - *revise
+    - *accept
+    - *form
+    - match: *start
+      behavior: {mode: return, outputs: {job_ids: [fixed]}}
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: fixed, status: completed, outputs: {summary: Fixed.}}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && calls.exists(c,c.node_path.contains('/respond/') && c.inputs.inputs.prompt.contains('Focus on flush.')) &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt.contains('Retain writes after flush.') &&
+        !c.inputs.recipes[0].inputs.prompt.contains('acknowledged') && size(c.inputs.recipes[0].inputs.documents)==3) &&
+      outputs.jobs['storage-fix'].job=='fixed'
+- id: requester-drops
+  type: integration_case
+  runtime: *cells
+  inputs: *disputed
+  mocks:
+    ops:
+    - *read
+    - *object
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: drop, summary: Call flush locally., request: ''}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==0 && size(calls)==3 && outputs.jobs['storage-fix'].status=='withdrawn' &&
+      outputs.feedback.contains('Call flush locally.')
+- id: child-stopped-before-merge
+  type: integration_case
+  runtime: *cells
+  inputs:
+    jobs: {storage-fix: {job: a}}
+    response: {outcome: wait, summary: Recheck the fix., ids: [storage-fix]}
+    files: {}
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior:
+        mode: return
+        outputs:
+          job_id: a
+          status: completed
+          outputs:
+            withdrawal: {status: withdrawn}
+            summary: Stopped at the requester's direction.
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls)==2 && outputs.jobs['storage-fix'].status=='withdrawn' &&
+      outputs.feedback.contains('Stopped at the requester')
