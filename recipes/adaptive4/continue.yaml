@@ -14,9 +14,20 @@ input_schema:
             path: {type: array, required: true}
             session: {type: checkpoint, required: true}
 inputs:
+  # Pinned Adaptive4 senders resolve this path at the selected commit.
+  native: ${{ inputs.handoff.?state.orValue({}).?owner_session.orValue(false)==true }}
+  saved: ${{ inputs.handoff.?state.orValue({}) }}
   handoff: >-
     ${{ jq(inputs.handoff,'reduce .sessions[] as $s (. ; .state |= setpath($s.path;$s.session))') }}
 vars:
+  documents: |-
+    .[0] as $s | $s.record.documents + {"continuation/adaptive4.json":{kind:"value",format:"json",name:"continuation/adaptive4.json",
+      value:{previous:($s | del(.record.documents)),decision:.[1]}}}
+  legacy_result: |-
+    .[1] as $old | .[0] | {presentation:.result,summary,work_kind:($old.kind // .work_kind),artifact_refs,
+      reviews:[$old.reviews[]? | select(.private_interview!=true) | del(.need_kind,.presentation)],
+      declined:null,withdrawal:null,consumer_check:($old.consumer // null),merge:(.merge // {}),
+      publication:(.publication // {}),queue_publication,children}
   # An old caller may have promoted a child reply into the parent's latest
   # instruction. Keep those receipts with the child. Earlier comments remain
   # context, but cannot be reused to stop the upgraded assignment.
@@ -39,27 +50,67 @@ vars:
     elif (.state | type)!="object" then "state must contain the saved job"
     elif (.state.visits | type)=="number" and (.state.visits < 0 or .state.visits != (.state.visits|floor)) then "state.visits must be a nonnegative integer"
     elif (.state|has("budget")) and (.state.budget | if type=="number" then .<0 or .!=floor else true end) then "state.budget must be a nonnegative integer"
+    elif .state.owner_session==true and
+         (.state.record.reserve_release or .state.record.final_review or
+          (.state.record.holds // {} | length)>0 or .state.merge_queue==false) then
+      "Keep the existing release conditions in Adaptive4 before switching workflows."
+    elif .state.owner_session==true and
+         ((.state.record.merge_state // {} | length)>0 or .state.record.integration.publication.merged_hash or
+          .state.record.integration.receiver or .state.record.integration.submission_uncertain) then
+      "Resolve the existing landing and publication in Adaptive4 before transferring work."
     else .state as $s | [{request:"string", resume_from:"string", target_directory:"string",
       require_verification:"boolean", merge_queue:"boolean", max_iterations:"number", agent_settings:"object",
       record:"object", last:"object", session:"object", visits:"number"} | to_entries[] |
       select(($s[.key] | type) != .value) | "state.\(.key) must be a \(.value)"] +
       (if ($s.record.documents | type)=="object" and ($s.record.settings | type)=="object" then []
        else ["state.record needs documents and settings objects"] end) | join("; ") end
+  children: |-
+    [.record.children[]? | select(.job_id) | {key:.job_id,value:({job:.job_id,summary:(.summary // .message // "")} +
+      (if (.status | IN("completed","failed","cancelled")) then {status} else {} end))}] +
+    [.record.agreements[]?.job, .record.jobs[]? | select(type=="string" and length>0) | {key:.,value:{job:.}}] | reverse | from_entries
 sequence:
 - id: inspect
   inputs: {issue: "${{ jq(inputs.handoff,vars.validate) }}"}
   sequence: []
   outputs: {issue: "${{ inputs.issue }}"}
 - id: work
-  when: sequence.inspect.outputs.issue=='' && inputs.handoff.check_only==false
+  when: sequence.inspect.outputs.issue=='' && !inputs.handoff.check_only && !inputs.native
   include: ./loop.yaml
   inputs:
     seed: ${{ jq([inputs.handoff.state,context.workflow.job_id],vars.resume) }}
     notice:
       message: The workflow changed. Continue the original assignment from the saved work and human decisions. Check outstanding jobs and delivery receipts before repeating effects. The upgrade itself did not deliver or withdraw the assignment.
       upgrade: ${{ inputs.handoff.decision }}
+- id: next_owner
+  when: sequence.inspect.outputs.issue=='' && !inputs.handoff.check_only && inputs.native
+  include: ../adaptive5/adaptive5.yaml
+  inputs:
+    title: ${{ jq(inputs.saved.request,'split("\n")[0] | ltrimstr("# ") | .[:100]') }}
+    prompt: ${{ inputs.saved.request }}
+    target_directory: ${{ inputs.saved.target_directory }}
+    require_verification: ${{ inputs.saved.require_verification }}
+    model: ${{ inputs.saved.agent_settings.?model.orValue('') }}
+    reasoning_effort: ${{ inputs.saved.agent_settings.?reasoning_effort.orValue('') }}
+    documents: >-
+      ${{ jq([inputs.saved,inputs.handoff.decision],
+        vars.documents) }}
+    resume:
+      revision: ${{ inputs.handoff.decision.selected }}
+      jobs: ${{ jq(inputs.saved,vars.children) }}
+      notice: |-
+        Continue the original assignment in this job. The workflow switch did not complete or withdraw it.
+        Read {{ context.environment.op.inbox }}/continuation/adaptive4.json for prior decisions, evidence and open work.
+        Inspect existing edits and child results before acting. Reuse these request IDs and never repeat a completed effect.
+        ${{ json_stringify(jq(inputs.saved,vars.children)) }}
+        Latest progress: ${{ inputs.saved.last.?summary.orValue('') }}
+        Switch feedback: ${{ inputs.handoff.decision.?submission.orValue({}).?response.orValue({}).?feedback.orValue('') }}
+        For agreed work still due, choose simple to continue implementing it.
 outputs:
   status: >-
     ${{ sequence.inspect.outputs.issue!='' ? 'declined' : inputs.handoff.check_only ? 'ready' : 'completed' }}
   reason: ${{ sequence.inspect.outputs.issue }}
-  result: ${{ sequence.?work.orValue({}).?outputs.orValue({}).?result.orValue({}) }}
+  # The still-running caller projects the original Adaptive4 result contract.
+  result: >-
+    ${{ has(sequence.next_owner) ? jq([sequence.next_owner.outputs,inputs.saved.record],
+      vars.legacy_result) :
+      sequence.?work.orValue({}).?outputs.orValue({}).?result.orValue({}) }}

@@ -66,6 +66,7 @@ def run(scratch, output):
 
     shutil.copytree(ROOT / 'recipes', repo / 'recipes')
     shutil.copyfile(FIXTURES / 'delivery.yaml', repo / 'delivery.yaml')
+    shutil.copyfile(ROOT / 'adaptive4.yaml', repo / 'adaptive4.yaml')
     tokens = {'PROVIDER_COMMIT': publish('provider')}
     render(FIXTURES / 'sender.yaml', repo / 'sender.yaml', tokens)
     tokens['SENDER_COMMIT'] = publish('sender')
@@ -105,6 +106,13 @@ def run(scratch, output):
         thread.start()
         try:
             tokens['MIRROR_URL'] = f'http://127.0.0.1:{server.server_port}/recipes.git'
+            # The same private Git mirror serves the Adaptive5 continuation at
+            # the exact commit selected in the human's revision review.
+            render(ROOT / 'recipe-tests/adaptive5/fixtures/waiter.yaml', scratch / 'waiter.yaml', tokens)
+            current = scratch / 'adaptive5.test.yaml'
+            render(ROOT / 'recipe-tests/adaptive5/fixtures/upgrade.cases.yaml', current, tokens)
+            subprocess.run(['c2j', 'test', 'run', '--file', current, '--parallelism', '2',
+                            '--case-timeout', '5m', '--out-dir', output.with_name(output.name + '-adaptive5')], check=True)
             render(FIXTURES / 'upstream.yaml', scratch / 'upstream.yaml', tokens)
             suite = scratch / 'family.test.yaml'
             render(FIXTURES / 'family.cases.yaml', suite, tokens)

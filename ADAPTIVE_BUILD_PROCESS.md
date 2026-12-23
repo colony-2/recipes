@@ -1,6 +1,6 @@
-# Adaptive build process
+# Adaptive4 build process
 
-[Build](build.yaml) invokes [Adaptive4](adaptive4.yaml). The job owner chooses the next useful activity. C2 records that choice, runs its recipe and keeps the evidence available to people following the job. An activity can involve several tasks. The owner normally resumes one conversation across them.
+[Build](build.yaml) defaults to [Adaptive5](recipes/adaptive5/README.md). This guide covers [Adaptive4](adaptive4.yaml) and jobs using its compatibility options. The job owner chooses the next useful activity. C2 records that choice, runs its recipe and keeps the evidence available to people following the job. An activity can involve several tasks. The owner normally resumes one conversation across them.
 
 ## A typical change
 

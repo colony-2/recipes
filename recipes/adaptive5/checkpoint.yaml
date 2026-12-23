@@ -1,0 +1,73 @@
+id: adaptive5-checkpoint
+inputs:
+  job: ${{ inputs.job }}
+  point: ${{ inputs.point }}
+  upgrade: ${{ inputs.upgrade }}
+  revision: ${{ inputs.revision }}
+  jobs: ${{ inputs.jobs }}
+vars:
+  # Keep the requester's comment on the revision, including when they decline.
+  feedback: |-
+    . as [$p,$decision,$check] | $p + {feedback:([
+      $p.feedback, $decision.submission.response.feedback,
+      (if $check.status=="declined" or ($decision.diagnostic // "")!=""
+       then "The recipe did not switch. Continue the assignment on the current revision."
+       else null end)
+    ] | map(select(.!=null and .!="")) | join("\n"))}
+sequence:
+- id: choose
+  when: inputs.upgrade
+  include: ../adaptive4/processes/upgrade-review.yaml
+  inputs:
+    running: ${{ inputs.revision }}
+    reason: Continue this job from the current review using the updated recipe.
+  catch:
+  - when: failure.kind!='cancellation'
+    continue:
+      outputs: {decision: {selected: '', diagnostic: "${{ failure.message }}"}}
+- id: prepare
+  when: has(sequence.choose) && nonempty(sequence.choose.outputs.decision.selected)
+  inputs:
+    decision: ${{ sequence.choose.outputs.decision }}
+    job: ${{ inputs.job }}
+    point: >-
+      ${{ jq([jq([inputs.point,sequence.choose.outputs.decision,{}],vars.feedback),inputs.jobs],'.[0] + {jobs:.[1]}') }}
+  sequence: []
+  outputs:
+    target: >-
+      ${{ 'git+https://github.com/colony-2/recipes.git//recipes/adaptive5/continue.yaml@'+inputs.decision.selected }}
+    handoff:
+      version: 1
+      decision: ${{ inputs.decision }}
+      job: ${{ inputs.job }}
+      point: ${{ inputs.point }}
+- id: check
+  when: has(sequence.prepare)
+  include: {bind: late, recipe: "${{ sequence.prepare.outputs.target }}"}
+  inputs:
+    handoff: ${{ jq(sequence.prepare.outputs.handoff,'. + {check_only:true}') }}
+  expect_outputs:
+    type: object
+    required: [status]
+    properties: {status: {type: string, enum: [ready, declined]}}
+  catch:
+  - when: failure.kind!='cancellation'
+    continue:
+      outputs: {status: declined, reason: "${{ failure.message }}"}
+- id: takeover
+  when: has(sequence.check) && sequence.check.outputs.status=='ready'
+  include: {bind: late, recipe: "${{ sequence.prepare.outputs.target }}"}
+  inputs:
+    handoff: ${{ jq(sequence.prepare.outputs.handoff,'. + {check_only:false}') }}
+  expect_outputs:
+    type: object
+    required: [status, result]
+    properties:
+      status: {type: string, enum: [completed]}
+      result: {type: object, required: [result, summary, artifact_refs, children, work_kind, merge, publication, queue_publication]}
+  # Once the new workflow starts, never replay work in this revision.
+outputs:
+  point: >-
+    ${{ has(sequence.choose) ? jq([inputs.point,sequence.choose.outputs.decision,
+      sequence.?check.orValue({}).?outputs.orValue({})],vars.feedback) : inputs.point }}
+  completed: ${{ sequence.?takeover.orValue({}).?outputs.orValue({}).?result.orValue({}) }}

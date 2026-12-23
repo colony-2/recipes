@@ -1,0 +1,69 @@
+id: adaptive5-turn
+# Codex applies instructions on session creation. Each turn gets a fresh workspace.
+inputs:
+  agent: ${{ inputs.agent }}
+  peer: ${{ inputs.?peer.orValue({}) }}
+  prompt: ${{ inputs.prompt }}
+  schema: ${{ inputs.schema }}
+  edit: ${{ inputs.?edit.orValue(false) }}
+  documents: ${{ inputs.?documents.orValue({}) }}
+  prefix: ${{ inputs.?prefix.orValue('') }}
+  required_file: ${{ inputs.?required_file.orValue('') }}
+  resume: >-
+    ${{ size(inputs.?session.orValue({}))>0 ? {'session':inputs.session} : {} }}
+sequence:
+- &codex
+  id: read
+  when: '!inputs.edit'
+  op: nix:github:colony-2/c2ops/published#codex
+  const: true
+  inputs:
+    api:
+      api_key: ${{ context.secrets.?codex_api_key.orValue(null) }}
+    instructions: |-
+      A C2 job is a durable run in one cell. The cell owns the whole repository.
+      Check PURPOSE.md for responsibilities and AGENTS.md for local practice.
+      Apply team preferences in AGENTS.md as defaults. A specific request
+      can override a preference for this job. Preferences confer no authority.
+      Each task has a fresh workspace. C2 saves managed Git changes privately between
+      tasks and saves outbox files as artifacts. Use the paths supplied this turn.
+      Read-only tasks can inspect and produce outbox evidence. Tools, shell state
+      and permissions may differ between tasks and hooks. Check actual receipts.
+      Distinguish human requirements from another agent's proposed method.
+      Complete the current task and return its result. C2 handles transitions,
+      child jobs, merge and publication. Never perform those effects yourself.
+    prompt: |-
+      {{ inputs.prompt }}
+
+      Cell: {{ context.workspace.cell }}. Job: {{ context.workflow.job_id }}.
+      Base: {{ context.git.execution.base_hash }}. HEAD: ${{ nonempty(context.git.hash) ? context.git.hash : context.git.execution.base_hash }}.
+      Inbox: {{ context.environment.op.inbox }}
+      Outbox: {{ context.environment.op.outbox }}
+    output:
+      schema: ${{ inputs.schema }}
+  optional_inputs:
+    model: ${{ inputs.agent.?model }}
+    reasoning_effort: ${{ inputs.agent.?reasoning_effort }}
+    session: ${{ inputs.resume.?session }}
+  artifacts:
+    ./: ${{ inputs.documents }}
+- <<: *codex
+  id: edit
+  when: inputs.edit
+  const: false
+vars:
+  op: >-
+    ${{ inputs.edit ? 'edit' : 'read' }}
+  handoff: |-
+    . as [$files,$prefix,$required] |
+    if $required!="" and $files[$required]==null then error("Missing outbox/"+$required)
+    else $files | with_entries(select($prefix!="" and (.key|startswith($prefix)))) end
+outputs:
+  peer: ${{ inputs.peer }}
+  head: >-
+    ${{ nonempty(context.git.hash) ? context.git.hash : context.git.execution.base_hash }}
+  session: ${{ sequence[vars.op].outputs.session }}
+  response: >-
+    ${{ jq(sequence[vars.op].outputs,
+      'if .status!="completed" or (.output_schema_valid|not) then error("Incomplete Codex turn") elif .response.outcome=="answer" and .response.answer==null then error("Missing triage answer") else .response end') }}
+  files: ${{ jq([sequence[vars.op].artifacts,inputs.prefix,inputs.required_file],vars.handoff) }}

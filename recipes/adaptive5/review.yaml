@@ -1,0 +1,45 @@
+id: adaptive5-review
+inputs:
+  session: ${{ inputs.?session.orValue({}) }}
+  title: ${{ inputs.title }}
+  summary: ${{ inputs.summary }}
+  directions: ${{ inputs.directions }}
+  files: ${{ inputs.?files.orValue({}) }}
+  primary: ${{ inputs.?primary.orValue('') }}
+  questions: ${{ inputs.?questions.orValue([]) }}
+vars:
+  # Translate AskMe's option IDs to review/v2 choices without choosing a subset.
+  form: |-
+    . as $r |
+    reduce $r.questions[] as $q ({settings:[], deps:{}, ids:{}};
+      .ids as $prior | ("q"+(.deps|length|tostring)) as $id |
+      if all($q.requires[]; $prior[.question_id].values[.option_id]!=null) then
+      .ids[$q.id]={id:$id, values:($q.options | to_entries | map({key:.value.id,value:(.key|tostring)}) | from_entries)} |
+      .deps[$id]=[$q.requires[] | {id:$prior[.question_id].id,value:$prior[.question_id].values[.option_id]}] |
+      .settings += [
+        {id:$id,label:$q.text,control:"choice",effect:"Plan preference",applies_to:["submit"],
+         schema:{type:"string"},value:"skip",choices:([{label:"Skip",value:"skip"}] +
+          ($q.options | to_entries | map({label:.value.label,value:(.key|tostring)})) + [{label:"Other",value:"other"}])},
+        {id:("other"+($id[1:])),label:("Other — "+$q.text),control:"text",effect:"Your answer",
+         applies_to:["submit"],schema:{type:"string"},value:""}] else . end) |
+    {title:$r.title,question:$r.summary,revision:1,documents:$r.files,conversation:[],
+     feedback:{label:"Comment"},settings,
+     directions:[$r.directions[] | {feedback_mode:"optional",allow_attachments:false,continues_review:false} + .]} +
+    (if $r.primary!="" then {overview_document_id:$r.primary} else {} end) +
+    (if .deps=={} then {} else {question_dependencies:.deps} end)
+sequence:
+- id: form
+  include: ../review-v2.yaml
+  inputs:
+    request: ${{ jq(inputs,vars.form) }}
+- id: show
+  op: input
+  inputs:
+    form: ${{ sequence.form.outputs.form }}
+outputs:
+  session: ${{ inputs.session }}
+  upgrade: >-
+    ${{ sequence.show.outputs.receipt.actor.kind=='human' && sequence.show.outputs.response.feedback.matches('^/upgrade([[:space:]]|$)') }}
+  reply: >-
+    ${{ jq(sequence.show.outputs,'. as $s | .response | if $s.receipt.actor.kind=="human" then .feedback |= sub("^/upgrade([[:space:]]+|$)";"") else . end') }}
+  request: ${{ sequence.form.outputs.form.request }}

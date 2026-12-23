@@ -1,0 +1,167 @@
+recipe: delivery.yaml
+cases:
+- id: owner-and-reviewer-land-once
+  type: integration_case
+  runtime:
+    backend: sqlite
+    cells:
+      root:
+        files:
+          README.md: A small project.
+          .c2/recipes/hooks/build/verify.yaml: |
+            id: verify
+            sequence:
+            - id: verify_marker
+              op: command_execution
+              inputs:
+                run: test "$(cat marker.txt)" = done
+            outputs:
+              api_version: c2.build-hook/v1
+              status: passed
+              summary: Marker verified.
+              artifact_refs: {}
+          .c2/recipes/hooks/build/publish.yaml: |
+            id: publish
+            inputs:
+              candidate: ${{ inputs.candidate }}
+            sequence:
+            - id: publish_marker
+              op: command_execution
+              inputs:
+                env:
+                  CANDIDATE: ${{ inputs.candidate }}
+                run: |
+                  set -eu
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(cat marker.txt)" = done
+            outputs:
+              api_version: c2.build-hook/v1
+              status: passed
+              summary: Published the caller commit.
+              artifact_refs: {}
+        file_sources:
+          build.yaml: ../../build.yaml
+          adaptive4.yaml: ../../adaptive4.yaml
+          recipes/adaptive5: ../../recipes/adaptive5
+          recipes/review-v2.yaml: ../../recipes/review-v2.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+          recipes/review-v2: ../../recipes/review-v2
+          recipes/adaptive4: ../../recipes/adaptive4
+  inputs:
+    build_inputs:
+      type: build
+      prompt: Record a completion marker and publish it.
+      title: Completion marker
+      require_verification: true
+  mocks:
+    ops:
+    - &triage
+      match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs: &reply
+          status: completed
+          output_schema_valid: true
+          response: {outcome: simple, answer: null}
+        effects: &owner
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}
+    - &implement
+      match: *agent
+      behavior:
+        mode: return
+        outputs: &complete
+          <<: *reply
+          response: {outcome: complete, ids: [], summary: Marker ready.}
+        effects:
+          <<: *owner
+          worktree: {marker.txt: "done\n"}
+    - &clean
+      match: *agent
+      behavior: {mode: return, outputs: *complete, effects: *owner}
+    - &review
+      match: *agent
+      behavior:
+        mode: return
+        outputs: &report
+          <<: *reply
+          response: {summary: Check the marker.}
+        effects: &reviewer
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Reviewer}}
+        artifacts:
+          review/comments.yaml: '[{file: marker.txt, start_line: 1, end_line: 1, level: quality, comment: Check the newline}]'
+    - &address
+      match: *agent
+      behavior:
+        mode: return
+        outputs: *report
+        effects: *owner
+        artifacts: {review/response.md: The file ends in a newline.}
+    - &resolve
+      match: *agent
+      behavior:
+        mode: return
+        outputs:
+          <<: *reply
+          response: {outcome: merge, summary: Confirmed.}
+        effects: *reviewer
+    - &remember
+      match: *agent
+      behavior: {mode: return, outputs: *report, effects: *owner}
+    - &summary
+      match: *agent
+      behavior:
+        mode: return
+        outputs:
+          <<: *reply
+          response: {summary: Marker tested., title: Add a marker, description: Record successful work.}
+        effects: *owner
+    - &command
+      match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &squash
+      match: {op: squash}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &merge
+      match: {op: merge}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &rebase
+      match: {op: rebase}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &queue
+      match: {selector: ./recipes/adaptive4/merge-queue}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: calls.exists(c,c.node_path.startsWith("build/workflow/adaptive5/triage/"))
+  - type: cel_true
+    expr: outputs.result.type=='result/v1' && outputs.summary.startsWith('Marker tested.') && outputs.publication.status=='passed'
+  - type: cel_true
+    expr: size(calls.filter(c,c.op=='merge'))==1 && repositories.root.files['marker.txt']=='done\n'
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/review/review/') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/review/comments.yaml')) &&
+      calls.exists(c,c.node_path.contains('/address_review/') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/review/comments.yaml') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/review/response.md')) &&
+      calls.exists(c,c.node_path.contains('/resolve_review/') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/review/response.md'))
+  - type: cel_true
+    expr: size(calls.filter(c,c.node_path.endsWith('/publish_marker')))==1 && calls.exists(c,c.node_path.endsWith('/verify_marker'))
+  - type: cel_true
+    expr: >-
+      calls.filter(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt)).map(c,c.inputs.inputs).size()==8 &&
+      calls.exists(c,c.node_path.contains('/review/review/') && !has(c.inputs.inputs.session)) &&
+      calls.exists(c,c.node_path.contains('/resolve_review/') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/review/review/'))[0].outputs.session) &&
+      calls.exists(c,c.node_path.contains('/address_review/') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/clean/clean/'))[0].outputs.session) &&
+      calls.exists(c,c.node_path.contains('/remember/') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/address_review/'))[0].outputs.session)

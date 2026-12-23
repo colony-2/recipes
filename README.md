@@ -6,27 +6,23 @@ describes this cell's responsibilities.
 
 ## Build
 
-[`build.yaml`](build.yaml) runs [Adaptive4](recipes/adaptive4/README.md).
-One owner chooses discrete activities and keeps responsibility for the result.
-A work task can report the result and select the next activity in a single turn.
-C2 records progress, runs the activity and returns any new evidence. A simple
-change can start with implementation. See the [build process](ADAPTIVE_BUILD_PROCESS.md)
-and [principles](guides/adaptive4/PRINCIPLES.md).
+[`build.yaml`](build.yaml) starts [Adaptive5](recipes/adaptive5/README.md) by
+default. One owner answers questions, explores options, plans with the requester
+and implements changes. A separate reviewer checks the work. After verification,
+implementation proceeds to the merge queue and configured publication.
 
 ```sh
-c2j submit --recipe-file ./build.yaml \
-  --inputs-json '{"title":"Retry handling","prompt":"Add retry handling"}' --run --embed
+c2j submit --advanced-recipe-file ./build.yaml --title "Project layout" \
+  --run --embed "Where do the integration tests live?"
 ```
 
-`prompt` is required. The [public inputs](build.yaml) also support a title, target
-directory, documents, verification and queue settings, model overrides, recovery
-and delivery authority. A release reservation requires its own human decision.
+The [public inputs](build.yaml) support documents, model and reasoning overrides,
+verification and a threshold for repeating review. A reserved release, direct
+merge, recovery from another job, a custom iteration limit or a mismatched
+delivery grant retains the [Adaptive4 workflow](recipes/adaptive4/README.md).
 
-Edit a task brief in [activities/](recipes/adaptive4/activities/). The owner receives
-[standing instructions](recipes/adaptive4/owner/instructions.yaml) at session start.
-An organization can supply build hooks and ask for specialist checks.
-The owner can consult another cell, negotiate an assignment and collect a child
-job's result when needed.
+To switch a running job, see [workflow upgrades](recipes/adaptive5/README.md#upgrading-a-running-job).
+A change to the default leaves running jobs on their pinned revisions.
 
 Use the [documentation map](guides/README.md) and
 [general improvement guidance](guides/RECIPE_IMPROVEMENT_GUIDE.md) for recipe work.
@@ -56,7 +52,7 @@ See [creation behavior and failure handling](recipes/create/README.md).
 The helpers still needed by creation remain in [`recipes/kernel/`](recipes/kernel/README.md).
 The old heavy/light build, ticket/job workflows, superpowers family, and their
 exclusive helpers and tests have been removed.
-Adaptive4 is the default build path. The retained Adaptive workflow and shared
+The retained Adaptive workflow and shared
 helpers live in `recipes/adaptive/`. Adaptive2 has been retired.
 
 ## Tests
@@ -73,7 +69,7 @@ c2j test run --directory . --case-timeout 10m --out-dir .c2/test-results
 
 Deterministic suites mock model responses and declare human answers while exercising
 native artifacts, Git, reviews, child jobs and publication. Public build coverage
-lives in `recipe-tests/adaptive4/`. Previous-generation regressions have their own fixtures.
+lives in `recipe-tests/adaptive5/`. Previous-generation regressions have their own fixtures.
 Older Adaptive and shared-helper regressions live in `recipe-tests/adaptive/`.
 Creation coverage is in `recipe-tests/`. Documentation examples are also discovered. Live model/skill checks
 are opt-in with `--include-live` and require configured authentication.

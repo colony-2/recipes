@@ -294,10 +294,12 @@ class ActivityContract(unittest.TestCase):
 
     def test_default_closure_includes_remote_workers_and_ops(self):
         build = yaml.safe_load((ROOT / "build.yaml").read_text())
-        self.assertEqual(build["sequence"][0]["include"], "./adaptive4.yaml")
+        self.assertEqual(build["sequence"][0]["include"], "./recipes/adaptive5/adaptive5.yaml")
+        successor = ROOT / "recipes/adaptive5"
         seeds = [ROOT / "adaptive4.yaml", RECIPES / "continue.yaml",
                  RECIPES / "merge-batch.yaml", RECIPES / "merge-check.yaml",
-                 RECIPES / "processes/package-probe.yaml"]
+                 RECIPES / "processes/package-probe.yaml", successor / "continue.yaml",
+                 successor / "adaptive5.yaml"]
         visited = set()
         pending = list(seeds)
         while pending:
@@ -305,7 +307,10 @@ class ActivityContract(unittest.TestCase):
             if path in visited:
                 continue
             visited.add(path)
-            self.assertTrue(path == seeds[0] or path.is_relative_to(RECIPES), path)
+            self.assertTrue(path == seeds[0] or path.is_relative_to(RECIPES) or
+                            path.is_relative_to(successor) or path in [
+                                ROOT / "recipes/review-v2.yaml",
+                                ROOT / "recipes/review-v2/op.yaml"], path)
             source = path.read_text()
             for node in nodes(yaml.safe_load(source)):
                 include = node.get("include")
@@ -315,6 +320,7 @@ class ActivityContract(unittest.TestCase):
                 if isinstance(op, str) and op.startswith("./"):
                     pending.append((ROOT / op / "op.yaml").resolve())
         self.assertEqual(set(RECIPES.rglob("*.yaml")) - visited, set())
+        self.assertEqual(set(successor.glob("*.yaml")) - visited, set())
         sources = "\n".join(path.read_text() for path in visited)
         for path in seeds:
             self.assertIn(f"//{path.relative_to(ROOT)}@", sources)

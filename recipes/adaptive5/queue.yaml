@@ -1,0 +1,40 @@
+schema_version: 2
+id: adaptive5-queue
+input_schema:
+  revision: {type: string, default_value: ''}
+  report: {type: object, required: true}
+  request: {type: string, required: true}
+  directory: {type: string, required: true}
+  required: {type: boolean, required: true}
+# The existing receiver verifies the assembled commit and owns publication.
+inputs:
+  revision: ${{ inputs.revision }}
+  report: ${{ inputs.report }}
+  request: ${{ inputs.request }}
+  directory: ${{ inputs.directory }}
+  required: ${{ inputs.required }}
+sequence:
+- id: prepare
+  include: ../adaptive4/processes/merge-queue-prepare.yaml
+  inputs:
+    commit:
+      title: ${{ inputs.report.title }}
+      body: ${{ inputs.report.description }}
+- id: submit
+  when: size(sequence.prepare.outputs.candidate)>0
+  include: ../adaptive4/processes/merge-queue-submit.yaml
+  inputs:
+    integration_action: submit
+    receiver: >-
+      ${{ nonempty(inputs.revision) ? 'git+https://github.com/colony-2/recipes.git//recipes/adaptive4/merge-batch.yaml@'+inputs.revision : '' }}
+    contribution: ${{ sequence.prepare.outputs.candidate }}
+    request: ${{ inputs.request }}
+    target_directory: ${{ inputs.directory }}
+    require_verification: ${{ inputs.required }}
+    settings: {}
+outputs:
+  result: >-
+    ${{ jq(has(sequence.submit) ? sequence.submit.outputs.result :
+      sequence.prepare.outputs.result.status=='passed' ? {'status':'passed','summary':'No repository changes to merge.'} :
+      sequence.prepare.outputs.result,
+      'if .status=="passed" or .status=="changes" or .retryable then . else error(.summary) end') }}

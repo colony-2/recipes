@@ -83,16 +83,50 @@ cases:
     expr: >-
       size(outputs.carried)==5 && outputs.carried.exists(s,s.path==['record','sessions','implementation'] && s.session==calls[0].outputs.implementer) &&
       outputs.carried.exists(s,s.path==['record','sessions','specialists','new_role'] && s.session==calls[0].outputs.specialist)
-- id: native-upgrade-keeps-the-adaptive4-owner
+- id: native-upgrade-continues-in-adaptive5
+  type: integration_case
+  runtime:
+    cells:
+      root:
+        files: {README.md: Notes}
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+    responses:
+    - node_path: saved-continuation/native/adaptive4-continuation/next_owner/adaptive5/answer/answer/adaptive5-review/show
+      actor: {kind: human, id: requester}
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  inputs: {native: true, handoff: {<<: *handoff, check_only: false}}
+  mocks:
+    ops:
+    - *saved
+    - match: *codex
+      behavior: &turn
+        mode: return
+        outputs: &ok {status: completed, output_schema_valid: true, response: {outcome: answer, answer: Found the lookup.}}
+        effects: {objects: {session: {type: c2ops.codex.session/v1, metadata: {label: New owner}}}}
+    - match: {selector: ./recipes/review-v2}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && outputs.result.summary=='Found the lookup.' &&
+      outputs.result.presentation.summary==outputs.result.summary && outputs.result.withdrawal==null &&
+      calls.exists(c,c.node_path.endsWith('/triage/triage/adaptive5-turn/read') && !has(c.inputs.inputs.session) &&
+        c.inputs.inputs.prompt.contains('Explain the lookup.') && c.inputs.inputs.prompt.contains('Found the answer.') &&
+        'continuation/adaptive4.json' in c.artifacts)
+- id: native-upgrade-preserves-release-hold
   type: integration_case
   runtime: {}
-  inputs: {native: true, handoff: {<<: *handoff, check_only: false}}
-  mocks: {ops: [*saved, *finish]}
+  inputs:
+    native: true
+    handoff:
+      <<: *handoff
+      state:
+        <<: *seed
+        record: {reserve_release: true, settings: {}, documents: {}}
   assertions:
-  - {type: output_equals, path: status, value: completed}
-  - type: cel_true
-    expr: calls.exists(c,c.node_path.endsWith('/resume_read_only') && c.inputs.inputs.session==calls[0].outputs.delegate && c.inputs.inputs.prompt.contains('Found the answer.'))
-
+  - {type: cel_true, expr: "outputs.status=='declined' && outputs.reason.contains('release') && size(calls)==0"}
 - id: legacy-delegate-cannot-withdraw-on-upgrade
   type: integration_case
   runtime: {}
@@ -210,7 +244,10 @@ cases:
   type: integration_case
   runtime:
     cells:
-      root: {files: {README.md: Notes}}
+      root:
+        files: {README.md: Notes}
+        file_sources:
+          recipes/adaptive4/merge-queue: ../../recipes/adaptive4/merge-queue
       storage: {files: {README.md: Saved notes}}
   inputs:
     native: true
@@ -231,32 +268,37 @@ cases:
     ops:
     - *saved
     - match: *codex
-      behavior:
-        mode: return
-        outputs:
-          status: completed
-          output_schema_valid: true
-          response:
-            next_step:
-              activity: delegate
-              coordination: {cell: storage, request: Rejoin the lookup., thread: notes, share_review: false, review_source: null, submission_id: null}
-            instruction: Check the existing assignment.
-            documents: []
-            handoff: null
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: simple, answer: null}}}
     - match: *codex
-      behavior:
-        mode: return
-        outputs:
-          status: completed
-          output_schema_valid: true
-          response: {next_step: {activity: wait, replacement: null, job: original}, instruction: Collect the lookup., documents: [], handoff: null}
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: wait, ids: [original], summary: Collect the lookup.}}}
     - match: {op: recipe.await_result_soft}
       behavior: {mode: return, outputs: {job_id: original, status: completed, outputs: {summary: Found the answer.}}}
-    - *finish
+    - &complete
+      match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: complete, ids: [], summary: Collected.}}}
+    - *complete
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {summary: Reviewed.}}, artifacts: {review/comments.yaml: '[]'}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {summary: Answered.}}, artifacts: {review/response.md: Ready.}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {outcome: merge, summary: Ready.}}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {summary: No changes.}}}
+    - match: *codex
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {title: Lookup, summary: Found the answer., description: Collected.}}}
+    - match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: {op: rebase}
+      behavior: {mode: passthrough}
+    - match: {selector: ./recipes/adaptive4/merge-queue}
+      behavior: {mode: passthrough}
   assertions:
   - type: cel_true
     expr: >-
-      outputs.status=='completed' && outputs.result.summary=='Found the answer.' &&
+      outputs.status=='completed' && outputs.result.summary.startsWith('Found the answer.') &&
       !calls.exists(c,c.op=='recipes.run') &&
-      calls.exists(c,c.op=='extension_execution' && c.inputs.inputs.prompt.contains('"job":"original"')) &&
-      calls.exists(c,c.op=='recipe.await_result_soft' && c.inputs.target.job=='original')
+      calls.exists(c,c.node_path.contains('/triage/') && c.inputs.inputs.prompt.contains('"job":"original"')) &&
+      calls.exists(c,c.op=='recipe.await_result_soft' && c.inputs.target.job=='original') &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Found the answer.'))

@@ -1,0 +1,106 @@
+recipe: ../../recipes/adaptive5/cells.yaml
+cases:
+- id: launch-all-then-wait
+  type: integration_case
+  runtime: &cells
+    backend: sqlite
+    cells:
+      root: {files: {README.md: Project}}
+      storage: {files: {README.md: Storage}}
+      ui: {files: {README.md: UI}}
+  inputs: &batch
+    jobs: {}
+    response: {outcome: wait, summary: Need the storage fix., ids: [storage-fix]}
+    files:
+      requests/a.md: &file
+        name: requests/a.md
+        kind: value
+        format: text
+        value: |
+          ---
+          id: storage-fix
+          title: Restore writes
+          cell: storage
+          need: now
+          type: bug
+          ---
+          Keep acknowledged writes after a restart.
+      requests/b.md:
+        <<: *file
+        name: requests/b.md
+        value: |
+          ---
+          id: display
+          title: Display receipts
+          cell: ui
+          need: later
+          type: feature
+          ---
+          Link to completed writes.
+      requests/c.md:
+        <<: *file
+        name: requests/c.md
+        value: |
+          ---
+          id: provision
+          title: Add analytics
+          cell: analytics
+          need: later
+          type: create
+          ---
+          Create an analytics cell.
+  mocks:
+    ops:
+    - &read
+      match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - match: &start {op: recipes.run}
+      behavior: {mode: return, outputs: {job_ids: [a]}}
+    - match: *start
+      behavior: {mode: return, outputs: {job_ids: [b]}}
+    - match: *start
+      behavior: {mode: return, outputs: {job_ids: [c]}}
+    - match: &wait {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {job_id: a, status: completed, outputs: {summary: Restored.}}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.map(c,c.op)==['command_execution','recipes.run','recipes.run','recipes.run','recipe.await_result_soft'] &&
+      calls[1].inputs.recipes[0].cell_name=='storage' && calls[1].inputs.recipes[0].inputs.requester_cell=='root' &&
+      calls[1].inputs.recipes[0].name.contains('//recipes/adaptive5/adaptive5.yaml@') &&
+      calls[2].inputs.recipes[0].cell_name=='ui' &&
+      calls[3].inputs.recipes[0].cell_name=='root' && calls[3].inputs.recipes[0].name.contains('//create.yaml@') &&
+      calls[4].inputs.target.job=='a' && outputs.jobs.display.job=='b' && outputs.feedback.contains('Restored.')
+- id: wait-for-known-later
+  type: integration_case
+  runtime: *cells
+  inputs:
+    <<: *batch
+    jobs: {storage-fix: {job: a, status: completed}, display: {job: b}}
+    files: {requests/a.md: *file}
+    response: {outcome: wait, summary: Need the receipts., ids: [display]}
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: b, status: failed, failure_message: Worker unavailable.}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls)==2 && calls[1].inputs.target.job=='b' && outputs.jobs.display.status=='failed' &&
+      outputs.feedback.contains('Worker unavailable.')
+- id: reject-malformed-before-launch
+  type: integration_case
+  runtime: *cells
+  inputs:
+    <<: *batch
+    files:
+      requests/a.md: *file
+      requests/b.md: {<<: *file, name: requests/b.md, value: Missing required front matter.}
+  mocks:
+    ops: [*read]
+  assertions:
+  - type: cel_true
+    expr: "!calls.exists(c,c.op=='recipes.run')"
+  expect_error: needs Markdown with YAML front matter

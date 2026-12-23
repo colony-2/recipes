@@ -1,0 +1,466 @@
+recipe: ../../recipes/adaptive5/adaptive5.yaml
+cases:
+- id: answer
+  type: integration_case
+  inputs: {title: Program name, prompt: "What is this called?", username: Sam}
+  runtime: &runtime
+    backend: sqlite
+    cells:
+      root:
+        files: {README.md: Example project.}
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+          recipes/adaptive4/merge-queue: ../../recipes/adaptive4/merge-queue
+    responses:
+    - node_path: adaptive5/answer/answer/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - &turn
+      match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior:
+        mode: return
+        outputs: &reply
+          status: completed
+          output_schema_valid: true
+          response: {outcome: answer, answer: Example.}
+        effects: &owner
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}
+    - &form
+      match: {selector: ./recipes/review-v2}
+      repeat: true
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: outputs.summary=='Example.' && size(reviews)==1 && size(calls.filter(c,c.op=='merge'))==0
+  - type: cel_true
+    expr: calls[0].inputs.inputs.prompt.contains('User Sam prompted:\n## Program name\nWhat is this called?')
+- id: brainstorm-revisions
+  type: integration_case
+  inputs: {title: Search, prompt: Explore options., requester_cell: catalog}
+  runtime:
+    <<: *runtime
+    responses:
+    - &ideas
+      node_path: adaptive5/brainstorm_review/brainstorm_review/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: iterate, feedback: Consider latency., settings: {}, attachments: []}
+    - <<: *ideas
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - &brainstorm
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: brainstorm, answer: null}}
+        effects: *owner
+    - &options
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {summary: Two choices.}}
+        effects: *owner
+        artifacts: {brainstorm/index.md: Choices., brainstorm/detail.md: Supporting details., private.md: Hidden.}
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {summary: Latency favors caching.}}
+        effects: *owner
+        artifacts: {brainstorm/index.md: Use caching.}
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[0].form.request.overview_document_id=='brainstorm/index.md' &&
+      size(reviews[0].form.request.documents)==2 && size(reviews[1].form.request.documents)==1 &&
+      outputs.summary=='Latency favors caching.' && size(outputs.result.documents)==1 &&
+      calls[0].inputs.inputs.prompt.contains('Agent catalog prompted:') &&
+      calls.exists(c, c.node_path.endsWith('/read') && c.inputs.inputs.prompt.contains('Consider latency.') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/brainstorm') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/brainstorm/index.md') &&
+        has(c.inputs.inputs.session))
+- id: plan-after-interview
+  type: integration_case
+  inputs: {title: Notifications, prompt: Help me choose.}
+  runtime: &planning
+    <<: *runtime
+    extension_manifests:
+      &question_set 'git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e': fixtures/askme-question-set/op.yaml
+    config: {ask_model: fixture-model}
+    secrets: {ask_api_key: synthetic-key}
+    responses:
+    - node_path: adaptive5/interview_reply/interview_reply/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: submit, feedback: Only outages., settings: {}, attachments: []}
+    - &plan_reply
+      node_path: adaptive5/plan_alignment/plan_alignment/adaptive5-plan/alignment/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: submit, feedback: Urgent only., attachments: [], settings: {q0: '1', q1: other, other1: Work email only.}}
+    - <<: *plan_reply
+      response: {direction: submit, feedback: Good., attachments: [], settings: {q0: '0', q1: '1'}}
+  mocks:
+    ops:
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: interview, answer: null}}
+        effects: *owner
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {summary: "Which events matter?"}}
+        effects: *owner
+    - &plan
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {summary: Outage alerts.}}
+        effects: *owner
+        artifacts: {plan/index.md: Alert on outages., plan/tests.md: Check mail., private.txt: Hidden.}
+    - &revise
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: iterate, summary: Use work email.}}
+        effects: *owner
+        artifacts: {plan/index.md: Email outage alerts.}
+    - &aligned
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: impl, summary: Use push.}}
+        effects: *owner
+        artifacts: {plan/index.md: Push outage alerts.}
+    - &implement
+      match: *agent
+      behavior: &finished
+        mode: return
+        outputs: {<<: *reply, response: {outcome: complete, ids: [], summary: No edits needed.}}
+        effects: *owner
+    - *implement
+    - &review
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Work checked.}}
+        artifacts: {review/comments.yaml: '[]'}
+    - &address
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Checked.}}
+        artifacts: {review/response.md: No edits required.}
+    - &resolve
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: merge, summary: Ready.}}
+    - &remember
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Nothing to remember.}}
+    - &summary
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Already supported., title: Alerts, description: Verified.}}
+    - *form
+    - &command
+      match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &rebase
+      match: {op: rebase}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &queue
+      match: {selector: ./recipes/adaptive4/merge-queue}
+      repeat: true
+      behavior: {mode: passthrough}
+    - &generate
+      match: {selector: *question_set}
+      repeat: true
+      behavior:
+        mode: return
+        outputs:
+          packet:
+            schema_version: 1
+            packet_id: '1a086c5d601a4b77b59da9d4ea7d7d30'
+            exploration:
+              settings: {depth: 1, target_questions: 8, max_questions: 16, max_requests: 24, timeout_seconds: 600, token_targets: {}}
+              stop_reason: frontier_closed
+              audit_status: provider_audited
+              branches: []
+              budget_reasons: []
+              requests_started: 2
+              reported_tokens: {input: null, cached_input: null, output: null}
+              missing_usage_attempts: {input: 2, cached_input: 2, output: 2}
+            questions:
+            - &channel
+              version: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+              topic: Notifications
+              why: Choose a channel.
+              sources: [plan-0.md]
+              priority: 3
+              id: channel
+              text: Where?
+              options: [{id: push, label: Push}, {id: email, label: Email}]
+              requires: []
+            - <<: *channel
+              id: sender
+              text: Which sender?
+              options: [{id: bot, label: Bot}, {id: admin, label: Administrator}]
+              requires: [{question_id: channel, option_id: email}]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews[1].form.request.question=='Outage alerts.' &&
+      reviews[1].form.request.directions.map(d,d.id)==['submit'] &&
+      reviews[1].form.request.question_dependencies.q1==[{'id':'q0','value':'1'}] &&
+      !has(reviews[1].form.request.overview_document_id) &&
+      size(reviews[1].form.request.documents)==2 && size(reviews[2].form.request.documents)==1 &&
+      reviews[2].form.request.question=='Use work email.' &&
+      size(calls.filter(c,c.node_path.endsWith('/generate_tree')))==2 &&
+      calls.exists(c,c.node_path.contains('/iterate_plan/') &&
+        c.artifacts['plan/qa.md'].contains('Email') && c.artifacts['plan/qa.md'].contains('Work email only.') &&
+        c.artifacts['plan/qa.md'].contains('Urgent only.')) &&
+      calls.exists(c,c.node_path.contains('/iterate_plan/') &&
+        c.artifacts['plan/qa.md'].contains('Push') && !c.artifacts['plan/qa.md'].contains('Which sender?')) &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.artifacts['plan/index.md']=='Push outage alerts.' &&
+        !('plan/qa.md' in c.artifacts)) &&
+      outputs.summary.contains('Already supported.')
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/initial_plan/') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/plan/index.md')) &&
+      calls.filter(c,c.node_path.contains('/iterate_plan/')).all(c,
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/plan/qa.md') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/plan/index.md')) &&
+      calls.exists(c,c.node_path.contains('/implement/') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/plan/') &&
+        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/requests/'))
+- &repair
+  id: small-verify-repair
+  type: integration_case
+  inputs: {prompt: Repair the marker., title: Fix marker}
+  runtime: &repair_runtime
+    backend: sqlite
+    cells:
+      root:
+        files:
+          README.md: Example project.
+          .c2/recipes/hooks/build/verify.yaml: |
+            id: verify
+            sequence:
+            - id: inspect
+              op: command_execution
+              inputs:
+                run: if grep -q done marker.txt; then printf passed; else printf failed; fi
+            outputs:
+              api_version: c2.build-hook/v1
+              status: ${{ sequence.inspect.outputs.stdout }}
+              summary: The marker must say done.
+              artifact_refs: {}
+  mocks:
+    includes: &landing
+      root/merge_queue:
+      - mode: return
+        outputs: {result: {status: passed, summary: Queue confirmed.}}
+    ops:
+    - &simple
+      match: *agent
+      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: simple, answer: null}}}
+    - &broken
+      match: *agent
+      behavior:
+        <<: *finished
+        effects: {<<: *owner, worktree: {marker.txt: WIP}}
+    - *implement
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - &repair_marker
+      match: *agent
+      behavior:
+        <<: *finished
+        effects: {<<: *owner, worktree: {marker.txt: done}}
+    - *summary
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.contains('/clean/clean/')))==1 &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==2 &&
+      calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('marker must say done')) &&
+      outputs.summary.contains('Queue confirmed.')
+- <<: *repair
+  id: large-verify-repair
+  inputs: {prompt: Repair the marker., review_threshold: 1}
+  mocks:
+    includes: *landing
+    ops:
+    - *simple
+    - *broken
+    - *implement
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - *repair_marker
+    - *implement
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - *summary
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.contains('/clean/clean/')))==2 &&
+      size(calls.filter(c,c.node_path.contains('/review/review/')))==2 &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==2
+- id: missing-review
+  type: integration_case
+  inputs: {prompt: Update the marker.}
+  runtime: {<<: *runtime, responses: []}
+  mocks:
+    ops: [*simple, *implement, *implement, *remember]
+  assertions:
+  - type: cel_true
+    expr: "!calls.exists(c,c.node_path.contains('/address_review/'))"
+  expect_error: Missing outbox/review/comments.yaml
+- id: snag-review-and-delivery-repairs
+  type: integration_case
+  inputs: {prompt: Update the marker.}
+  runtime:
+    <<: *runtime
+    responses:
+    - node_path: adaptive5/snag/snag/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: submit, feedback: Use the public marker., settings: {}, attachments: []}
+  mocks:
+    includes:
+      root/merge_queue:
+      - mode: return
+        outputs: {result: {status: changes, summary: The combined check failed.}}
+      - mode: return
+        outputs: {result: {status: passed, summary: Publication confirmed.}}
+    ops:
+    - *simple
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: snag, ids: [], summary: "Public or private marker? I suggest public."}}
+    - *implement
+    - *implement
+    - *review
+    - *address
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: changes, summary: Check the newline again.}}
+    - *address
+    - *resolve
+    - *remember
+    - *implement
+    - *summary
+    - *implement
+    - *summary
+    - *form
+    - *command
+    - match: {op: rebase}
+      behavior: {mode: fail, error: {message: Conflicting upstream edit.}}
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.question.contains('I suggest public.') &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Use the public marker.')) &&
+      calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Check the newline again.')) &&
+      calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('Conflicting upstream edit.')) &&
+      calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('combined check failed')) &&
+      size(calls.filter(c,c.op=='rebase'))==3 && outputs.summary.contains('Publication confirmed.')
+- id: brainstorm-to-plan-with-dependency
+  type: integration_case
+  inputs: {prompt: Explore alerting.}
+  runtime:
+    <<: *planning
+    cells:
+      root:
+        files: {README.md: Example project.}
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
+      events: {files: {README.md: Events.}}
+    responses:
+    - <<: *ideas
+      response: {direction: actionable, feedback: Choose fast alerts., settings: {}, attachments: []}
+    - *plan_reply
+  mocks:
+    includes: *landing
+    ops:
+    - *brainstorm
+    - *options
+    - *plan
+    - *aligned
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: wait, summary: Need the events feed., ids: [feed]}}
+        artifacts:
+          requests/feed.md: |
+            ---
+            id: feed
+            title: Add events feed
+            type: feature
+            need: now
+            cell: events
+            ---
+            Publish outages.
+    - *implement
+    - *implement
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - *summary
+    - *form
+    - *generate
+    - *command
+    - *rebase
+    - match: {op: recipes.run}
+      behavior: {mode: return, outputs: {job_ids: [events-job]}}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {job_id: events-job, status: completed, outputs: {summary: Feed is ready.}}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/initial_plan/') && c.artifacts['brainstorm/index.md']=='Choices.' &&
+        c.inputs.inputs.prompt.contains('Choose fast alerts.')) &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Feed is ready.') &&
+        has(c.inputs.inputs.session) && c.artifacts['plan/index.md']=='Push outage alerts.') &&
+      outputs.children.feed.job=='events-job' && outputs.children.feed.status=='completed'
+- id: direct-plan-missing-index
+  type: integration_case
+  inputs: {prompt: Set up search.}
+  runtime: {<<: *planning, responses: []}
+  mocks:
+    ops:
+    - match: *agent
+      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: plan, answer: null}}}
+    - *remember
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/initial_plan/') && c.inputs.inputs.prompt.contains('## Set up search.')) &&
+      !calls.exists(c,c.node_path.endsWith('/generate_tree')) && size(reviews)==0
+  expect_error: Missing outbox/plan/index.md

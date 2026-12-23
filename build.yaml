@@ -1,6 +1,6 @@
 schema_version: 2
 id: build
-version: 5.0.0
+version: 6.0.0
 input_schema:
   title:
     type: string
@@ -30,7 +30,7 @@ input_schema:
   merge_queue:
     type: boolean
     default_value: true
-    description: Use the grouped Adaptive4 merge queue. Set false to merge directly.
+    description: Use the grouped merge queue. Direct merge uses Adaptive4.
   max_iterations:
     type: number
     default_value: 4
@@ -47,45 +47,57 @@ input_schema:
   reasoning_effort:
     type: string
     default_value: ''
+  username: {type: string, default_value: requester}
+  requester_cell: {type: string, default_value: ''}
+  review_threshold: {type: number, default_value: 20}
 inputs:
-  title: ${{ inputs.title }}
-  prompt: ${{ inputs.prompt }}
-  target_directory: ${{ inputs.target_directory }}
-  documents: ${{ inputs.documents }}
-  reserve_release: ${{ inputs.reserve_release }}
-  delivery_authority: ${{ inputs.delivery_authority }}
-  require_verification: ${{ inputs.require_verification }}
-  merge_queue: ${{ inputs.merge_queue }}
-  max_iterations: ${{ inputs.max_iterations }}
-  resume_from: ${{ inputs.resume_from }}
-  type: ${{ inputs.type }}
-  model: ${{ inputs.model }}
-  reasoning_effort: ${{ inputs.reasoning_effort }}
+  job: ${{ inputs }}
+  # Keep explicit legacy controls effective until Adaptive5 supports them.
+  selected: >-
+    ${{ inputs.reserve_release || !inputs.merge_queue || nonempty(inputs.resume_from) || inputs.max_iterations!=4 ||
+      (size(inputs.delivery_authority)>0 && (inputs.delivery_authority.?effect.orValue('')!='merge_and_publish' ||
+       inputs.delivery_authority.?branch.orValue('')!=context.git.ref)) ? 'legacy' : 'workflow' }}
 sequence:
 - id: workflow
+  when: inputs.selected=='workflow'
+  include: ./recipes/adaptive5/adaptive5.yaml
+  inputs:
+    title: ${{ inputs.job.title }}
+    prompt: ${{ inputs.job.prompt }}
+    username: ${{ inputs.job.username }}
+    requester_cell: ${{ inputs.job.requester_cell }}
+    target_directory: ${{ inputs.job.target_directory }}
+    documents: ${{ inputs.job.documents }}
+    require_verification: ${{ inputs.job.require_verification }}
+    review_threshold: ${{ inputs.job.review_threshold }}
+    model: ${{ inputs.job.model }}
+    reasoning_effort: ${{ inputs.job.reasoning_effort }}
+- id: legacy
+  when: inputs.selected=='legacy'
   include: ./adaptive4.yaml
   inputs:
-    title: ${{ inputs.title }}
-    prompt: ${{ inputs.prompt }}
-    target_directory: ${{ inputs.target_directory }}
-    documents: ${{ inputs.documents }}
-    reserve_release: ${{ inputs.reserve_release }}
-    delivery_authority: ${{ inputs.delivery_authority }}
-    require_verification: ${{ inputs.require_verification }}
-    merge_queue: ${{ inputs.merge_queue }}
-    max_iterations: ${{ inputs.max_iterations }}
-    resume_from: ${{ inputs.resume_from }}
-    model: ${{ inputs.model }}
-    reasoning_effort: ${{ inputs.reasoning_effort }}
+    title: ${{ inputs.job.title }}
+    prompt: ${{ inputs.job.prompt }}
+    target_directory: ${{ inputs.job.target_directory }}
+    documents: ${{ inputs.job.documents }}
+    reserve_release: ${{ inputs.job.reserve_release }}
+    delivery_authority: ${{ inputs.job.delivery_authority }}
+    require_verification: ${{ inputs.job.require_verification }}
+    merge_queue: ${{ inputs.job.merge_queue }}
+    max_iterations: ${{ inputs.job.max_iterations }}
+    resume_from: ${{ inputs.job.resume_from }}
+    model: ${{ inputs.job.model }}
+    reasoning_effort: ${{ inputs.job.reasoning_effort }}
 outputs:
-  result: ${{ sequence.workflow.outputs.?result.orValue(null) }}
-  declined: ${{ sequence.workflow.outputs.?declined.orValue(null) }}
-  withdrawal: ${{ sequence.workflow.outputs.?withdrawal.orValue(null) }}
-  consumer_check: ${{ sequence.workflow.outputs.?consumer_check.orValue(null) }}
-  summary: ${{ sequence.workflow.outputs.summary }}
-  work_kind: ${{ sequence.workflow.outputs.work_kind }}
-  artifact_refs: ${{ sequence.workflow.outputs.artifact_refs }}
-  reviews: ${{ sequence.workflow.outputs.reviews }}
-  merge: ${{ sequence.workflow.outputs.merge }}
-  publication: ${{ sequence.workflow.outputs.publication }}
-  queue_publication: ${{ sequence.workflow.outputs.queue_publication }}
+  result: ${{ sequence[inputs.selected].outputs.?result.orValue(null) }}
+  summary: ${{ sequence[inputs.selected].outputs.summary }}
+  artifact_refs: ${{ sequence[inputs.selected].outputs.artifact_refs }}
+  merge: ${{ sequence[inputs.selected].outputs.merge }}
+  publication: ${{ sequence[inputs.selected].outputs.publication }}
+  queue_publication: ${{ sequence[inputs.selected].outputs.queue_publication }}
+  work_kind: ${{ sequence[inputs.selected].outputs.work_kind }}
+  children: ${{ sequence[inputs.selected].outputs.?children.orValue({}) }}
+  reviews: ${{ sequence[inputs.selected].outputs.?reviews.orValue([]) }}
+  declined: ${{ sequence[inputs.selected].outputs.?declined.orValue(null) }}
+  withdrawal: ${{ sequence[inputs.selected].outputs.?withdrawal.orValue(null) }}
+  consumer_check: ${{ sequence[inputs.selected].outputs.?consumer_check.orValue(null) }}

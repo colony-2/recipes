@@ -1,0 +1,50 @@
+schema_version: 2
+id: adaptive5-continuation
+# An immutable sender calls this address twice at the same selected commit.
+input_schema:
+  handoff:
+    type: object
+    required: true
+    properties:
+      point:
+        type: object
+        properties:
+          session: {type: checkpoint, object_type: c2ops.codex.session/v1}
+inputs:
+  transfer: ${{ inputs.handoff }}
+vars:
+  validate: |-
+    if .version!=1 or (.check_only|type)!="boolean" then "Unsupported Adaptive5 handoff"
+    elif (.decision.selected // "" | test("^[0-9a-f]{40}$") | not) then "Missing selected revision"
+    elif (.job.prompt|type)!="string" or (.job.documents|type)!="object" then "Missing original assignment"
+    elif (.point.session|type)!="object" or (.point.jobs|type)!="object" then "Missing owner or child job record"
+    elif (.point.next | IN("triage","brainstorm","initial_plan","iterate_plan","implement") | not) then "Unknown review checkpoint"
+    elif .point.next=="iterate_plan" and (.point.documents["plan/qa.md"]==null or .point.documents["plan/index.md"]==null) then "Missing plan or answers"
+    elif .point.next=="brainstorm" and .point.documents["brainstorm/index.md"]==null then "Missing brainstorm"
+    else "" end
+sequence:
+- id: inspect
+  inputs: {issue: "${{ jq(inputs.transfer,vars.validate) }}"}
+  sequence: []
+  outputs: {issue: "${{ inputs.issue }}"}
+- id: work
+  when: sequence.inspect.outputs.issue=='' && !inputs.transfer.check_only
+  include: ./adaptive5.yaml
+  inputs:
+    title: ${{ inputs.transfer.job.title }}
+    prompt: ${{ inputs.transfer.job.prompt }}
+    username: ${{ inputs.transfer.job.username }}
+    requester_cell: ${{ inputs.transfer.job.requester_cell }}
+    target_directory: ${{ inputs.transfer.job.target_directory }}
+    documents: ${{ inputs.transfer.job.documents }}
+    require_verification: ${{ inputs.transfer.job.require_verification }}
+    review_threshold: ${{ inputs.transfer.job.review_threshold }}
+    model: ${{ inputs.transfer.job.model }}
+    reasoning_effort: ${{ inputs.transfer.job.reasoning_effort }}
+    resume: >-
+      ${{ jq([inputs.transfer.point,inputs.transfer.decision],'.[0]+{revision:.[1].selected}') }}
+outputs:
+  status: >-
+    ${{ sequence.inspect.outputs.issue!='' ? 'declined' : inputs.transfer.check_only ? 'ready' : 'completed' }}
+  reason: ${{ sequence.inspect.outputs.issue }}
+  result: ${{ sequence.?work.orValue({}).?outputs.orValue({}) }}

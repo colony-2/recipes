@@ -1,6 +1,6 @@
 # Adaptive4
 
-[Build](../../build.yaml) uses [Adaptive4](../../adaptive4.yaml). One owner follows the job through its requested outcome. An activity is a piece of work the owner can select. It can be one task, an exchange between cells, or a process with no model call.
+[Adaptive4](../../adaptive4.yaml) remains available explicitly and for older build controls. [Build](../../build.yaml) defaults to [Adaptive5](../adaptive5/README.md). One owner follows the job through its requested outcome. An activity is a piece of work the owner can select. It can be one task, an exchange between cells, or a process with no model call.
 
 ## Follow a job
 
@@ -47,7 +47,7 @@ The same checks apply to saved choices. Two consecutive rejections start a fresh
 
 ## Upgrading a running job
 
-The sender checks the selected revision before handing over the same job. An older caller can still use its historical path. The receiver starts a fresh owner for a different action contract and keeps a compatible Adaptive4 session. The assignment, evidence, decisions, outstanding jobs and remaining allowance travel together. Earlier comments remain context and cannot trigger withdrawal. Review the actual delivery receipts before repeating any external effect.
+An Adaptive4 sender checks [the receiver](continue.yaml) at the selected commit before handing over the same job. A compatible job moves to [Adaptive5](../adaptive5/README.md#upgrading-a-running-job) with a fresh owner and its saved assignment, decisions, files and child job IDs. Earlier senders using the Adaptive3 address retain their Adaptive4 receiver. A failed preflight keeps the sender in control.
 
 The running sender still defines the public output fields. A successful upgrade means the workflow changed. To confirm delivery, inspect the resulting answer, child results and any required merge and publication receipts. See the [December recovery audit](../../guides/audits/2026-12-21/recipe-upgrades/audit.md).
 

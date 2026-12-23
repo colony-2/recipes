@@ -1,0 +1,123 @@
+schema_version: 2
+id: adaptive5-cells
+input_schema:
+  revision: {type: string, default_value: ''}
+  files: {type: artifact_map, required: true}
+  response: {type: object, required: true}
+  jobs: {type: object, required: true}
+  session: {type: checkpoint, object_type: c2ops.codex.session/v1}
+inputs:
+  files: ${{ inputs.files }}
+  response: ${{ inputs.response }}
+  session: ${{ inputs.?session.orValue({}) }}
+  jobs: ${{ inputs.jobs }}
+  source: >-
+    ${{ 'git+' + context.recipe_source.?repo.orValue('https://github.com/colony-2/recipes.git') }}
+  ref: >-
+    ${{ nonempty(inputs.revision) ? inputs.revision : context.recipe_source.?ref.orValue('main') }}
+state:
+  initial: read
+  states:
+    read:
+      op: command_execution
+      const: true
+      execution_needs:
+        python:
+          requires-python: ">=3.10"
+          dependencies: [PyYAML==6.0.3]
+      artifacts:
+        ./: ${{ inputs.files }}
+      inputs:
+        env:
+          INBOX: ${{ context.environment.op.inbox }}
+          KNOWN: ${{ json_stringify(inputs.jobs) }}
+          WAIT: ${{ json_stringify(inputs.response.?ids.orValue([])) }}
+          OUTCOME: ${{ inputs.response.outcome }}
+        run: |
+          python3 - <<'PY'
+          import json, os, yaml
+          from pathlib import Path
+          jobs, wait = json.loads(os.environ['KNOWN']), json.loads(os.environ['WAIT'])
+          new = {}
+          for path in sorted((Path(os.environ['INBOX']) / 'requests').rglob('*')):
+              if path.is_dir():
+                  continue
+              lines = path.read_text().splitlines()
+              if path.suffix != '.md' or lines[:1] != ['---'] or '---' not in lines[1:]:
+                  raise ValueError(f'{path.name} needs Markdown with YAML front matter')
+              end = lines.index('---', 1)
+              r = yaml.safe_load('\n'.join(lines[1:end]))
+              body = '\n'.join(lines[end+1:]).strip()
+              if not body or not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r[k].strip()
+                      for k in ('id','title','cell','need','type')) or r['need'] not in ('now','later') or r['type'] not in ('create','feature','bug'):
+                  raise ValueError(f'Invalid cell request in {path.name}')
+              key = r['id']
+              if key in new:
+                  raise ValueError(f'Duplicate request ID {key}')
+              if key not in jobs:
+                  new[key] = dict(id=key, cell=r['cell'], title=r['title'], create=r['type']=='create',
+                                  prompt=f"{r['type']} request for {r['cell']}\n\n{body}")
+              if r['need']=='now':
+                  wait.append(key)
+          if (os.environ['OUTCOME']=='wait' and not wait) or set(wait)-jobs.keys()-new.keys():
+              raise ValueError('Wait requires known request IDs')
+          print(json.dumps(dict(new=list(new.values()), wait=list(dict.fromkeys(wait)))))
+          PY
+      transitions:
+      - {to: next, when: 'true'}
+    next:
+      inputs:
+        requests: ${{ json_parse(states.read.outputs.stdout) }}
+        jobs: ${{ transition.payload.?jobs.orValue(inputs.jobs) }}
+      sequence: []
+      outputs:
+        jobs: ${{ inputs.jobs }}
+        pending: ${{ inputs.requests.new.filter(r,!(r.id in inputs.jobs)) }}
+        wait: ${{ inputs.requests.wait.filter(id,!(id in inputs.jobs) || !has(inputs.jobs[id].status)) }}
+      transitions:
+      - {to: submit, when: size(outputs.pending)>0}
+      - {to: wait, when: size(outputs.wait)>0}
+    submit:
+      op: recipes.run
+      workspace:
+        cell: &target >-
+          ${{ states.next.outputs.pending[0].create ? 'root' : states.next.outputs.pending[0].cell }}
+      inputs:
+        git_ref: ${{ context.git.ref }}
+        recipes:
+        - cell_name: *target
+          name: >-
+            ${{ inputs.source + (states.next.outputs.pending[0].create ? '//create.yaml@' : '//recipes/adaptive5/adaptive5.yaml@') + inputs.ref }}
+          title: ${{ states.next.outputs.pending[0].title }}
+          inputs: >-
+            ${{ jq([states.next.outputs.pending[0],context.workflow.cell],
+              '.[1] as $cell | .[0] | {title,prompt} + (if .create then {} else {requester_cell:$cell} end)') }}
+      transitions:
+      - to: next
+        when: 'true'
+        payload:
+          jobs: >-
+            ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.job_ids[0]],
+              '.[0] + {(.[1]):{job:.[2]}}') }}
+    wait:
+      op: recipe.await_result_soft
+      inputs:
+        target: {job: "${{ states.next.outputs.jobs[states.next.outputs.wait[0]].job }}"}
+        wait: {'on': job, condition: complete}
+        return_when: terminal
+      transitions:
+      - to: next
+        when: 'true'
+        payload:
+          jobs: >-
+            ${{ jq([states.next.outputs.jobs,states.next.outputs.wait[0],outputs.status,
+              outputs.?outputs.orValue({}).?summary.orValue(outputs.?failure_message.orValue(''))],
+              '. as [$jobs,$id,$status,$summary] | $jobs | .[$id]+={status:$status,summary:$summary}') }}
+outputs:
+  session: ${{ inputs.?session.orValue({}) }}
+  response: ${{ inputs.response }}
+  jobs: ${{ states.next.outputs.jobs }}
+  feedback: |-
+    {{ inputs.response.summary }}
+    Cell requests and results: ${{ json_stringify(states.next.outputs.jobs) }}
+    Use these results and inspect child jobs as needed. Do not reissue existing requests.

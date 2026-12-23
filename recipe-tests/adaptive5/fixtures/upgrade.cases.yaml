@@ -1,0 +1,190 @@
+recipe: waiter.yaml
+cases:
+- &switch
+  id: resume-brainstorm-at-reviewed-revision
+  type: integration_case
+  inputs: {}
+  runtime: &runtime
+    backend: sqlite
+    config:
+      _c2j_git_profile_read:
+        version: 1
+        entries: [{url: MIRROR_URL, rewrite_from: [https://github.com/colony-2/recipes.git]}]
+    cells:
+      root:
+        files: {README.md: Project}
+        file_sources:
+          recipes/review-v2/op.yaml: repo/recipes/review-v2/op.yaml
+          recipes/review-v2.py: repo/recipes/review-v2.py
+          recipes/adaptive4/review-v2/op.yaml: repo/recipes/adaptive4/review-v2/op.yaml
+          recipes/adaptive4/review-v2.py: repo/recipes/adaptive4/review-v2.py
+    responses:
+    - &request
+      node_path: adaptive5/brainstorm_review/brainstorm_review/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: iterate, feedback: /upgrade Consider latency., settings: {}, attachments: []}
+    - &choice
+      node_path: adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/choose/upgrade-review/ask
+      actor: {kind: human, id: Sam}
+      response: {direction: shown, feedback: Include delivery costs., settings: {}, attachments: []}
+    - &done
+      node_path: adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/takeover/adaptive5-continuation/work/adaptive5/brainstorm_review/brainstorm_review/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops: &ops
+    - &submit {match: {op: recipes.run}, behavior: {mode: passthrough}}
+    - &wait {match: {op: recipe.await_result_soft}, behavior: {mode: passthrough}}
+    - &triage
+      match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior: &turn
+        mode: return
+        outputs: &ok {status: completed, output_schema_valid: true, response: {outcome: brainstorm, answer: null}}
+        effects: {objects: {session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}}}
+    - &first
+      match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {summary: Compare channels.}}
+        artifacts: {brainstorm/index.md: Compare email and push.}
+    - &revised
+      match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {summary: Push is faster.}}
+        artifacts: {brainstorm/index.md: Use push.}
+    - &form {match: {selector: ./recipes/review-v2}, repeat: true, behavior: {mode: passthrough}}
+    - &switch_form {match: {selector: ./recipes/adaptive4/review-v2}, behavior: {mode: passthrough}}
+    - &revision {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: RECEIVER_COMMIT}}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && size(calls.filter(c,c.node_path.contains('/triage/')))==1 &&
+      outputs.received.summary=='Push is faster.' && outputs.received.result.summary==outputs.received.summary &&
+      'brainstorm/index.md' in outputs.received.artifact_refs &&
+      calls.exists(c,c.node_path.contains('/takeover/') && c.node_path.endsWith('/read') &&
+        c.job_id==outputs.job && c.inputs.inputs.session==calls.filter(t,t.node_path.endsWith('/read'))[1].outputs.session && c.inputs.inputs.model=='fixture-model' &&
+        c.artifacts['brainstorm/index.md']=='Compare email and push.' &&
+        c.inputs.inputs.prompt.contains('Consider latency.') && c.inputs.inputs.prompt.contains('Include delivery costs.') &&
+        !c.inputs.inputs.prompt.contains('/upgrade'))
+- <<: *switch
+  id: keep-current-revision
+  runtime:
+    <<: *runtime
+    responses:
+    - *request
+    - <<: *choice
+      response: {direction: keep, feedback: '', settings: {}, attachments: []}
+    - &stay
+      <<: *request
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  assertions: &local
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && outputs.received.summary=='Push is faster.' && !calls.exists(c,c.node_path.contains('/takeover/')) &&
+      calls.exists(c,c.node_path.endsWith('/read') && c.inputs.inputs.prompt.contains('Consider latency.'))
+- <<: *switch
+  id: unavailable-revision-preserves-work
+  runtime:
+    <<: *runtime
+    responses: [*request, *choice, *stay]
+  mocks:
+    ops: [*submit, *wait, *triage, *first, *revised, *form, *switch_form, {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}}]
+  assertions: *local
+- <<: *switch
+  id: failed-takeover-does-not-replay-owner
+  runtime:
+    <<: *runtime
+    responses: [*request, *choice]
+  mocks:
+    ops:
+    - *submit
+    - *wait
+    - *triage
+    - *first
+    - match: *agent
+      behavior: {<<: *turn, outputs: {<<: *ok, response: {summary: Forgot the index.}}}
+    - *form
+    - *switch_form
+    - *revision
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='failed' && outputs.error.contains('Missing outbox/brainstorm/index.md') &&
+      size(calls.filter(c,c.node_path.endsWith('/read')))==3 &&
+      calls.exists(c,c.node_path.contains('/takeover/') && c.node_path.endsWith('/read'))
+- <<: *switch
+  id: adaptive4-sender-receives-the-original-jobs-answer
+  inputs: {predecessor: true}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *choice
+      node_path: adaptive4/work/work/adaptive4-loop/upgrade/upgrade/upgrade-workflow/review/review/upgrade-review/ask
+      response: {direction: shown, feedback: Include latency., settings: {}, attachments: []}
+    - <<: *done
+      node_path: adaptive4/work/work/adaptive4-loop/upgrade/upgrade/upgrade-workflow/takeover/takeover/adaptive4-continuation/next_owner/adaptive5/answer/answer/adaptive5-review/show
+  mocks:
+    ops:
+    - *submit
+    - *wait
+    - {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: ''}}}
+    - match: *agent
+      behavior:
+        <<: *turn
+        outputs:
+          <<: *ok
+          response: {next_step: {activity: upgrade}, instruction: Use the new recipe., documents: [], handoff: null}
+    - *revision
+    - *switch_form
+    - match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {outcome: answer, answer: Push is faster.}}
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && outputs.received.result.summary=='Push is faster.' &&
+      size(calls.filter(c,c.op=='recipes.run'))==1 && size(reviews)==2 &&
+      calls.exists(c,c.job_id==outputs.job && c.node_path.contains('/takeover/') &&
+        c.node_path.endsWith('/triage/triage/adaptive5-turn/read') && !has(c.inputs.inputs.session) &&
+        c.inputs.inputs.prompt.contains('Explore options.') && c.inputs.inputs.prompt.contains('Include latency.'))
+- <<: *switch
+  id: a-resumed-owner-can-upgrade-again
+  runtime:
+    <<: *runtime
+    responses:
+    - *request
+    - *choice
+    - <<: *done
+      response: {direction: iterate, feedback: /upgrade Expand on mobile., settings: {}, attachments: []}
+    - <<: *choice
+      node_path: adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/takeover/adaptive5-continuation/work/adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/choose/upgrade-review/ask
+    - <<: *done
+      node_path: adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/takeover/adaptive5-continuation/work/adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/takeover/adaptive5-continuation/work/adaptive5/brainstorm_review/brainstorm_review/adaptive5-review/show
+  mocks:
+    ops:
+    - *submit
+    - *wait
+    - *triage
+    - *first
+    - *revised
+    - match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {summary: Mobile push.}}
+        artifacts: {brainstorm/index.md: Send to the mobile app.}
+    - *form
+    - *switch_form
+    - *switch_form
+    - {match: {op: command_execution}, behavior: {mode: return, outputs: {stdout: OFFERED_COMMIT}}}
+    - *revision
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && outputs.received.summary=='Mobile push.' && size(reviews)==5 &&
+      size(calls.filter(c,c.op=='recipes.run'))==1 && size(calls.filter(c,c.node_path.contains('/triage/')))==1 &&
+      calls.exists(c,c.node_path.endsWith('/read') && c.job_id==outputs.job &&
+        c.inputs.inputs.prompt.contains('Expand on mobile.') && c.artifacts['brainstorm/index.md']=='Use push.' &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.endsWith('/read'))[2].outputs.session)
