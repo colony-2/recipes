@@ -28,6 +28,8 @@ def main():
         "record_probes": policy.record_probes,
         "landing_results": functools.partial(policy.landing_results, outbox),
         "caller_receipt": policy.caller_receipt,
+        "record_receipt": policy.record_receipt,
+        "inspect_failure": functools.partial(recovery.inspect_failure, repo),
         "confirm_restart": recovery.confirm_restart,
         "publication_context": policy.publication_context,
         "confirm_landed": functools.partial(git_work.confirm_landed, repo),

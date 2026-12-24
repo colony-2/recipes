@@ -567,6 +567,9 @@ state:
           session: ${{ outputs.resume.session }}
           reviewer: ${{ outputs.resume.reviewer }}
           feedback: ${{ outputs.issue }}
+      - to: upstream
+        when: outputs.resume.?next.orValue('')=='upstream' && !outputs.has_guidance
+        payload: {session: "${{ outputs.resume.session }}"}
       - to: address_issue
         when: 'true'
         payload:
@@ -633,7 +636,7 @@ state:
         - {id: changes, label: Request changes, feedback_mode: required}
       transitions:
       - {to: final_review, when: "outputs.receipt.actor.kind!='human'"}
-      - {to: merge_queue, when: "outputs.reply.direction=='merge'"}
+      - {to: merge_queue, when: "outputs.reply.direction=='merge'", payload: {pending: {}, repair_job: ''}}
       - *resume_implementation
     merge_queue:
       include: ./queue.yaml
@@ -644,20 +647,52 @@ state:
         report: ${{ states.summarize.outputs.response }}
         directory: ${{ inputs.directory }}
         required: ${{ inputs.required }}
+        retry_limit: ${{ inputs.job.retry_limit }}
+        pending: ${{ transition.payload.pending }}
+        repair_job: ${{ transition.payload.repair_job }}
       transitions:
       - to: retry
-        when: outputs.result.status=='changes' || outputs.result.?retryable.orValue(false)
+        when: outputs.result.?retryable.orValue(false)
+        payload:
+          next: upstream
+          session: ${{ states.final_review.outputs.session }}
+          issue: ${{ outputs.result.summary }}
+          evidence: ${{ outputs.result.?errors.orValue({}) }}
+      - to: retry
+        when: outputs.result.status=='changes'
         payload:
           session: ${{ states.final_review.outputs.session }}
           issue: "The merge queue rejected this candidate. Inspect its receipt, fix the work and reverify. {{ outputs.result.summary }}"
           evidence: ${{ outputs.result.?errors.orValue({}) }}
+      - to: inspect_queue
+        when: outputs.result.status=='stuck'
       - to: done
-        when: 'true'
+        when: outputs.result.status=='passed'
         payload:
           summary: >-
             ${{ states.final_review.outputs.request.question + '\n\n' + outputs.result.summary }}
           delivery: ${{ outputs.result }}
           files: ${{ states.final_review.outputs.request.documents }}
+    inspect_queue:
+      include: ./review.yaml
+      inputs:
+        title: Check the merge queue before continuing
+        summary: |-
+          I can't confirm delivery of {{ states.merge_queue.outputs.result.changeid }} on {{ states.merge_queue.outputs.result.branch }}.
+          {{ states.merge_queue.outputs.result.summary }}
+
+          Inspect receiver {{ states.merge_queue.outputs.result.receiver.job_id }}. If it merged, recover publication there. Recheck the original receiver or enter its replacement job ID after restarting it. Neither option submits another merge.
+        directions:
+        - {id: check, label: Check original receiver, feedback_mode: forbidden}
+        - {id: restart, label: Check a restarted receiver, feedback_mode: required}
+      transitions:
+      - {to: inspect_queue, when: "outputs.receipt.actor.kind!='human'"}
+      - to: merge_queue
+        when: 'true'
+        payload:
+          pending: ${{ states.merge_queue.outputs.pending }}
+          repair_job: >-
+            ${{ outputs.reply.direction=='restart' ? outputs.reply.feedback : '' }}
     done:
       sequence: []
       outputs:

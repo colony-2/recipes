@@ -13,6 +13,8 @@ inputs:
   target_directory: ${{ inputs.target_directory }}
   settings: ${{ inputs.settings }}
   receiver: ${{ inputs.?receiver.orValue('') }}
+  retry_limit: >-
+    ${{ int(inputs.?retry_limit.orValue(3)) > 0 ? int(inputs.?retry_limit.orValue(3)) : 3 }}
   inline: ${{ inputs.?inline.orValue(false) }}
 state:
   initial:
@@ -58,6 +60,12 @@ state:
             ${{ nonempty(states.recover.outputs.repair_job) ? states.recover.outputs.repair_job : states.recover.outputs.receiver.job_id }}
         wait: {on: job, condition: complete}
         return_when: current_status
+      catch:
+      - when: failure.kind!='cancellation'
+        to: unavailable
+        payload:
+          summary: ${{ 'Could not check that receiver. ' + failure.message }}
+          failure: ${{ json_parse(json_stringify(failure)) }}
       transitions:
       - to: confirm_restart
         when: outputs.status=='completed' && nonempty(states.recover.outputs.repair_job) && outputs.result.job==states.recover.outputs.repair_job && outputs.result.job!=states.recover.outputs.receiver.job_id
@@ -68,7 +76,7 @@ state:
       - to: unavailable
         when: 'true'
         payload:
-          summary: Publication is still open. Inspect the original receiver and its restart record. Retry Integrate with the replacement receiver when its result is available.
+          summary: The receiver has no confirmed result yet. Check the job ID and its status before trying again.
           failure: ${{ outputs }}
     confirm_restart:
       op: ./recipes/adaptive4/merge-queue
@@ -171,6 +179,7 @@ state:
             inputs:
               branch: ${{ inputs.branch }}
               verification_policy: ${{ inputs.policy }}
+              retry_limit: ${{ inputs.retry_limit }}
             grouping:
               key: ${{ inputs.key }}
               max_items: 50
@@ -187,9 +196,11 @@ state:
           ${{ nonempty(inputs.receiver) ? inputs.receiver :
             'git+' + context.recipe_source.?repo.orValue('https://github.com/colony-2/recipes.git') + '//recipes/adaptive4/merge-batch.yaml@' + context.recipe_source.?ref.orValue('main') }}
         branch: ${{ states.identify.outputs.result.branch }}
+        retry_limit: ${{ inputs.retry_limit }}
         key: >-
           ${{ context.workflow.?cell_id.orValue(context.workflow.cell) + '/' +
-            states.identify.outputs.result.branch + '/merge-publish-v2' }}
+            states.identify.outputs.result.branch + '/merge-publish-v2' +
+            (int(inputs.retry_limit)==3 ? '' : '/limit-'+string(inputs.retry_limit)) }}
         documents: ${{ inputs.documents }}
         policy:
           version: 2
@@ -279,10 +290,47 @@ state:
           changeid: ${{ inputs.changeid }}
           failure: ${{ inputs.failure }}
       transitions:
+      - to: inspect_failure
+        when: >-
+          size(inputs.contribution)>0 && outputs.result.failure.?status.orValue('')=='failed' &&
+          outputs.result.failure.?terminal.orValue(false) &&
+          outputs.result.failure.?job_id.orValue('')==outputs.result.receiver.job_id &&
+          outputs.result.failure.?result.job.orValue('')==outputs.result.receiver.job_id
       - to: done
         when: 'true'
         payload:
           result: ${{ outputs.result }}
+    inspect_failure:
+      op: ./recipes/adaptive4/merge-queue
+      const: true
+      inputs:
+        action: inspect_failure
+        request:
+          owner: ${{ states.unavailable.outputs.result.receiver.job_id }}
+          branch: ${{ states.unavailable.outputs.result.branch }}
+          repository: ${{ context.git.repo }}
+          contribution: ${{ jq(inputs.contribution,'{changeid,base_hash,head_hash,key:.thinpack_ref.stored.key}') }}
+      catch:
+      - when: failure.kind!='cancellation'
+        to: done
+        payload:
+          result:
+            status: stuck
+            summary: ${{ 'Could not inspect the failed receiver. ' + failure.message }}
+      transitions:
+      - to: receipt
+        when: has(outputs.result.receipt)
+        payload:
+          receipt: ${{ outputs.result.receipt }}
+      - to: done
+        when: 'true'
+        payload:
+          result:
+            status: stuck
+            retryable: ${{ outputs.result.?retryable.orValue(false) }}
+            summary: >-
+              ${{ outputs.result.?retryable.orValue(false) ? outputs.result.summary + '\n' +
+                states.unavailable.outputs.result.failure.?failure_message.orValue('') : outputs.result.summary }}
     receipt:
       op: ./recipes/adaptive4/merge-queue
       const: true
@@ -354,16 +402,16 @@ state:
             publish: ${{ states.receipt.outputs.result.queue_publication.result }}
             queue_publication: ${{ states.receipt.outputs.result.queue_publication }}
       - to: done
-        when: outputs.result.confirmed && inputs.inline && states.receipt.outputs.result.queue_publication.result.status=='failed'
+        when: outputs.result.confirmed && states.receipt.outputs.result.queue_publication.result.status=='failed'
         payload:
           result:
             status: stuck
-            summary: ${{ states.receipt.outputs.result.queue_publication.result.summary }}
+            summary: ${{ 'Already merged. Publication failed. ' + states.receipt.outputs.result.queue_publication.result.summary }}
             publication: ${{ states.receipt.outputs.result.queue_publication.source }}
             publish: ${{ states.receipt.outputs.result.queue_publication.result }}
             queue_publication: ${{ states.receipt.outputs.result.queue_publication }}
-            inline_publication: ${{ states.submit.outputs.inline_publication }}
-            errors: ${{ states.submit.outputs.receipt.artifact_refs }}
+            inline_publication: ${{ state_output('submit','inline_publication',{}) }}
+            errors: ${{ states.receipt.outputs.result.queue_publication.result.artifact_refs }}
       - to: done
         when: 'true'
         payload:

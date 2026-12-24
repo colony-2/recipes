@@ -3,6 +3,8 @@ inputs:
   branch: ${{ inputs.branch }}
   policy: ${{ inputs.policy }}
   appends: ${{ inputs.appends }}
+  retry_limit: >-
+    ${{ int(inputs.?retry_limit.orValue(3))>0 ? int(inputs.?retry_limit.orValue(3)) : 3 }}
   return_publication_failure: ${{ inputs.?return_publication_failure.orValue(false) }}
   check_recipe: >-
     ${{ inputs.?check_recipe.orValue('git+' + context.recipe_source.?repo.orValue('https://github.com/colony-2/recipes.git')
@@ -103,19 +105,37 @@ state:
               failure: ${{ json_parse(json_stringify(failure)) }}
             artifacts: {}
       transitions:
-      - to: publication_failed
+      - to: retry_publish
         when: outputs.result.status=='failed' && !inputs.return_publication_failure
       - to: done
         when: 'true'
-    publication_failed:
-      op: command_execution
-      const: true
+    # Keep the retry in the receiver. All accepted jobs share this one hook and merge.
+    retry_publish:
       inputs:
-        env:
-          REASON: ${{ states.publish.outputs.result.summary }}
-        run: |
-          printf '%s\n' "$REASON" >&2
-          exit 1
+        failures: ${{ state_output('retry_publish','failures',0)+1 }}
+      sequence: []
+      outputs:
+        failures: ${{ inputs.failures }}
+      transitions:
+      - to: publication_review
+        when: int(outputs.failures) % int(inputs.retry_limit)==0
+      - {to: publish, when: 'true'}
+    publication_review:
+      include: ../../adaptive5/review.yaml
+      inputs:
+        title: Retry publication of the merged batch?
+        summary: |-
+          Commit {{ states.publication_context.outputs.result.source.merged_hash }} is already on {{ inputs.branch }}.
+          Publication failed {{ states.retry_publish.outputs.failures }} times. Check the publisher's receipt before retrying the same commit.
+
+          {{ states.publish.outputs.result.summary }}
+        directions:
+        - {id: retry, label: Retry publication only, feedback_mode: forbidden}
+        - {id: stop, label: Leave merged but unpublished, feedback_mode: forbidden}
+      transitions:
+      - {to: publication_review, when: "outputs.receipt.actor.kind!='human'"}
+      - {to: done, when: "outputs.reply.direction=='stop'"}
+      - {to: publish, when: 'true'}
     done:
       sequence: []
       inputs:

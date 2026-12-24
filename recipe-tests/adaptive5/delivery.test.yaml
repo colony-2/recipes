@@ -53,7 +53,7 @@ cases:
           recipes/review-v2.py: ../../recipes/review-v2.py
           recipes/review-v2: ../../recipes/review-v2
           recipes/adaptive4: ../../recipes/adaptive4
-  inputs:
+  inputs: &release
     build_inputs:
       type: build
       prompt: Release Go artifacts
@@ -327,3 +327,96 @@ cases:
         c.inputs.inputs.session==calls.filter(t,t.cell=='root' && t.node_path.contains('/implement/'))[0].outputs.session) &&
       calls.exists(c,c.cell=='root' && c.node_path.endsWith('/publish_marker') && c.inputs.env.ORIGINAL=='Update our write marker.') &&
       outputs.publication.status=='passed' && repositories.storage.files['marker.txt']=='done\n'
+- &publish_retry
+  id: retry-publication-at-the-merged-commit
+  type: integration_case
+  inputs:
+    build_inputs: {type: build, prompt: Release Go artifacts, retry_limit: 2}
+  runtime:
+    backend: sqlite
+    cells: {root: *root}
+    responses:
+    - *approve
+    - &publication_review
+      node_path: adaptive4-merge-batch/batch/adaptive4-merge-queue-batch/publication_review/publication_review/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: retry, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *triage
+    - *implement
+    - *clean
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - *summary
+    - &failed_hook
+      match:
+        node_path: adaptive4-merge-batch/batch/adaptive4-merge-queue-batch/publish/publish/adaptive4-hooks/publish/publish/invoke/publish/publish_marker
+      behavior: {mode: fail, error: {message: Publisher unavailable.}}
+    - *failed_hook
+    - *form
+    - *command
+    - *squash
+    - *merge
+    - *rebase
+    - *queue
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[1].form.request.question.contains(outputs.merge.merged_hash) &&
+      reviews[1].form.request.question.contains('failed 2 times') &&
+      size(calls.filter(c,c.op=='merge'))==1 && size(calls.filter(c,c.op=='squash'))==1 &&
+      size(calls.filter(c,c.node_path.endsWith('/publish_marker')))==3 &&
+      calls.filter(c,c.node_path.endsWith('/publish_marker')).all(c,c.inputs.env.CANDIDATE==outputs.merge.merged_hash &&
+        c.inputs.env.ORIGINAL=='Release Go artifacts') && outputs.publication.status=='passed'
+- <<: *publish_retry
+  id: stop-publication-keeps-the-merge
+  runtime:
+    backend: sqlite
+    cells: {root: *root}
+    responses:
+    - *approve
+    - <<: *publication_review
+      response: {direction: stop, feedback: '', settings: {}, attachments: []}
+  expect_error: Already merged. Publication failed.
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.op=='merge'))==1 && size(calls.filter(c,c.node_path.endsWith('/publish_marker')))==2 &&
+      repositories.root.files['marker.txt']=='done\n' && size(reviews)==2
+- id: receiver-crashes-before-merge
+  type: integration_case
+  inputs: *release
+  runtime:
+    backend: sqlite
+    cells: {root: *root}
+    responses: [*approve, *approve]
+  mocks:
+    ops:
+    - *triage
+    - *implement
+    - *clean
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - *summary
+    - *summary
+    - match:
+        node_path: adaptive4-merge-batch/batch/adaptive4-merge-queue-batch/land/land/adaptive4-merge-queue-land/full/full/adaptive4-merge-queue-check/resolve/adaptive4-merge-queue-resolve/assemble/sequence/replay/adaptive4-merge-queue-replay/replay
+      behavior: {mode: fail, error: {message: Receiver failed before merge.}}
+    - *form
+    - *command
+    - *squash
+    - *merge
+    - *rebase
+    - *queue
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews.all(r,r.node_path.contains('/final_review/')) &&
+      size(calls.filter(c,c.op=='merge'))==1 && size(calls.filter(c,c.op=='squash'))==2 &&
+      size(calls.filter(c,c.op=='rebase'))==2 && size(calls.filter(c,c.node_path.endsWith('/verify_marker')))==2 &&
+      size(calls.filter(c,c.node_path.endsWith('/publish_marker')))==1 && outputs.publication.status=='passed'

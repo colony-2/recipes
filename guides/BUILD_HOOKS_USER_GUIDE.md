@@ -30,6 +30,9 @@ Use `merged_hash` and `target_branch` from the queue. A later branch tip may
 already contain other changes. Make retries safe for the same merge and record
 the external receipt. A publication failure can occur after a successful merge.
 Check the receipt before retrying any external write.
+The queue automatically retries failed publish hooks on the same merged commit.
+By default the third failure pauses the batch for a human decision. Each hook
+invocation must recognize effects that a previous attempt already completed.
 
 For Go packages, read the [release requirements](../recipes/go-release/README.md)
 before adopting the [Go release hook](../examples/build-hooks/go-release-publish.yaml).

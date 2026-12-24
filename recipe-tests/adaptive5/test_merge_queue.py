@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "recipes" / "adapti
 
 from git_work import Git, confirm_landed, install
 from policy import UnidentifiedContribution, caller_receipt, landing_results, plan_probes, publication_context, record_probes, screen_contributions, reuse_verification
-from recovery import assembly_receipts, confirm_restart
+from recovery import assembly_receipts, confirm_restart, inspect_failure
 
 
 BASE = "a" * 40
@@ -410,6 +410,78 @@ class MergeQueueInstallTest(unittest.TestCase):
             self.assertEqual(binary.read_bytes(), b"\x00\xfe\xff\x00")
             self.assertTrue(binary.stat().st_mode & 0o100)
             repo.require_clean(head)
+
+
+class FailedReceiverTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.repo = Git(Path(scratch.name))
+        self.repo.run("init", "-q", "-b", "main")
+        self.repo.run("config", "user.name", "Queue test")
+        self.repo.run("config", "user.email", "test@example.org")
+        self.repo.run("remote", "add", "origin", str(self.repo.path))
+        self.base = self.commit("Base")
+        self.repo.run("checkout", "-q", "--detach")
+        self.head = self.commit("Candidate")
+        self.item = append(OLDER, "", head=self.head)["content"] | {"base_hash": self.base}
+        self.candidate = {"changeid": OLDER, "head_hash": self.head, "base_hash": self.base,
+                          "key": self.item["thinpack_ref"]["stored"]["key"]}
+        self.job = {"id": "receiver", "status": "COMPLETED", "completion_status": "failed_app"}
+        self.intake = {"id": "intake", "attempt": 1, "type": "extension_execution:extension_execution",
+                       "status": "succeeded", "path": "queue/adaptive4-merge-queue-intake/inspect"}
+        self.merge = {"id": "merge", "attempt": 1, "type": "merge:merge", "status": "succeeded",
+                      "path": "queue/adaptive4-merge-queue-land/install/sequence/merge"}
+
+    def commit(self, message):
+        self.repo.run("commit", "-q", "--allow-empty", "-m", message)
+        return self.repo.head()
+
+    def reconcile(self, tasks=(), source=None, receipt=None):
+        def log(command, job, *args):
+            self.assertEqual((command, job), ("log", "receiver"))
+            if "--task" in args:
+                return {"intake": {"pending": [self.item]}, "merge": source, "record": receipt}[args[1]]
+            if "--cursor" in args:
+                return {"job": self.job, "tasks": tasks}
+            return {"job": self.job, "tasks": [self.intake], "next_cursor": "older"}
+
+        with patch("recovery.inspect", log):
+            return inspect_failure(self.repo, "receiver", BRANCH, REPOSITORY, self.candidate)
+
+    def test_only_exact_admission_and_a_clear_branch_allow_rebase(self):
+        self.assertTrue(self.reconcile()["retryable"])
+        for field, value in (("id", "other"), ("status", "RUNNING"), ("completion_status", "cancelled")):
+            with self.subTest(field=field), patch.dict(self.job, {field: value}):
+                self.assertNotIn("retryable", self.reconcile())
+        with patch.dict(self.candidate, key=dict(self.candidate["key"], taskOrdinal=7)):
+            self.assertNotIn("retryable", self.reconcile())
+        for status in ("failed", "succeeded", "running"):
+            with self.subTest(merge=status):
+                self.assertNotIn("retryable", self.reconcile([dict(self.merge, status=status)]))
+        self.repo.run("update-ref", BRANCH, self.head)
+        self.assertNotIn("retryable", self.reconcile())
+        self.repo.run("checkout", "-q", "--detach", self.base)
+        self.repo.run("update-ref", BRANCH, self.commit(f"Replayed\n\nChange-Id: {OLDER}"))
+        self.assertNotIn("retryable", self.reconcile())
+        self.repo.run("remote", "remove", "origin")
+        self.assertNotIn("retryable", self.reconcile())
+
+    def test_receipt_must_match_the_receivers_native_merge(self):
+        landed = self.commit(f"Landed\n\nChange-Id: {OLDER}")
+        self.repo.run("update-ref", BRANCH, landed)
+        source = {"merged_hash": landed, "target_branch": BRANCH}
+        published = {"owner_job": "receiver", "source": source, "reason": "hook",
+                     "result": {"api_version": "c2.build-hook/v1", "status": "passed",
+                                "summary": "Published.", "artifact_refs": {}}}
+        receipt = {"version": 2, "branch": BRANCH, "requested": [OLDER], "publication": published,
+                   "results": [{"changeid": OLDER, "hash": landed, "status": "success"}]}
+        tasks = [self.merge, dict(self.intake, id="record", path="adaptive4-merge-batch/record")]
+        self.assertEqual(self.reconcile(tasks, source, receipt), {"receipt": receipt})
+        self.assertNotIn("receipt", self.reconcile(tasks, dict(source, merged_hash=self.base), receipt))
+        self.assertNotIn("receipt", self.reconcile(tasks, source, dict(receipt, requested=[NEWER])))
+        self.assertNotIn("receipt", self.reconcile(tasks[:1], source, receipt))
+        self.assertNotIn("receipt", self.reconcile(tasks + [self.merge], source, receipt))
 
 
 class SubmittedCommitTest(unittest.TestCase):

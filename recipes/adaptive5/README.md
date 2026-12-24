@@ -47,6 +47,11 @@ flowchart TD
     F -->|Request changes| W
     F -->|Approve merge| M[Merge queue and publication]
     M -->|Changes requested| W
+    M -->|Confirmed unmerged| V
+    M -->|Failed publish hook| H[Retry publication on the same commit]
+    H -->|Published| D
+    M -->|Uncertain delivery| Q[Inspect receiver]
+    Q -->|Check recorded result| M
     M -->|Delivered| D[Result]
     A -->|Done| D
     B -->|Done| D
@@ -199,9 +204,28 @@ screenshots. Each implementing cell gets its own review, including child jobs.
   with the feedback and reviewed files. Revised work goes through verification
   and a new final review, even for a small correction.
 
-[The queue](queue.yaml) uses Adaptive4's existing receiver to land and publish
-once. Work returned to the owner by the queue needs fresh approval after repair.
-An unconfirmed landing or failed publication stops the job for inspection.
+### When the merge queue fails
+
+[The queue](queue.yaml) uses Adaptive4's receiver to land and publish a batch.
+An ordinary conflict or validation rejection returns to the owner for repair.
+When a receiver fails without returning a result, Adaptive5 checks its task log.
+
+- **Before merge**, the receiver must have accepted the exact submitted bundle
+  and never attempted a merge. Adaptive5 fetches the target branch and checks
+  that both the submitted commit and Change-Id are absent. It then refreshes
+  upstream, rebases, verifies, and asks for fresh merge approval. A busy branch
+  rejection uses the same path. The owner repairs any rebase or verification failure.
+- **After merge**, only the receiver retries a failed publish hook. It uses the
+  same merged commit and original request for all callers. At the retry limit a
+  human can retry publication alone or leave the batch merged but unpublished.
+  Stopping leaves delivery unsuccessful.
+- **After publication**, a lost return can be recovered from the receiver's
+  recorded receipt. The merge, publication source and caller's Change-Id must
+  agree with the target history.
+- **Uncertain delivery** pauses for inspection of the named receiver. Check
+  its result again or provide the job ID of a restarted receiver. Both options
+  check the existing contribution without submitting another merge. A submission
+  with no receiver ID still fails closed.
 
 [Retry checks](retry.yaml) count returns to implementation after a continuation
 or cell work, repeated reviewer objections, and rebase, verification or queue
@@ -211,6 +235,7 @@ reports what happened and suggests a next step. Continue resets the counter
 and resumes the pre-report checkpoint with the human's comment. Stop records
 a withdrawal and the human receipt, without merging. The report session is
 never used for further work.
+Publication uses the same limit with a separate count for the whole batch.
 
 Run `c2j test run --directory recipe-tests/adaptive5` for the
 [behavior checks](../../recipe-tests/adaptive5/statements.md). The tests

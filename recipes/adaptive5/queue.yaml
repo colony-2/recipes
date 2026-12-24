@@ -7,6 +7,9 @@ input_schema:
   original_request: {type: string, default_value: ''}
   directory: {type: string, required: true}
   required: {type: boolean, required: true}
+  retry_limit: {type: number, default_value: 3}
+  pending: {type: object, default_value: {}}
+  repair_job: {type: string, default_value: ''}
 # The existing receiver verifies the assembled commit and owns publication.
 inputs:
   revision: ${{ inputs.revision }}
@@ -15,29 +18,41 @@ inputs:
   original_request: ${{ inputs.original_request }}
   directory: ${{ inputs.directory }}
   required: ${{ inputs.required }}
+  retry_limit: ${{ inputs.retry_limit }}
+  pending: ${{ inputs.pending }}
+  repair_job: ${{ inputs.repair_job }}
 sequence:
 - id: prepare
+  when: size(inputs.pending)==0
   include: ../adaptive4/processes/merge-queue-prepare.yaml
   inputs:
     commit:
       title: ${{ inputs.report.title }}
       body: ${{ inputs.report.description }}
 - id: submit
-  when: size(sequence.prepare.outputs.candidate)>0
+  when: size(inputs.pending)>0 || size(sequence.prepare.outputs.candidate)>0
   include: ../adaptive4/processes/merge-queue-submit.yaml
   inputs:
-    integration_action: submit
+    integration_action: >-
+      ${{ size(inputs.pending)>0 ? 'recover' : 'submit' }}
+    queue_history: ${{ inputs.pending.?history.orValue({}) }}
+    recovery: {repair_job: "${{ inputs.repair_job }}"}
+    retry_limit: ${{ inputs.retry_limit }}
     receiver: >-
       ${{ nonempty(inputs.revision) ? 'git+https://github.com/colony-2/recipes.git//recipes/adaptive4/merge-batch.yaml@'+inputs.revision : '' }}
-    contribution: ${{ sequence.prepare.outputs.candidate }}
+    contribution: ${{ inputs.pending.?candidate.orValue(sequence.?prepare.outputs.candidate.orValue({})) }}
     request: ${{ inputs.request }}
     original_request: ${{ inputs.original_request }}
     target_directory: ${{ inputs.directory }}
     require_verification: ${{ inputs.required }}
     settings: {}
 outputs:
+  pending: >-
+    ${{ has(sequence.submit) && sequence.submit.outputs.result.status=='stuck' ?
+      {'history':jq(sequence.submit.outputs.result,'{receiver:{job_id:.receiver.job_id},branch,changeid}'),
+       'candidate':inputs.pending.?candidate.orValue(sequence.?prepare.outputs.candidate.orValue({}))} : {} }}
   result: >-
     ${{ jq(has(sequence.submit) ? sequence.submit.outputs.result :
       sequence.prepare.outputs.result.status=='passed' ? {'status':'passed','summary':'No repository changes to merge.'} :
       sequence.prepare.outputs.result,
-      'if .status=="passed" or .status=="changes" or .retryable then . else error(.summary) end') }}
+      'if .status=="passed" or .status=="changes" or .retryable or (.status=="stuck" and .receiver.job_id and .publish.status!="failed") then . else error(.summary) end') }}

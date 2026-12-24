@@ -773,3 +773,86 @@ cases:
       size(calls.filter(c,c.node_path.endsWith('/check_links')))==2 &&
       !calls.exists(c,c.node_path.contains('/merge_queue/') || c.op=='recipes.run' || c.op=='merge')
   expect_error: missing attachment result/example.png
+- <<: *repair
+  id: queue-retry-refreshes-and-checkpoints
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - *approve
+    - *approve
+    - *approve
+    - <<: *progress
+      response: {direction: continue, feedback: '', settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes:
+      root/merge_queue:
+      - &unmerged
+        mode: return
+        outputs: {result: {status: stuck, retryable: true, summary: Receiver failed before merge.}}
+      - *unmerged
+      - *unmerged
+      - mode: return
+        outputs: {result: {status: passed, summary: Publication confirmed.}}
+    ops:
+    - *simple
+    - *repair_marker
+    - *implement
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - *summary
+    - *summary
+    - *summary
+    - *report
+    - *summary
+    - *form
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.endsWith('/head')))==4 &&
+      size(calls.filter(c,c.op=='rebase'))==4 &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==4 &&
+      !calls.exists(c,c.node_path.contains('/address_issue/')) &&
+      size(reviews)==5 && reviews[3].node_path.contains('/retry/') &&
+      reviews[4].node_path.contains('/final_review/') &&
+      calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('Receiver failed before merge.')) &&
+      outputs.summary.contains('Publication confirmed.')
+- <<: *repair
+  id: inspect-receiver-without-reimplementing
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - *approve
+    - &inspect
+      node_path: adaptive5/inspect_queue/inspect_queue/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: check, feedback: '', settings: {}, attachments: []}
+    - <<: *inspect
+      response: {direction: restart, feedback: replacement, settings: {}, attachments: []}
+  mocks:
+    includes:
+      root/merge_queue:
+      - &uncertain
+        mode: return
+        outputs:
+          result: &pending {status: stuck, branch: refs/heads/main, changeid: example, receiver: {job_id: original}, summary: Publication unknown.}
+          pending: {history: *pending, candidate: {changeid: example}}
+      - *uncertain
+      - mode: return
+        outputs: {result: {status: passed, summary: Publication confirmed.}}
+    ops: [*simple, *repair_marker, *implement, *review, *address, *resolve, *remember, *summary, *form, *command, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews[1].form.request.question.contains('original') &&
+      reviews[2].form.request.question.contains('example') && size(calls.filter(c,c.op=='rebase'))==1 &&
+      !calls.exists(c,c.node_path.contains('/address_issue/')) && outputs.summary.contains('Publication confirmed.')
+  - type: cel_true
+    expr: >-
+      include_calls.map(c,c.inputs.repair_job)==['','','replacement'] &&
+      size(include_calls[0].inputs.pending)==0 && include_calls[1].inputs.pending==include_calls[2].inputs.pending &&
+      include_calls[2].inputs.pending.history.receiver.job_id=='original' && include_calls[2].inputs.pending.candidate.changeid=='example'

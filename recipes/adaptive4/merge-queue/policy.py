@@ -204,6 +204,14 @@ def record_probes(cases, children, policy, base):
     return {"checks": [records[key] for key in expected]}
 
 
+def record_receipt(receipt, branch, owner_job):
+    """Leave a validated task result if the receiver fails while returning its outputs."""
+    requested = receipt.get("requested")
+    if not requested or not caller_receipt(receipt, requested[0], branch, owner_job):
+        raise ValueError("Cannot record an invalid batch receipt")
+    return receipt
+
+
 def caller_receipt(receipt, own, branch, owner_job):
     """Return one caller's result only after validating the whole receipt."""
     if not isinstance(receipt, dict) or type(receipt.get("version")) is not int:

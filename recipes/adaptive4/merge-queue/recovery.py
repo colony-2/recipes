@@ -1,11 +1,12 @@
-"""Confirm a queue restart from its retained intake, assembly and merge evidence."""
+"""Reconcile failed receivers and their restarts against durable queue evidence."""
 
 import json
 import subprocess
 import tempfile
 from pathlib import Path
 
-from policy import is_hash
+from git_work import check_submission_landing
+from policy import caller_receipt, is_hash
 
 
 def inspect(command, job, *options):
@@ -15,13 +16,16 @@ def inspect(command, job, *options):
         return json.loads(output.read_bytes())
 
 
-def pages(command, job, field, *options):
+def pages(command, job, field, *options, failed=False):
     args = []
     cursors = set()
     while True:
         page = inspect(command, job, "--json", "--limit", "50", *options, *args)
         if page["job"]["id"] != job:
             raise ValueError("Task inspection returned another receiver")
+        if failed and (page["job"].get("status") != "COMPLETED" or
+                       page["job"].get("completion_status") != "failed_app"):
+            raise ValueError("The receiver is not a terminal application failure")
         yield from page.get(field, [])
         cursor = page.get("next_cursor")
         if not cursor:
@@ -62,6 +66,41 @@ def admission(rows, job, changeid):
                         and isinstance(key.get("taskOrdinal"), int) and key.get("name")):
                     return (item["repository"], item["base_hash"], item["head_hash"], key)
     return None
+
+
+def inspect_failure(repo, owner, branch, repository, contribution):
+    """Only a failed receiver that never tried to merge can authorize a fresh submission."""
+    try:
+        own = contribution["changeid"]
+        rows = list(pages("log", owner, "tasks", failed=True))
+        expected = (repository, contribution["base_hash"], contribution["head_hash"],
+                    contribution["key"])
+        if admission(rows, owner, own) != expected:
+            raise ValueError("The receiver did not record this exact submitted contribution.")
+        merges = [r for r in rows if r["type"] == "merge:merge"]
+        if not merges:
+            if check_submission_landing(repo, branch, contribution["head_hash"], own) != "clear":
+                raise ValueError("Cannot confirm the change is absent from the latest target branch.")
+            return {"retryable": True, "summary": f"Receiver {owner} failed before merge. "
+                    f"{own} is absent from {branch}. Rebase and verify again."}
+
+        # A branch trailer proves neither who merged nor whether the hook finished.
+        records = [r for r in rows if r.get("path") == "adaptive4-merge-batch/record"
+                   and r["type"] == "extension_execution:extension_execution" and r["status"] == "succeeded"]
+        if (len(merges) != 1 or merges[0]["status"] != "succeeded" or len(records) != 1
+                or "adaptive4-merge-queue-land/install/" not in merges[0].get("path", "")):
+            raise ValueError("A merge was attempted. Check its result and recover publication in the receiver.")
+        merge, record = merges[0], records[0]
+        landed = inspect("log", owner, "--task", merge["id"], "--attempt", str(merge["attempt"]), "--field", "")
+        receipt = inspect("log", owner, "--task", record["id"], "--attempt", str(record["attempt"]), "--field", "/result")
+        checked = caller_receipt(receipt, own, branch, owner)
+        source = checked.get("queue_publication", {}).get("source")
+        if not source or any(landed.get(k) != source[k] for k in ("merged_hash", "target_branch")):
+            raise ValueError("The recorded publication does not match the receiver's merge.")
+        # Normal receipt processing still checks the actual landed commit on a fresh branch.
+        return {"receipt": receipt}
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
+        return {"summary": f"Queue recovery needs inspection. {error}"}
 
 
 def confirm_restart(owner, repair, source, changeid=None, publication_owner=None):
