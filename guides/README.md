@@ -7,9 +7,10 @@ Start with [PURPOSE.md](../PURPOSE.md), the actual recipe, and
 
 ## Working in C2
 
-The [Working in C2 guide](WORKING_IN_C2.md) covers workspace permissions, worker
-bases and capabilities, package requests, job inspection, cross-cell consultation
-and deployment checks. The [Adaptive5 workflow](../recipes/adaptive5/README.md) describes how the owner uses these capabilities.
+The [Working in C2 guide](WORKING_IN_C2.md) covers workspace permissions,
+missing tools, job inspection, cross-cell requests and deployment checks.
+The [Adaptive5 workflow](../recipes/adaptive5/README.md) describes the activities
+and their outcomes.
 
 ### Prompt for updating a project's local guidance
 

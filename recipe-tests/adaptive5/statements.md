@@ -5,6 +5,8 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Priority | Level | Files | Expected behavior |
 | --- | --- | --- | --- |
 | Critical | Integration | adaptive5.yaml, turn.yaml | Triage attributes the request and routes answers to review, simple work to implementation and uncertain requests to the chosen discovery activity. |
+| High | Integration | turn.yaml, ../../guides/WORKING_IN_C2.md | New owners receive cell guidance, job inspection commands and the C2 guide URL in session instructions. The guide stays out of the assignment and deliverables. |
+| High | Integration, Git | turn.yaml, discuss.yaml, cells.yaml | Receiving owners get the same guide during negotiation. Their prompts identify the correct cell and job before and after moving to child planning. |
 | High | Integration | adaptive5.yaml, review.yaml | Brainstorm revisions replace previous files, show the current index and can finish or move into planning with feedback. |
 | Critical | Integration | plan.yaml, review.yaml | Each plan revision produces a new question tree. Only applicable answers, free text and comments reach the owner alongside that plan. |
 | Critical | Integration | adaptive5.yaml, turn.yaml | The owner continues across activities. A separate reviewer checks the work and resumes after the owner responds. |

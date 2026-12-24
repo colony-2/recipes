@@ -47,8 +47,14 @@ on Adaptive4. A workflow switch by itself never completes the assignment.
 
 ## What the owner sees
 
-[turn.yaml](turn.yaml) starts or resumes a session. Each task gets the current
-workspace and its own inbox and outbox. Codex starts in the Git worktree.
+[turn.yaml](turn.yaml) starts or resumes a session. New sessions receive shared
+instructions about cell ownership, saved work and C2's responsibilities, plus
+the URL of [Working in C2](../../guides/WORKING_IN_C2.md) for on-demand help.
+The guide follows `main`. The running job's task and schema determine what it
+can do. Resuming a session keeps its original instructions.
+
+Each task gets the current workspace and its own inbox and outbox.
+Codex starts in the Git worktree.
 Use `{{ context.environment.op.inbox }}` and `{{ context.environment.op.outbox }}`
 in prompts so artifact paths resolve outside the checkout. The caller supplies `username` if
 known. A child request identifies the sending cell through `requester_cell`.
