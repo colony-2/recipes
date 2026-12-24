@@ -47,6 +47,27 @@ suites. Run those explicitly when working on them. For example, use
 `c2j test run --file recipe-tests/create.test.yaml`. A repository-wide
 `c2j test validate --directory .` checks declarations without running those jobs.
 
+## Test map
+
+Paths are relative to `recipe-tests/`. CI runs the default checks.
+
+| Behavior | Default checks |
+| --- | --- |
+| Build routing, owner tasks and plan alignment | `adaptive5/build.test.yaml`, `adaptive5/owner.test.yaml` |
+| Review documents, images and link corrections | `adaptive5/review-links.test.yaml`, `adaptive5/owner.test.yaml` |
+| Cell negotiation and delivery | `adaptive5/cells.test.yaml`, `adaptive5/delivery.test.yaml` |
+| Upgrades from Adaptive4 and Adaptive5 | `adaptive5/continue.test.yaml`, `checks/workflow_upgrade.py` |
+| Queue policy, publication and conflict repair | `adaptive5/test_merge_queue.py`, `adaptive5/queue.test.yaml`, `adaptive5/queue-repair.test.yaml` |
+
+| Independent workflow | Opt-in checks |
+| --- | --- |
+| Go release | `go-release.test.yaml`, `go-release-ship.test.yaml`, `test_go_release.py` |
+| Standalone questions | `ask.test.yaml`, `ask-source.test.yaml` |
+| Creation review and catalog integration | `create.test.yaml`, `create-handoff.test.yaml` |
+| Native registration and publication boundaries | `cell-registration.test.yaml`, `registered-cell-publication.test.yaml`, `creation-publication.test.yaml` |
+| Creation response repair and artifact matching | `result-repair.test.yaml`, `artifact-result.test.yaml` |
+| Retained creation brief, presentation and optional synthesis | `review-*.test.yaml` |
+
 ## Authoring cases
 
 For a parent routing test, put each include site under `mocks.includes`. A state
@@ -85,15 +106,13 @@ Use CEL assertions over `outputs`, `calls`, `reviews`, `artifacts`, and
 timeouts still fail. See the c2j native-testing guide for the complete schema.
 
 Live suites are opt-in. Keep real model credentials out of deterministic
-fixtures. See the [testing CLI guide](RECIPE_TESTING_CLI_USER_GUIDE.md)
-for live-suite selection.
+fixtures. Use `--include-live` only for an intended live run.
 
 ## Ownership
 
 Test recipe decisions, documents, prompts, sessions, dependencies, and merge
 policy here. Put compiler, CLI, lease, worker-replay, snapshot, object-storage,
 and input API regressions in c2j. Put Codex adapter implementation tests in c2ops.
-The [migration map](NATIVE_TEST_MIGRATION.md) records the split and retired tests.
 
 Some mock cases select `options.validation_mode: path_only`: a fresh-session
 case must not validate an unselected resume branch against a null checkpoint.

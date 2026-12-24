@@ -191,7 +191,6 @@ payload_json: "{{ inputs.payload | to_json }}"
 log_line: "Snapshot: {{ inputs.payload }}"         # string(map) uses JSON
 ```
 
-See the deeper guide: [jq & JSON Helpers](./JQ_JSON_TEMPLATE_GUIDE.md).
 
 ## Important Notes
 1. **CEL in strings**: `"Text ${{ expr1 }} more ${{ expr2 }}"` → CEL substitution
@@ -202,3 +201,43 @@ See the deeper guide: [jq & JSON Helpers](./JQ_JSON_TEMPLATE_GUIDE.md).
 6. **`outputs` Scope**: In state `transitions.when`, `outputs.*` means current state outputs. Elsewhere, use `sequence.*` / `states.*` prefixes.
 7. **Quote Escaping**: `${{ "string with }} inside" }}` and `${{ 'won''t fail' }}` both work
 8. **Validation**: All expressions validated at compile time
+
+## Transforming JSON
+
+`jq` remains available in the default c2j template function registry. It does not need a recipe-level extension-function import for normal recipe templates.
+
+Use either form:
+
+```yaml
+name: "${{ jq(inputs.payload, '.user.name') }}"
+tags: "${{ inputs.payload.jq('.tags[]') }}"
+```
+
+### Example
+
+Keep jq programs static and pass recipe context as data:
+
+```yaml
+recipes: >-
+  ${{
+    jq(
+      json_parse(
+        '{"current_cell":' +
+        json_stringify(context.workflow.cell) +
+        ',"items":' +
+        json_stringify(inputs.items) +
+        '}'
+      ),
+      '. as $root | ($root.current_cell // "") as $cell | ($root.items // []) | map(select(.target_cell != $cell))'
+    )
+  }}
+```
+
+That avoids building jq source code with CEL string concatenation and keeps quoting predictable.
+
+### Functions
+
+- `json_parse(str)` turns JSON strings into maps/lists.
+- `json_stringify(value)` emits a JSON string from CEL.
+- `to_json(value)` emits a JSON string from Go templates.
+- `jq(value, expr)` returns `null` for empty output, a scalar for one output, and a list for multiple outputs.

@@ -3,7 +3,7 @@
 Use inspection to answer a specific question: what failed, what a task produced,
 or which saved work is useful. These commands read persisted records; they do not
 execute or replay the job. Routine inspection does not require a human decision.
-The adaptive recipe includes this guidance in each new agent session.
+Adaptive5 points new owners to [Working in C2](WORKING_IN_C2.md).
 
 ## Find the job and task
 
@@ -19,7 +19,7 @@ first. Discover the task and select the required file; do not copy every documen
 or ask the human to locate something already retained. If access is actually
 denied or bytes expired, preserve that exact result. A report can record specific
 unavailability when its assignment permits it; a required unresolved input goes
-back to the coordinator. Neither case proves the underlying product works.
+back to the owner. Neither case proves the underlying product works.
 
 ```sh
 JOB=self                         # Or a known producer job ID.
@@ -33,7 +33,6 @@ preceding owner choice, the concrete op and the next result, then compare them
 with receiver receipts. A policy rejection before dispatch can be corrected
 and submitted normally. For a sent merge request with a missing reply, reconcile
 the receiver before resubmitting. An empty child list establishes neither case.
-See the [Pulse dispatch trace](audits/2026-12-22/adaptive4-backlog/implementation.md#pulse-dispatch-38).
 
 Read task paths, statuses, errors, and attempts. Set `TASK` to the exact `id` of
 the relevant entry. Node names and chapter numbers are not task selectors.
@@ -110,27 +109,17 @@ success nor proof that no useful work was saved.
   not exist. Large exact values require `--output`; previews can be truncated.
 - If access is denied or bytes are unavailable, report the exact missing evidence
   and continue independent work. Ask the human only for a necessary decision they
-  can resolve. A working agent with an essential unmet need and no useful correction
-  returns `next: fail` to end the attempt; an investigation may instead finish with
-  documented unavailability if its acceptance permits that result.
-- If the only remaining work is child completion, return `next: wait`. Repeatedly
-  inspecting unchanged history does not advance the work.
+  can resolve. Report specific limits when the assignment is an investigation.
+- For a pending child, inspect its recorded wait with `c2j job dependencies "$JOB" --json`.
+  Use the current activity’s wait outcome if the dependency blocks implementation.
 
-For recovered code, use the [selective recovery workflow](PROPOSAL_CHILD_RECOVERY_WITH_INTERMEDIATE_RESULTS.md):
-export a snapshot into scratch, select useful artifacts or an explicit patch,
-and supply a corrected handoff to a fresh job. Downloading or attaching a patch
-does not apply it; the next writable task reviews, applies, and retests it.
-
-The [original inspection tests](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipe-tests/adaptive/inspection-recovery.test.yaml)
-exercised task discovery, exact fields, failed-task diagnostics and snapshot
-recovery with c2j v0.0.124.
+For work in the same cell, export a snapshot to a new scratch directory with
+`c2j job snapshot "$JOB" --task "$TASK" --dir ./recovered`. Inspect the saved
+checkout with `git -C CHECKOUT diff refs/c2j/base HEAD`. Review and test any
+changes you choose to reuse. For a dependency owned by another cell, follow
+its merge and publication receipts before consuming its work.
 
 ## Choose a restart point
-
-The restart example below was checked with c2j source commit
-`abefd77da9728d4178beb864600a119bab6c9107`. This does not establish that the CLI
-and helper are deployed on your route. The pinned-version validation above covers
-task inspection and snapshot recovery.
 
 Use native restart when rerunning an eligible scope with its recorded execution
 prefix addresses the problem. Use selective snapshot salvage (above) to recover
@@ -138,15 +127,6 @@ saved files into a fresh execution, reviewing and retesting the selected patch.
 Adaptive5 rejects `resume_from`. For running jobs, check the
 [workflow upgrade path](../recipes/adaptive5/README.md#upgrading-a-running-job).
 For jobs pinned to earlier builds, check that revision's recovery rules.
-
-The prior approval and receiver-authored handoff may belong to an earlier parent.
-Inspect that attempt's latest status and human feedback before selecting files.
-Use `replaces` for the unsuccessful attempt and `resume_from` for the job holding
-approval when they differ. The coordinator waits for active work and reuses a
-successful result; it does not import the earlier parent's coordination history.
-Consult when the assignment changes or agreement is unclear, rather than merely
-to recreate records. The receiving build still checks approval against the current
-assignment. See [Adaptive5 handoffs](../recipes/adaptive5/README.md#upgrading-a-running-job).
 
 Check `c2j self`, actual command help, and matching task helper capability on the
 supplied route. Parent help or a successful exit alone does not establish support:

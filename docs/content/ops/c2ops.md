@@ -4,13 +4,13 @@ weight: 53
 ---
 
 Use `nix:github:colony-2/c2ops/published#<package>` for shared extension ops.
-Workers need current c2j `main`, Nix with flakes enabled, and the trusted `colony2`
+Workers need a compatible c2j runtime, Nix with flakes enabled, and the trusted `colony2`
 Cachix cache. c2j records the resolved package output for each invocation;
 fresh resolutions can follow `published`, which advances only after tests,
 uploads, and download verification succeed on both architectures. See
 [package setup](https://github.com/colony-2/c2ops/blob/published/NIX_PACKAGES.md).
 
-Current catalog from `github.com/colony-2/c2ops`:
+Common package attributes from `github.com/colony-2/c2ops`
 
 | Package attribute | Use |
 | --- | --- |
@@ -31,7 +31,4 @@ Rule gate example:
 
 For complete agent execution and review examples, inspect the maintained
 `recipes/adaptive5/turn.yaml` and `recipes/adaptive5/review.yaml` sources.
-The `skill-run` package remains available for projects that supply their own skill
-bundle; this repository no longer ships the superpowers workflow family.
-
 Mock selector-backed ops in `c2j test` by node path when possible. If matching the lowered extension operation, use `extension_execution`.

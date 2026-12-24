@@ -11,6 +11,7 @@ The root node can be:
 - `sequence`
 - `state`
 - `child_group`
+- `parallel`
 
 Intermediate nodes can also use `include` and `shared` references after resolution.
 
@@ -27,7 +28,11 @@ Important fields:
 - `inputs`: normalizes submitted values for the root node.
 - `outputs`: exports recipe result values.
 
-Supported `input_schema` types in current `c2j` are `string`, `number`, `boolean`, `artifact`, and `artifact_map`.
+Use `schema_version: 2` for new input contracts. Use `string`, `number` and
+`boolean` for scalar values, `object` and `array` for structured data,
+`artifact` and `artifact_map` for files, and `checkpoint` for a session.
+The schema version is independent of the recipe release version. Each included
+file declares its own schema version.
 
 Use optional-safe access for inputs that may be absent:
 
@@ -49,4 +54,3 @@ Use Go-style string interpolation for ordinary strings:
 inputs:
   label: "ticket {{ inputs.ticket_id }}"
 ```
-

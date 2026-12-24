@@ -8,7 +8,7 @@ within the current build phase.
 
 ## Choose a bounded plan
 
-Use the observed causal chain to choose changes. If the delegate lacked a fact,
+Use the observed causal chain to choose changes. If the owner lacked a fact,
 fix the handoff. If it had the facts and misjudged the request, try a shorter
 instruction and replay the decision with the context it had at the time. If the
 recipe overrode a sound choice, inspect the condition and the invariant it protects. Prefer repairing a current
@@ -27,8 +27,7 @@ In `improvement-plan.md`, make each selected operation understandable:
 
 Do not introduce special finding keys, parallel tracking maps, or a machine schema
 just to organize this report. Markdown headings and direct evidence references
-usually suffice. A narrow Jev classification can help after facts are established;
-it should not replace investigation with labels or keyword rules.
+usually suffice. Base the classification on the recorded decisions and outcomes.
 
 Implement recipe-owned work in this cell. For c2j/c2ops/application defects, record
 a concise owner-specific bug report or feature requirement and use ordinary serving
@@ -36,14 +35,15 @@ consultation when needed. Do not require this improvement job to solve every
 external failure or submit new delivery jobs beyond the requested constraints.
 If no change is justified, explain that conclusion and retain the useful audit.
 
-## Carry the plan into normal adaptive execution
+## Carry the plan into Adaptive5
 
-Design, when selected, and test planning are read-only. Do the census and analysis
-there before proposing implementation. Publish `audit.md`, `inventory.md`, and
-`improvement-plan.md` as selected artifacts. Test planning produces the standard
-`test-statements.md` and `handoff.md`, synthesizing what the implementation should
-do. A fresh implementation session receives the selected documents, not the old
-planning conversation or its prohibitions.
+When the owner selects planning, prepare the evidence and proposed fixes in
+[the plan](../../recipes/adaptive5/plan.yaml). The plan index should explain
+the selected work and test statements. Put the detailed inventory and audit in
+supporting documents. Record the observation window once. The same owner
+uses the plan, alignment answers and selected files during implementation.
+An independent reviewer needs the evidence behind each change, even when
+the owner remembers the original investigation.
 
 Assess this cycle against the requested deliverables and selected fixes. It does
 not require historical jobs to succeed retroactively, future production cohorts
@@ -52,16 +52,11 @@ Retain important existing product requirements while correcting overreaching
 generated validation choices. Ask a human only for a necessary unresolved decision;
 there is no routine audit-plan approval checkpoint.
 
-Use normal managed cell workspaces, implementation/recovery responses, package
-policy, and publication. Selective intermediate-result recovery and fresh child
-submissions are available when useful. Never silently adopt a failed checkout or
-claim that an unpublished snapshot is already available to ordinary Git/module consumers.
-Use [artifact bindings](../RECIPE_ARTIFACTS_REFERENCE.md),
-[node scope](../NODE_SCOPE_SPEC.md), and the
-[handoff/recovery assessment](../ASSESSMENT_HANDOFF_ROUTING_AND_RECOVERY.md) when
-changing those boundaries. For hook changes, consult the
-[hook contract](../BUILD_HOOKS_USER_GUIDE.md); for operations, start with the
-[operation index](../ops/README.md).
+Work in the owning cell. Inspect saved evidence before starting over.
+For a dependency, check the receiving cell’s merge and any required
+publication before claiming it is available to a consumer. See
+[artifact bindings](../RECIPE_ARTIFACTS_REFERENCE.md), [node scope](../NODE_SCOPE_SPEC.md),
+[the hook contract](../BUILD_HOOKS_USER_GUIDE.md) and [operations](../ops/README.md).
 
 ## Test the boundary that failed
 
@@ -88,10 +83,24 @@ Run focused native cases while implementing and report their results. The Recipe
 verify hook runs the repository-wide CI checks before merge and returns failures
 for repair. Record the c2j version, recipe revision, commands, outcomes, and
 any genuinely unavailable coverage.
-Use [native recipe testing](../NATIVE_RECIPE_TESTING.md) for the current harness,
-the [testing CLI reference](../RECIPE_TESTING_CLI_USER_GUIDE.md) for case formats,
-and the [testing-gap assessment](../ASSESSMENT_RECIPE_TEST_GAP_CLOSURE.md) when
-deciding whether a fixture exercises the actual failure boundary.
+Use [native testing](../NATIVE_RECIPE_TESTING.md) and the
+[case examples](../../docs/content/testing/c2j-test.md). A fixture that skips
+the failed boundary can confirm a local branch while missing the original bug.
+
+### Evaluate an owner decision
+
+For a prompt change, save a redacted case with the exact request, activity,
+allowed outcomes, visible evidence, prior answers and session context. Write the
+acceptable actions and failure conditions before comparing variants. Include a
+similar case where the opposite action is correct.
+
+Replay each variant on the same cases with the same model, tools and settings.
+Repeat uncertain decisions and record the number of runs. Score the proposed
+action, structured outcome, human interruption and delivered evidence separately.
+For example, a good explanation paired with a wait for a nonexistent child
+fails the routing check. Report inconsistent runs and missing context. A scripted
+recipe test establishes what the framework does with a choice. A model replay
+estimates how often the owner makes that choice.
 
 ## Assess, review, and observe the next cycle
 

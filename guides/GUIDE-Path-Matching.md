@@ -19,17 +19,6 @@ The output is a native map, not JSON text:
 {"status":"matched","path":"design.md","candidates":["design.md"]}
 ```
 
-Try the complete [example recipe](examples/path-match.yaml) from the repository
-root:
-
-```bash
-c2j submit --recipe-file ./examples/path-match.yaml --inputs-json '{"reference":"outbox/design.md"}' --run --embed
-```
-
-Use `reply.md` as the reference to get an ambiguous result, `missing.md` for
-absence, or `../design.md` for invalid syntax. The example needs no external
-services or model calls.
-
 ## Arguments and results
 
 ```text

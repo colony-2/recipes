@@ -3,16 +3,18 @@ title: "Primary Orchestration"
 weight: 71
 ---
 
-A primary ticket recipe should orchestrate. It should not do all work inline when a phase deserves its own durable boundary.
+A primary job records progress and coordinates delivery. In Adaptive5, the
+owner returns the result of a discrete activity and the workflow follows the
+corresponding transition. A simple request can go straight to implementation.
+A larger request can go through planning and alignment first.
 
-Recommended shape:
+Keep related activities in the same job when they share a workspace or
+session. Start a child when work needs independent ownership, delivery or
+recovery. Link a blocking request to the actual child result. For example,
+an API provider owns its merge and the consumer checks the published version.
 
-1. Triage the request and confirm the current cell owns it.
-2. Produce requirements or a design artifact.
-3. Produce test statements and acceptance criteria.
-4. Delegate substantial implementation or review phases to child recipes.
-5. Collect child outcomes and policy gates.
-6. Summarize work and close or route the ticket.
+The fragments below illustrate reusable patterns. Names such as
+`ticket-spec-review` stand for recipes provided by the consuming project.
 
 Use `include` for same-job reusable phases:
 
@@ -52,4 +54,3 @@ Use `rule_gate` to convert policy into routeable data instead of failing early:
         value: '${{ sequence.reviews.outputs.ok }}'
         message: Required reviews must pass.
 ```
-

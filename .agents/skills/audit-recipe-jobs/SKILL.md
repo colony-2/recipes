@@ -31,7 +31,7 @@ the checkout, even when c2ops has installed a copy of this skill outside it.
 
 ## Work within the current phase
 
-**During design or test planning:** establish the requested JobDB, bounded cohort,
+**During investigation or planning** establish the requested JobDB, bounded cohort,
 and constraints. Confirm the actual task connection; freeze relative time windows
 once. Inspect representative failures, questions, human replies, and healthy
 counterexamples. Identify what the agent knew and returned, how the recipe handled
@@ -43,18 +43,18 @@ Match the report to the request. A question about one job can be answered with
 its decision sequence and evidence links. For a cohort, publish a concise
 `audit.md`, supporting `inventory.md`, and, when improvements
 are requested, `improvement-plan.md` with selected changes, owners, tests, deferred
-work, and expected effects. Use the normal `test-statements.md` and `handoff.md`
-contract to carry the settled assignment and selected evidence to implementation.
-Do not implement while the current phase is read-only.
+work, and expected effects. When planning, summarize the selected fixes
+and checks in `outbox/plan/index.md` and keep the supporting reports alongside
+it. The owner resumes with the plan and feedback. Keep read-only tasks read-only.
 
-**During implementation:** work from the supplied audit and plan. Retrieve further
+**During implementation** work from the supplied audit and plan. Retrieve further
 evidence when needed; do not repeat the census merely because the session is new.
 Apply the requested recipe-owned fixes using existing mechanisms when sufficient.
 Run meaningful native regressions; report changes versus plan, deviations, tests,
 and remaining external gaps in `implementation.md` and `test-results.md`.
-The Recipes verify hook runs the repository-wide CI checks before merge and returns failures for repair.
+The Recipes verify hook runs the Adaptive5 checks before merge and returns failures for repair.
 
-**During assessment or summary:** judge this assignment's outcomes. A requested
+**During review or summary** judge this assignment's outcomes. A requested
 investigation can finish with precise unavailability without certifying an
 unresolved product behavior. Keep the normal review focused on the decision,
 evidence, limitations, and changes since prior approval. No extra routine audit

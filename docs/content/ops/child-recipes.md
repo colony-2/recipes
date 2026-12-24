@@ -18,14 +18,18 @@ Use `include` instead when the work should stay in the same job. Use `child_grou
 | `recipe.await_result_soft` | Inspect or wait for one child and route on status as data. | Child failure is returned as structured output. |
 | `recipe.get_result` | Fetch one child result that should already be available. | Missing or failed result fails the parent node. |
 
-## Invocation Shape
+## Invocation shape
+
+Select a branch or revision that exists in the receiving cell. The examples
+assume the same branch name exists in both repositories. A private commit
+in the caller’s workspace cannot identify the receiver’s checkout.
 
 `recipe.run_and_get_result` starts one child directly:
 
 ```yaml
 name: child-recipe-name
 cell_name: optional-target-cell
-git_ref: '${{ has(context.git.hash) && context.git.hash != "" ? context.git.hash : context.git.ref }}'
+git_ref: '${{ context.git.ref }}'
 inputs:
   prompt: "${{ inputs.prompt }}"
 artifacts: '${{ context.artifacts.map(k, context.artifacts[k]) }}'
@@ -34,7 +38,7 @@ artifacts: '${{ context.artifacts.map(k, context.artifacts[k]) }}'
 `recipes.run` and `recipes.run_and_wait` use shared op-level `git_ref` plus a `recipes` list:
 
 ```yaml
-git_ref: '${{ has(context.git.hash) && context.git.hash != "" ? context.git.hash : context.git.ref }}'
+git_ref: '${{ context.git.ref }}'
 recipes:
   - name: child-recipe-name
     cell_name: optional-target-cell
@@ -71,7 +75,7 @@ sequence:
     op: recipe.run_and_get_result
     inputs:
       name: ticket-plan
-      git_ref: '${{ has(context.git.hash) && context.git.hash != "" ? context.git.hash : context.git.ref }}'
+      git_ref: '${{ context.git.ref }}'
       artifacts: '${{ context.artifacts.map(k, context.artifacts[k]) }}'
       inputs:
         prompt: "${{ inputs.prompt }}"
@@ -80,7 +84,7 @@ sequence:
     op: recipe.run_and_get_result
     inputs:
       name: ticket-implement
-      git_ref: '${{ has(context.git.hash) && context.git.hash != "" ? context.git.hash : context.git.ref }}'
+      git_ref: '${{ context.git.ref }}'
       artifacts:
         - '${{ sequence.plan.artifacts["plan.json"] }}'
       inputs:
@@ -99,9 +103,9 @@ sequence:
   - id: start_dependency
     op: recipes.run
     inputs:
-      git_ref: '${{ has(context.git.hash) && context.git.hash != "" ? context.git.hash : context.git.ref }}'
+      git_ref: '${{ context.git.ref }}'
       recipes:
-        - name: new-ticket
+        - name: git+https://github.com/colony-2/recipes.git//build.yaml@main
           cell_name: api
           inputs:
             prompt: "Implement the API dependency for ${{ inputs.ticket_id }}"
@@ -110,9 +114,10 @@ sequence:
   - id: inspect_dependency
     op: recipe.await_result_soft
     inputs:
-      job_id: '${{ sequence.start_dependency.outputs.job_ids[0] }}'
+      target:
+        job: '${{ sequence.start_dependency.outputs.job_ids[0] }}'
+      wait: {'on': job, condition: complete}
       return_when: terminal
-      poll_interval: 30s
 
 outputs:
   dependency_job_id: '${{ sequence.start_dependency.outputs.job_ids[0] }}'
@@ -131,7 +136,7 @@ Use `recipes.run_and_wait` when all children must finish before the parent conti
 - id: launch_checks
   op: recipes.run_and_wait
   inputs:
-    git_ref: '${{ has(context.git.hash) && context.git.hash != "" ? context.git.hash : context.git.ref }}'
+    git_ref: '${{ context.git.ref }}'
     recipes:
       - name: lint-cell
         cell_name: api

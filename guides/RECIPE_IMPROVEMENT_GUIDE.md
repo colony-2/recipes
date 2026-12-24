@@ -33,16 +33,17 @@ and [behavior checks](../recipe-tests/adaptive5/statements.md).
   recovery goal. A requested investigation may finish with precise unavailability;
   that does not certify unresolved product behavior. Human scope decisions take
   precedence over incidental choices in a generated validation plan.
-- Keep code in managed cell workspaces and use native Git publication. Saved
-  unpublished code may support snapshot/patch validation before it is available
-  to ordinary remote dependency tooling.
+- Keep code in its owning cell. The receiving cell merges its changes and
+  publishes any required package. Verify availability through the consuming
+  cell’s normal dependency mechanism. A saved snapshot can help diagnose a
+  failure but cannot establish delivery.
 - Preserve useful progress and report honest failures. The parent follows actual
   child attempts, inspects retained work, and chooses a corrected fresh attempt.
   Rephrasing a blocker or polling an unchanged job is not progress. Cancellation
   and terminal failure retain their meanings.
-- Present reviews as outcome decisions: current result, evidence and limitations,
-  recommendation, and what changed since earlier approval. Link a short primary
-  brief to selected supporting documents. Agents route revisions to the right phase.
+- Ask for alignment on decisions that can still change the work. Give a short
+  summary, a recommendation and the tradeoffs. Link supporting documents and
+  carry prior answers forward. Deliver a clear result even when no reply is needed.
 - Test the boundary that failed with native artifacts, workspaces, permissions,
   command diagnostics, and state transitions where relevant. Script agent decisions
   to test routing without claiming to measure model judgment. Preserve a healthy
@@ -56,7 +57,7 @@ and [behavior checks](../recipe-tests/adaptive5/statements.md).
 Start with [recipe authoring](RECIPE_AUTHORING_GUIDE.md),
 [node scope](NODE_SCOPE_SPEC.md), and the [operation index](ops/README.md) for
 implementation. Use [native testing](NATIVE_RECIPE_TESTING.md) for regressions and
-the [adaptive process](../ADAPTIVE_BUILD_PROCESS.md) to assess flow changes.
+the [adaptive process](../recipes/adaptive5/README.md#build-process) to assess flow changes.
 
 For work motivated by observed job behavior, use the repository skill
 [audit-recipe-jobs](../.agents/skills/audit-recipe-jobs/SKILL.md) and the

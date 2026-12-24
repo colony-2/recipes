@@ -34,12 +34,12 @@ its documentation paths as repository-relative: read them from the managed workt
 not relative to the installed copy. It is a repository skill that uses this cell's
 guides, not a standalone portable bundle for unrelated projects.
 
-During design or test planning, inspect jobs and produce the audit and plan before
-implementation. The normal handoff carries selected evidence to a fresh implementation
-session. That session applies the requested fixes and runs tests; assessment and human
-review evaluate the result. An audit-only request stops at its findings, and a valid
-no-change conclusion does not require invented implementation work. One request covers
-one bounded cycle; a subsequent requested cycle can evaluate later jobs.
+For a planned improvement, use the read-only planning task to establish
+the cohort, evidence and intended checks. The same Adaptive5 owner continues
+with the agreed plan and answers. Preserve evidence in the plan documents so
+a reviewer can follow the reasoning. If the request is only for an audit,
+deliver the findings without modifying the observed jobs. A no-change
+conclusion is valid. Compare later jobs in a separately requested cycle.
 
 ## Submit an ordinary build
 
@@ -50,7 +50,7 @@ the repository:
 ```markdown
 Use $audit-recipe-jobs to audit job behavior and implement justified recipe improvements.
 
-JobDB: http://192.168.1.195:9047/c2
+JobDB: https://jobdb.example.org/c2
 Scope: jobs created in the 24 hours before this audit starts, across visible cells.
 Include completed, failed, cancelled, active, and waiting jobs. Follow relevant
 ancestors and children outside that window as supporting context.
@@ -63,17 +63,17 @@ larger redesign with evidence. Do not operate on the audited jobs.
 Publish the audit, selected improvement plan, and implementation-versus-plan results.
 ```
 
-Then submit normally:
+Replace the example JobDB address with the intended instance in both the request and command.
 
 ```sh
-c2j submit --cell recipes --jobdb http://192.168.1.195:9047/c2 \
+c2j submit --cell recipes --jobdb https://jobdb.example.org/c2 \
   --title 'Improve recipes from recent jobs' --prompt-file audit-request.md
 ```
 
 Use `--artifact NAME=PATH` to attach a previous audit, authorized inventory, or
-constraints document when useful. See [artifact submission](../C2J_SUBMIT_ARTIFACTS_USER_GUIDE.md).
-Give prior reports names such as `previous-audit.md`; `handoff.md` plus
-`test-statements.md` mean a complete current execution handoff to adaptive build.
+constraints document when useful. See [artifact submission](../RECIPE_ARTIFACTS_REFERENCE.md#submit-and-bind-files).
+Label previous reports with the observation window so they remain
+distinguishable from current evidence.
 
 The request's JobDB text does not redirect task credentials. Submit on the instance
 being inspected and confirm the actual connection with `c2j self`. The skill and
@@ -81,34 +81,22 @@ guides must be present in the worker's recipes checkout; normal remote use requi
 the repository changes to be published, or a supported workspace snapshot for an
 unpublished candidate. Keep credentials out of prompts and documents.
 
-## Hooks retain their existing roles
+## Deliverables and verification
 
-The skill and AGENTS pointer provide document discovery. Existing hooks still apply:
+For one job, show the decision sequence and supporting evidence. For a cohort,
+give the reader a short `audit.md` and a supporting `inventory.md`. When changes
+are requested, include the selected fixes, their owners, regressions and
+deferred work in the plan. Follow [the audit method](AUDITING.md) and
+[the improvement method](IMPROVING.md) to compare outcomes against that plan.
 
-- `configure` can supply standing phase guidance or require design when that is a
-  cell policy. It affects other builds too; this change does not force every recipe
-  edit through an audit or add a classifier to recognize audit requests.
-- `before_design` can collect deterministic research if a reusable collector is
-  later justified. It runs again on redesign, so preserve the identified observation
-  window rather than silently selecting a new cohort each time.
-- Run focused checks locally while implementing. Before merge, the Recipes `verify` hook
-  runs the repository-wide CI checks and returns failures to the implementer.
-  [Native testing](../NATIVE_RECIPE_TESTING.md) describes the suite.
-- `prepare` and `publish` retain their normal build meanings.
+Adaptive5 reads the plan from `outbox/plan/index.md`. Keep supporting audit
+files beside it. On completion, select the reports the requester needs for the
+[final result](../RESULT_V1.md). An audit document names evidence and findings.
+It does not replace a human reply to a decision that still affects the work.
 
-See [hook authoring](../BUILD_HOOKS_USER_GUIDE.md) and
-[examples](../../examples/build-hooks/README.md). No new hook is needed merely to
-select reading material, and no additional audit-plan approval gate is introduced.
-
-## Deliverables and limits
-
-A single-job diagnosis can fit in one answer. For a cohort, `audit.md` is the short overview and `inventory.md` supports its census and evidence.
-When changes are requested, `improvement-plan.md` selects fixes, owners, tests,
-deferred work, and expected effects. The existing `test-statements.md` and
-`handoff.md` carry that assignment into implementation. `implementation.md` and
-`test-results.md` assess changes against the plan, and the normal `merge-review.md`
-presents the outcome decision. The [audit method](AUDITING.md) and
-[improvement method](IMPROVING.md) provide details.
+Run focused regressions during implementation. The Recipes [verification hook](../../.c2/recipes/hooks/build/verify.yaml)
+runs the [Adaptive5 checks](../NATIVE_RECIPE_TESTING.md) before merge.
+[Publication](../BUILD_HOOKS_USER_GUIDE.md) follows the configured queue path.
 
 Use artifacts for cycle-specific reports; keep raw histories and downloads in scratch.
 Record durable new lessons in repository guidance when warranted. The skill is

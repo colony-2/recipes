@@ -1,6 +1,6 @@
 # Ops Guide
 
-Use this guide to choose the right op before you drop into the per-op references.
+Use the [operation inventory](../../docs/data/op-catalog.yaml) to look up selectors and capabilities. The guides below cover each operation family.
 
 ## Core Rule
 
@@ -17,40 +17,51 @@ Do not rely on ambient shell state, ad hoc temp files, or the assumption that on
 
 - `command_execution`
   Use for bounded shell commands, light glue, validation commands, or file generation in the worktree/outbox.
-  Reference: `OP_COMMAND_EXECUTION.md`
+  Reference: [OP_COMMAND_EXECUTION.md](OP_COMMAND_EXECUTION.md)
 
 - c2ops `llm2`
   Use for one model call with optional structured output, file context, and tool execution.
-  Reference: `OP_LLM_INFERENCE2.md`
+  Reference: [OP_LLM_INFERENCE2.md](OP_LLM_INFERENCE2.md)
 
 - c2ops `codex`
   Use for agentic coding or review work that needs a repo worktree and durable progress.
-  Reference: `OP_CODEX_EXEC.md`
+  Reference: [OP_CODEX_EXEC.md](OP_CODEX_EXEC.md)
 
 - c2ops `gha`, `gha-many`
   Use when the repository already has a workflow you should reuse. These runs are disposable and do not write back into recipe git state.
-  Reference: `OP_GITHUB_ACTIONS.md`
+  Reference: [OP_GITHUB_ACTIONS.md](OP_GITHUB_ACTIONS.md)
 
 - `recipe.run_and_get_result`, `recipes.run`, `recipes.run_and_wait`, `recipe.await_result`, `recipe.await_result_soft`, `recipe.get_result`
   Use to fan work out into child recipes and consume their outputs/artifacts explicitly.
-  Reference: `RUN_RECIPE.md`
+  Reference: [RUN_RECIPE.md](RUN_RECIPE.md)
 
 - `input`
-  Use for human approval, structured user answers, or workflow checkpoints that must pause for input.
-  Reference: `OP_INPUT.md`
+  Use when a person needs to answer a question, correct the direction or resolve a decision.
+  Reference: [OP_INPUT.md](OP_INPUT.md)
 
 - `sleep`
   Use for explicit waits or retry backoff in orchestration flows.
-  Reference: `OP_SLEEP.md`
+  Reference: [OP_SLEEP.md](OP_SLEEP.md)
 
 - `rebase`, `squash`, `merge`
   Use separate steps to prepare, review, and publish a candidate. `thinpackrebase`
   and the composite `squashrebasemerge` remain available.
-  References: `OP_GIT_INTEGRATION.md`, `OP_THINPACKREBASE.md`, `OP_SQUASHREBASEMERGE.md`
+  References: [OP_GIT_INTEGRATION.md](OP_GIT_INTEGRATION.md), [OP_THINPACKREBASE.md](OP_THINPACKREBASE.md), [OP_SQUASHREBASEMERGE.md](OP_SQUASHREBASEMERGE.md)
 
 - selector-based extension ops
   Use when the repo needs custom packaged behavior behind a stable op interface.
-  Reference: `EXTENSION_OPS_GUIDE.md`
+  Reference: [EXTENSION_OPS_GUIDE.md](EXTENSION_OPS_GUIDE.md)
+
+## Operations used by the shared recipes
+
+- [AskMe question generation](../../recipes/adaptive5/questions.yaml) reads the
+  plan documents and produces a question tree. [Plan alignment](../../recipes/adaptive5/plan.yaml)
+  uses [structured reviews](../REVIEW_V2.md) to collect the answers.
+- [Queue operations](../../recipes/adaptive4/merge-queue/op.yaml) coordinate
+  contributions and publication. [Go release](../../recipes/go-release/README.md)
+  describes build, packaging and publication requirements.
+- [Cell creation](../../recipes/create/helpers/README.md) uses a local renderer
+  to prepare review summaries and evidence.
 
 ## Selection Heuristics
 
@@ -75,7 +86,7 @@ Other attributes retain their op names, including `rule_gate`, `llm2`, `gha`,
 and `gha-many`. Use selectors directly in `op:`, without an
 `extension_execution` wrapper or a duplicate package dependency.
 
-Use current c2j `main` for packaged-op support. Nix resolves the manifest and
+Use the [pinned c2j version](../../.c2j-version) for repository tests. Nix resolves the manifest and
 package identity; workers download prebuilt outputs from the trusted `colony2`
 Cachix cache. CI promotes `published` after testing and verifying cache downloads
 on both architectures. A new resolution can follow that branch, while replay uses
@@ -89,8 +100,8 @@ for mock matching, not the recipe authoring syntax.
 When you are trying a new op or adjusting inputs, use the local validation loop:
 
 ```bash
-c2j submit \
-  --recipe-file ./recipes/my-recipe.yaml \
+c2j submit "Exercise this recipe" \
+  --advanced-recipe-file ./recipes/my-recipe.yaml \
   --run \
   --embed
 ```

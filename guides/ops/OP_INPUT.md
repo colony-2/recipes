@@ -2,12 +2,10 @@
 
 Collects user input either as a single question or as a multi-field form; returns the response and user metadata.
 
-Document reviews use `form.kind: review`, named stored artifact references in
-`form.documents`, and ordinary fields. Optional `file_upload` fields accept
-annotated documents, including Markdown with CriticMarkup. See
-[the build/evolve review pattern](../REVIEW_CHECKPOINTS.md) for runtime requirements,
-revision behavior, and client integration. The older native-review proposal is
-historical and does not define the implemented protocol.
+[Adaptive5 and Ask](../REVIEW_V2.md) use the structured review builder.
+The [creation helper](../../recipes/create/helpers/review.yaml) uses
+`form.kind: review` with named documents and ordinary fields. Optional
+`file_upload` fields accept annotated documents, including CriticMarkup.
 
 For multi-field reviews, place the summary in a field's `question`; a top-level
 `question` cannot be combined with `fields`. Read decisions from

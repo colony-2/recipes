@@ -3,86 +3,42 @@ title: "CLI"
 weight: 41
 ---
 
-Installed reference version:
+Check `c2j version` against `.c2j-version` in the Recipes checkout. Run
+`c2j self` to inspect the cell and task context. The installed CLI documents
+available commands with `c2j --help` and flags with `c2j COMMAND --help`.
 
-```bash
-c2j version
-# c2j version v0.0.36
+## Submit a job
+
+A normal submission uses the default build. Custom recipes accept a Git
+selector through `--advanced-recipe` or a local YAML file through
+`--advanced-recipe-file`. Supply a nonblank prompt even if the recipe
+only declares named inputs.
+
+```sh
+c2j submit "Run the greeting example" \
+  --advanced-recipe-file docs/examples/recipes/hello-command.yaml \
+  --inputs-json '{"name":"C2"}' --embed --run
 ```
 
-Current command tree:
+Use `--inputs-file docs/examples/inputs/hello.yaml` in place of `--inputs-json`
+to read JSON or YAML. Use `--prompt-file PATH` in place of a positional prompt
+and repeat `--artifact NAME=PATH` to attach files.
 
-```bash
-c2j self
-c2j cells
-c2j init
-c2j version
-c2j submit
-c2j run one
-c2j run any
-c2j run loop
-c2j ready
-c2j list
-c2j test compile
-c2j test validate
-c2j test run
-c2j test case validate
-c2j test case run
+## Inspect or continue
+
+```sh
+c2j list --self --embed --json
+c2j job log "$JOB" --embed --json
+c2j run one --job-id "$JOB" --embed
 ```
 
-Submit and run a local recipe file:
+`--embed` selects the local JobDB. For a server, set `--jobdb` to the tenant URI.
+Within a running task, use its configured connection and child submission broker.
+A local embedded database cannot replace that broker.
 
-```bash
-c2j submit --recipe-file docs/examples/recipes/hello-command.yaml --run --embed
+## Test the examples
+
+```sh
+c2j test validate --directory docs/examples/tests
+c2j test run --directory docs/examples/tests
 ```
-
-Submit with inline inputs:
-
-```bash
-c2j submit \
-  --recipe-file docs/examples/recipes/hello-command.yaml \
-  --inputs-json '{"name":"C2"}' \
-  --run \
-  --embed
-```
-
-Submit with attached artifacts:
-
-```bash
-c2j submit \
-  --recipe-file ./recipes/review-docs.yaml \
-  --artifact ./brief.md \
-  --artifact requirements=./requirements.md \
-  --run \
-  --embed
-```
-
-Useful mutual exclusions:
-
-- `--recipe` and `--recipe-file`
-- `--inputs-json` and `--inputs-file`
-- `--json` and `--run`
-- `--self` and `--cell`
-
-Run or continue:
-
-```bash
-c2j run one --job-id <job-id> --embed
-c2j run --job-id <job-id> --input-mode fail --embed
-c2j run --job-id <job-id> --ci --embed
-```
-
-List jobs:
-
-```bash
-c2j list --self --embed
-c2j list --self --json --embed
-```
-
-Embedded runtime:
-
-- `--embed` is shorthand for `--swf-url embed:///`.
-- `C2J_EMBED_ROOT` overrides the embedded runtime root.
-- The root must be absolute.
-- Use separate roots for parallel embedded runtimes.
-

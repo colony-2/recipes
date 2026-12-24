@@ -24,15 +24,14 @@ Git state is also durable. After each mutating op, c2j persists the cell worktre
 The default local runtime is embedded:
 
 ```bash
-c2j submit --recipe-file docs/examples/recipes/hello-command.yaml --run --embed
+c2j submit "Try this example" --advanced-recipe-file docs/examples/recipes/hello-command.yaml --run --embed
 ```
 
-Use a remote runtime only when validating scheduler or server-managed behavior:
+To test server-managed behavior, set `JOBDB` to the target tenant URI.
 
 ```bash
-c2j submit \
-  --recipe-file docs/examples/recipes/hello-command.yaml \
-  --swf-url http://localhost:9047 \
+c2j submit "Try this example" \
+  --advanced-recipe-file docs/examples/recipes/hello-command.yaml \
+  --jobdb "$JOBDB" \
   --run
 ```
-

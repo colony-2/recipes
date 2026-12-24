@@ -5,11 +5,12 @@ This repo uses Colony2 recipes as workflows. When editing recipes, prefer small,
 Use [the documentation map](README.md) to select related guides, and
 [general improvement guidance](RECIPE_IMPROVEMENT_GUIDE.md) for recipe decisions.
 Use [the audit skill](../.agents/skills/audit-recipe-jobs/SKILL.md) when the request
-involves observed job behavior. Keep general guidance, specialized procedures,
-and dated historical reports distinct; link existing material rather than copying it.
+involves observed job behavior. Keep the guides focused on current workflows and reusable practices.
+Store job-specific evidence as artifacts. Link to the maintained reference for
+each contract and use Git history for retired workflows.
 
 ## Default Workflow Debugging (`c2j`)
-- Prefer `c2j submit --recipe-file ... --run --embed` while authoring. It validates the local yaml and runs it through the embedded runtime without requiring a separate registry step.
+- Prefer `c2j submit --advanced-recipe-file ... --run --embed` while authoring. It validates the local yaml and runs it through the embedded runtime without requiring a separate registry step.
 - Use `c2j self` to confirm current-cell resolution before assuming the recipe is targeting the right repo.
 - Use `c2j list --self --embed` to find recent jobs for the current cell.
 - Use `c2j run one --embed --job-id <id>` to continue a submitted job.
@@ -40,4 +41,4 @@ and dated historical reports distinct; link existing material rather than copyin
 - If a workflow needs to stop after spawning cross-cell work, route into an explicit wait/hold state instead of trying to mutate a separate ticket record.
 
 ## Recipe Submission
-- Do not use a separate recipe registry/update step for local authoring. Validate the recipe file directly with `c2j submit --recipe-file ... --run --embed`.
+- Do not use a separate recipe registry/update step for local authoring. Validate the recipe file directly with `c2j submit --advanced-recipe-file ... --run --embed`.

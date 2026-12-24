@@ -6,7 +6,7 @@ Use [review](REVIEW_V2.md) while the requester can still affect the work. The fi
 
 ## Recipe output
 
-Expose `result` at the root of the terminal recipe output. See the [JSON Schema](result-v1.schema.json) for its shape and the [Cortex request](FEATURE_REQUEST_CORTEX_JOB_RESULTS.md) for complete examples and reader behavior.
+Expose `result` at the root of the terminal recipe output. See the [JSON Schema](result-v1.schema.json) for its shape and the example below for a complete handoff.
 
 - `type` is `result/v1`.
 - `summary` is nonblank Markdown. It should make sense without opening any attachments or earlier reviews.

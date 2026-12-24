@@ -91,6 +91,5 @@ change through the managed build lifecycle before root cleanup is published.
 
 Native acceptance uses seeded disposable repository references, real registration
 and permission probes, child jobs, reviews, artifacts and Git publication with
-scripted model responses. See [creation expectations](../../recipe-tests/create-statements.md),
-[publication expectations](../../recipe-tests/creation-publication-statements.md),
-and [historical validation](../../recipe-tests/creation-publication-validation.md).
+scripted model responses. See [creation expectations](../../recipe-tests/create-statements.md)
+and [publication expectations](../../recipe-tests/creation-publication-statements.md).

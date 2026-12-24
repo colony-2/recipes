@@ -40,13 +40,9 @@ outputs:
   revision: "${{ sequence.create.outputs.revision }}"
 ```
 
-Run this recipe from an existing recipe source or an embedded local file. Keep
-`publish` at your recipe's approved publication boundary. For example:
-
-```sh
-c2j submit "Create the approved cell" --advanced-recipe-file ./create.yaml \
-  --inputs-json '{"repository":"https://git.example/owner/new.git","purpose":"Approved purpose"}'
-```
+For the supported creation flow, submit a request through the root-owned
+[public entry point](../create.yaml). It obtains the decision before
+[initialization](../recipes/create/initialize.yaml) publishes the approved purpose.
 
 - Initialization is local only: it does not fetch, push, or create a remote
   repository. Ordinary workspaces never fall back to empty after a fetch error.
@@ -76,7 +72,6 @@ Across all workspaces, c2j fills missing Git identity fields with
 are honored; preserved original authorship remains distinct from the committer.
 Defaults are repository-local, never written to global Git configuration.
 
-The existing [lost push outcome retry issue](BUG-C2J-PUSH-OUTCOME-RETRY.md) is
-separate and deferred. If publication succeeded but its task outcome was lost,
-a retry is not guaranteed to recognize that success; it will not overwrite a
-different existing branch.
+Check the destination before retrying a publication whose result was lost.
+[Cell creation](../recipes/create/README.md) records registration and
+initialization separately. An existing branch must never be overwritten.

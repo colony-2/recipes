@@ -9,8 +9,8 @@ op: nix:github:colony-2/c2ops/published#codex
 ```
 
 The skill entrypoint is `nix:github:colony-2/c2ops/published#skill-run`.
-Both packages retain the object-session contract. See
-[the migration guide](../CODEX_OBJECT_SESSION_MIGRATION.md) for worker setup.
+Both packages use saved sessions. See the [owner turn](../../recipes/adaptive5/turn.yaml)
+for a fresh session and a resumed checkpoint.
 In deterministic tests, mock model responses by selector or node path, or match
 `extension_execution` when unambiguous. Package metadata still requires Nix.
 
@@ -100,7 +100,7 @@ Notes:
 - Omit op sandbox configuration as c2j removes that support. The packaged c2ops adapter invokes the Codex CLI directly.
 - Use `context.environment.op.*` for paths passed to Codex prompts or path inputs.
 - c2j no longer exposes a separate cell path. The current cell is rooted at `context.environment.op.worktree_path`; repo-relative paths in prompts should be relative to that root.
-- For the path contract, see `../OP_VISIBLE_PATHS_USER_GUIDE.md`.
+- For the path contract, see [op-visible paths](../../docs/content/reference/op-visible-paths.md).
 
 ## Skill Source Resolution
 
@@ -153,29 +153,13 @@ The shared kernel uses
 which supports `instructions` and `output.schema`; use a revision or published
 package containing that contract. See [agent-turn.yaml](../../recipes/create/helpers/agent-turn.yaml).
 
-## Test Mocks
+## Test mocks
 
-Give selector-backed ops explicit descriptive IDs. For a direct op state, keep its
-state key and `id` aligned; both appear in c2j mock diagnostics:
-
-```yaml
-node_path: "job-implement/start_implementation_session/start_implementation_session"
-```
-
-Sequence selector-backed ops generally use the authored node id, for example `new-ticket-triage/assess_cell`.
-
-When a recipe uses a floating selector such as `@main`, isolated tests also need a selector-resolution mock:
-
-```yaml
-- match:
-    op: recipe_within_resolution
-  behavior:
-    mode: return
-    outputs:
-      resolved_selectors: {}
-```
-
-If a test matches by op name instead of node path, the runtime op name is `extension_execution`.
+Mock the published selector for a single model decision. When several nodes
+use the same selector, copy the resolved node path from a test report and
+match the cell as needed. Include names, state keys and operation IDs can all
+appear in that path. See [owner cases](../../recipe-tests/adaptive5/owner.test.yaml)
+and [native testing](../NATIVE_RECIPE_TESTING.md) for examples.
 
 ## Outputs
 

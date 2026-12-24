@@ -3,11 +3,11 @@
 Recipes attach presentation to review documents without changing their identities,
 answers or approval rules. Adaptive uses native schema-v2 arrays and publishes
 review annotations directly. The policy below applies only to the
-[creation helpers](../recipes/create/helpers/README.md), whose default remains **legacy**.
+[creation helpers](./README.md), whose default remains **legacy**.
 
 ## Producer descriptors
 
-Creation `files` keep required `path` and `description`. The [creation response schema](../recipes/create/response-schema.yaml) requires nullable metadata fields; invalid field types fail that schema.
+Creation `files` keep required `path` and `description`. The [creation response schema](../response-schema.yaml) requires nullable metadata fields; invalid field types fail that schema.
 The collector independently omits unusable presentation values:
 
 ```json
@@ -97,7 +97,7 @@ The metadata implementation matches the inspected source
 “unreleased” wording is stale. This establishes a support floor, not deployed
 fleet eligibility or activation of the creation policy above.
 
-[Adaptive5 reviews](../recipes/adaptive5/review.yaml) send documents and an
+[Adaptive5 reviews](../../adaptive5/review.yaml) send documents and an
 optional overview directly through the shared review form builder. Cell creation
 uses the annotation policy above.
 

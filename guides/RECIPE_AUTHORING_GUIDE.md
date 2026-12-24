@@ -7,7 +7,7 @@ Use the [documentation map](README.md) to find related contracts and the
 decisions. Job audits have a separate [repository skill](../.agents/skills/audit-recipe-jobs/SKILL.md);
 they are not required for ordinary authoring work.
 
-Author recipes locally, then validate them by submitting the recipe file directly with `c2j submit --run --embed`. That path exercises the same durable runtime model the real job uses without a separate registry step.
+Author recipes locally, then validate them by submitting the recipe file directly with `c2j submit "Try the recipe" --advanced-recipe-file FILE --run --embed`. That path exercises the same durable runtime model the real job uses without a separate registry step.
 
 ## 1. Keep the Execution Model Straight
 
@@ -33,16 +33,13 @@ from the recipe release `version`. Use `object` and `array` for structured value
 `checkpoint` for sessions, and `artifact` for document references. Forward whole
 values with `${{ inputs.name }}` instead of JSON encoding them. Model response
 schemas are still JSON Schema; their `type: object` declarations do not change.
-Each include selects its own schema version. See the
-[structured-input migration and example](IMPLEMENTATION_RECIPE_SCHEMA_V2.md).
+Each include selects its own schema version. See [cell creation](../create.yaml)
+for typed session, document and annotation inputs.
 
-Keep these references open while authoring:
-
-- `NODE_SCOPE_SPEC.md`
-- `TEMPLATE_REFERENCE_CHEATSHEET.md`
-- `template_resolution.md`
-- `RECIPE_ARTIFACTS_REFERENCE.md`
-- `TASK_EXECUTION_CONTEXT_REFERENCE.md`
+Use the [scope rules](NODE_SCOPE_SPEC.md), [template reference](TEMPLATE_REFERENCE_CHEATSHEET.md)
+and [artifact reference](RECIPE_ARTIFACTS_REFERENCE.md) when passing data
+between steps. The [task context](../docs/content/reference/task-context.md)
+lists the available runtime fields.
 
 ## Execution timeouts
 
@@ -68,13 +65,13 @@ Start with the smallest op that matches the job:
 - c2ops `codex` selector: multi-step agentic coding or review work
 - c2ops `gha` / `gha-many` selectors: reuse existing GitHub Actions workflows instead of rebuilding them in shell
 - `recipe.run_and_get_result` / `recipes.run*`: delegate work to child recipes
-- `input`: explicit human approval or structured user input
+- `input` collects alignment feedback or a decision only a person can make
 - `rebase` / `squash` / `merge`: prepare and publish Git changes through separate durable steps
 - extension ops: package repo-specific behavior behind a stable op interface
 
 Use `ops/README.md` as the entrypoint to the per-op guides.
 
-## 3. Default Authoring Loop: `c2j submit --run --embed`
+## 3. Default Authoring Loop: `c2j submit "Try the recipe" --advanced-recipe-file FILE --run --embed`
 
 ### Use expressions for values, operations for evidence
 
@@ -128,7 +125,7 @@ If the current directory does not resolve cleanly as a cell, either:
 For day-to-day authoring, prefer `--advanced-recipe-file` over named recipe indirection:
 
 ```bash
-c2j submit \
+c2j submit "Exercise this recipe" \
   --advanced-recipe-file ./recipes/my-recipe.yaml \
   --run \
   --embed
@@ -137,7 +134,7 @@ c2j submit \
 If the recipe needs inputs:
 
 ```bash
-c2j submit \
+c2j submit "Exercise this recipe" \
   --advanced-recipe-file ./recipes/my-recipe.yaml \
   --inputs-file ./recipes/test-inputs.yaml \
   --run \
@@ -205,15 +202,13 @@ Do not hard-code `/src/inbox` or `/src/outbox` in Codex prompts. Recipes should 
 - `{{ context.environment.op.inbox }}` for input artifacts
 - `{{ context.environment.op.outbox }}` for output artifacts
 
-See `../OP_VISIBLE_PATHS_USER_GUIDE.md` for the op-visible and host-visible path contract.
+See [op-visible paths](../docs/content/reference/op-visible-paths.md) for the op-visible and host-visible path contract.
 
 For child-job results, export earlier evidence explicitly through the root recipe's
 `outputs.artifact_refs` map. Composite nodes otherwise return their final node's
-artifacts; a final merge does not republish earlier verification files. Build forwards the verification artifact references through their shared
-development recipe, preserving the originating job/task keys. The awaiting
-parent receives these references in the child result's `artifacts` map and can
-bind them into its dependency inbox. Child Git snapshots remain references and
-do not replace the parent's working state.
+artifacts; a final merge does not republish earlier verification files. See the
+[delivery cases](../recipe-tests/adaptive5/delivery.test.yaml) for examples of
+producer references crossing a job boundary.
 
 ## 5. Validation Levels
 
@@ -224,23 +219,13 @@ Use the fastest tool that answers the question you have:
 2. `c2j run one --embed --job-id ...`
    Use this when continuing an existing blocked or partially completed run.
 3. `c2j test ...`
-   Use this only when you need curated suites, mocks, repeated cases, or artifact assertions. See `RECIPE_TESTING_CLI_USER_GUIDE.md`.
+   See [native testing](NATIVE_RECIPE_TESTING.md) for fixtures, mocks and artifact checks.
 
-## 6. Recommended References
+## Human input and results
 
-- authoring workflow: `RECIPE_STARTER_GUIDE.md`
-- op index: `ops/README.md`
-- sequence semantics: `SEQUENCE_GUIDE.md`
-- state-machine semantics: `STATE_MACHINE_GUIDE.md`
-- template and scope rules: `NODE_SCOPE_SPEC.md`, `TEMPLATE_REFERENCE_CHEATSHEET.md`, `template_resolution.md`
-- artifacts and runtime paths: `RECIPE_ARTIFACTS_REFERENCE.md`, `TASK_EXECUTION_CONTEXT_REFERENCE.md`
-
-## Review artifact annotations
-
-See [producer descriptors and deployment activation](REVIEW_ARTIFACT_ANNOTATIONS.md)
-for optional review presentation. Adaptive publishes review annotations directly. The retained creation review helper
-has a separate packaged policy; its historical activation notes do not disable
-adaptive presentation.
+Use [structured reviews](REVIEW_V2.md) for Adaptive5 and Ask. Cell creation
+has its own [review helper](../recipes/create/helpers/README.md). Deliver the
+[final result](RESULT_V1.md) when the work is complete.
 
 ## Adaptive5 regression tests
 
@@ -256,7 +241,7 @@ Adaptive5 checks, including upgrades against a local Git mirror.
 ## Keep workflow progress in native state
 
 Omit `status` on recipe roots and workflow nodes, including `status: null`.
-These declarations [add chapters to job history](BUG_REPORT_C2J_RECIPE_STATUS_ADDS_CHAPTERS.md).
+These declarations can add unnecessary chapters to job history.
 Keep status fields in operation results and hook outputs where they describe
 the outcome or control the next step.
 

@@ -13,7 +13,13 @@ If you already observe the required updated state, continue your check. Git-only
 dependencies need no extra question. Optional deployment must not delay source
 acceptance. A merged c2j change does not establish that workers are running it.
 
-## Submit from Adaptive
+## Submit a standalone question
+
+Adaptive5 already presents plan alignment and handles its own activity reviews.
+Use [the standalone question recipe](../ask.yaml) when a caller needs one
+separate reply. The caller is responsible for tracking that job and acting on
+its result. [AskMe plan alignment](../recipes/adaptive5/plan.yaml) generates a
+tree of questions from plan documents.
 
 Write these inputs to a scratch file, replacing the revision and environment with
 the actual values. Preserve literal question text; do not interpolate it into shell
@@ -43,9 +49,9 @@ directions:
     continues_review: false
 ```
 
-After the entrypoint and its helpers are published together, submit in the caller's
-cell using the Recipes Git selector. Do not attach the application candidate or
-copy Recipes helpers into its repository.
+Save the inputs as `/tmp/publication-question.yaml`. Submit in the caller’s
+cell using the Recipes Git selector. The question does not need a copy of the
+application candidate.
 
 ```sh
 c2j submit "Ask about required publication." --self \
@@ -53,22 +59,22 @@ c2j submit "Ask about required publication." --self \
   --inputs-file /tmp/publication-question.yaml --json
 ```
 
-Submit once, then end the agent turn. Adaptive records the child and waits through
-its existing durable child path. Do not use `--run`, poll in an agent loop or submit
-another matching question while the first remains active. Native input can remain
-pending until answered or cancelled; this recipe imposes no execution timeout.
+Save the returned job ID. Resume the existing question if it is still pending.
+For a recipe caller, use [child operations](ops/RUN_RECIPE.md) to start the
+job and wait durably. Submitting the job from a shell does not add a wait to
+the parent recipe.
 
 ## Read the answer
 
-After Adaptive resumes, inspect `c2j job result JOB --json`. Read `request` and the
+Use `c2j job result JOB --field /request --output -` for the question and
+`c2j job result JOB --field /native --output -` for the reply. Read the
 complete `native` result, including `native.response.direction`, `feedback`,
 `attachments`, `settings` and `native.receipt`. For example, `available` with empty
 feedback and files confirms the exact condition in the frozen question; `unavailable`
 completes the question just as successfully but leaves the dependency unresolved.
 The recipe does not interpret choice IDs or return readiness/approval booleans.
 
-The child collector forwards only a short summary, capped at 2,000 characters.
-That summary and a successful terminal status establish only that someone replied.
+A summary and a successful terminal status establish only that someone replied.
 If the final result is absent, inspect tasks with `c2j job log JOB --json`, copy the
 exact task occurrence ID and discover pointers with
 `c2j job fields JOB --task "$TASK" --json`. Download complete values with
@@ -97,7 +103,7 @@ human direction. Keep successful upstream source delivery separate from deployme
 The default choice is `reply`, labelled **Send reply**, requiring meaningful text
 or a permitted new stored upload. Original evidence cannot satisfy required
 feedback. Caller-defined choices retain their feedback and upload policies. The
-shared [review v2 validator](https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/REVIEW_V2.md) rejects malformed declarations before
+shared [review v2 validator](REVIEW_V2.md) rejects malformed declarations before
 input opens; native input rejects invalid replies. There are no settings or
 conversation loops.
 
@@ -118,6 +124,6 @@ open the question needs an existing operator contact or human-review route for
 its upgrade. The shared builder retains its existing source-declared Python
 dependency. This adds no installation approval route or deployment automation.
 
-See the [acceptance statements](https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/recipe-tests/ask-statements.md) and native
+See the [acceptance statements](../recipe-tests/ask-statements.md) and native
 question suites for pre-merge checks. Fixture answers do not establish a production
 deployment; the consuming assignment still needs its actual dependent check.

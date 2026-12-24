@@ -21,6 +21,38 @@ custom legacy iteration limits and delivery grants for a different branch or
 effect. Use an older pinned build for those workflows. Use `retry_limit` for
 progress checks in Adaptive5.
 
+## Build process
+
+```mermaid
+flowchart TD
+    T[Triage] -->|Question| A[Answer review]
+    T -->|Explore| B[Brainstorm]
+    T -->|Clarify| I[Interview]
+    T -->|Plan| P[Plan]
+    I --> P
+    B -->|Make actionable| P
+    P --> Q[AskMe alignment]
+    Q -->|Revise| P
+    Q -->|Aligned| W[Implement and test]
+    T -->|Simple| W
+    W -->|Dependency| N[Negotiate with receiving owner]
+    N -->|Agreed| C[Child starts at plan]
+    C -->|Blocking result| W
+    W --> R[Cleanup and independent review]
+    R -->|Address concerns| R
+    R --> V[Rebase and verify]
+    V -->|Repair| W
+    V --> S[Summarize]
+    S --> M[Merge queue and publication]
+    M -->|Changes requested| W
+    M -->|Delivered| D[Result]
+    A -->|Done| D
+    B -->|Done| D
+```
+
+See the [behavior checks](../../recipe-tests/adaptive5/statements.md) for routing,
+review, delivery and upgrades.
+
 ## Upgrading a running job
 
 A running job keeps its original recipe until you request a switch. For a

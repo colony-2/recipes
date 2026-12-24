@@ -80,6 +80,6 @@ Read the [authoring guide](guides/RECIPE_AUTHORING_GUIDE.md),
 Use `c2j self` to confirm the cell, then submit local recipe YAML directly;
 there is no separate recipe registry/update step.
 
-`docs/examples/` contains small executable examples. `recipes/smoke/` contains
-opt-in execution checks. Historical proposals and audits in `guides/` describe
-past revisions and are not alternate active workflow contracts.
+The [authoring reference](docs/README.md) and [runnable examples](docs/content/examples/_index.md)
+cover c2j syntax. [Opt-in skill checks](recipes/smoke/) exercise the external
+skill runner. Use Git history for reports about earlier workflows.

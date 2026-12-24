@@ -27,7 +27,9 @@ choice in commit `1b9846a`, pending evaluation on the original reviews. The appr
 and all synthesis age cutoffs. Content-quality release gates remain. The opt-in
 branch has native contract coverage with scripted model responses, which does not
 establish model quality. Runtime defaults, authority bounds and cancellation still apply.
-See [review brief behavior and the activation history](../../../guides/REVIEW_BRIEF_PRODUCTION.md).
+See [review brief behavior and the activation criteria](REVIEW_BRIEF_PRODUCTION.md).
+
+See [annotation handling](REVIEW_ARTIFACT_ANNOTATIONS.md) for the presentation policy.
 
 Tests retain native artifact resolution, review forms, repair, large evidence,
 annotation lineage, registration and publication boundaries. See the

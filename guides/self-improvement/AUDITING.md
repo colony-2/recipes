@@ -46,11 +46,9 @@ quotes and independently accessible evidence files in outbox; provide an index f
 a larger set. Avoid wholesale history injection into prompts, bulk artifact copying,
 and archives as the normal interface.
 
-Keep raw template-looking excerpts in those files too. Testing found an
-[existing request-text failure at the c2j hook boundary](../BUG_REPORT_C2J_TEMPLATE_TEXT_IN_REQUESTS.md)
-when literal template syntax is embedded in inline prose. The issue also
-reproduces with the ordinary build entrypoint; it is recorded for c2j rather than
-handled with a recipe-specific escaping convention.
+Keep raw template-looking excerpts in the evidence files. When investigating
+a quoting problem, compare the user’s words, the stored request and the exact
+inputs received by the operation. Confirm which boundary changed the text.
 
 ## Reconstruct the cause
 
@@ -68,12 +66,12 @@ long list of identical symptoms. Group downstream failures from one prerequisite
 without presenting them as independent root causes. A job failure, open goal, open
 review, expected negative test, and cancelled attempt are different outcomes.
 Do not infer a failure cause from the name `stop_attempt` or a count of stderr lines.
-For a count, timeout chosen by a recipe, repeated-action check or search bound, trace what happened after it fired. Flag any heuristic that ended the owning job. Record the evidence the delegate received and the options the requester could actually exercise.
+For a count, timeout chosen by a recipe, repeated-action check or search bound, trace what happened after it fired. Flag any heuristic that ended the owning job. Record the evidence the owner received and the options the requester could actually exercise.
 
 For a repeated review or a surprising finish, follow the decisions in order. Record
-the request in the person's words, the delegate's choice, what the recipe actually
+the request in the person's words, the owner’s choice, what the recipe actually
 ran, and what came back. Look for the first point where a different choice would
-have changed the outcome. Check whether the delegate saw the evidence, delegated
+have changed the outcome. Check whether the owner saw the evidence, delegated
 the work, was overruled by a recipe condition, or never got a turn.
 
 Reconstruct the person's view from actual submissions and displayed messages. What
@@ -86,7 +84,7 @@ For a blocked dependency, follow the caller's request, the owner's offer, the ch
 result and the caller's next action. Inspect the verify result, merge receipt and
 configured publication separately. A child can complete by returning a tested
 patch while its caller still needs a landed fix. Missing evidence leaves that
-step unknown. [Publication repair example](../audits/2026-11-29/delegate-choices/implementation.md#follow-up-on-the-c2ops-publication-repair)
+step unknown. Check the [dependency and publication guidance](../WORKING_IN_C2.md#dependencies-and-publication).
 
 ## Report the cohort honestly
 
@@ -96,12 +94,23 @@ and a short evidence-backed explanation of each important gap. Stratify differen
 recipe/runtime versions and distinguish active work from terminal outcomes. A new
 child on a fixed recipe can still receive a bad handoff from an older parent.
 
-Count by request type when comparing review rates. A direct answer, a bounded
-change and a substantial proposal call for different human interactions. Count
-stage visits and returns, distinct sessions, and turns within each consultation.
-Count distinct consultations separately. For a suspected loop, show the sequence,
-who chose each return, and whether it produced new evidence. For the exceptional-help target, count affected jobs once and show
-routine approvals, routine delegate choices and infrastructure incidents separately.
+Compare like requests and report denominators. Separate direct answers, small
+changes and work that needed a plan. Count human interactions per job, including
+child jobs that returned to the same person. Report the end-to-end total separately
+from the per-job count. The working target is usually one or two interactions.
+Flag both an unnecessary interruption and a missed opportunity for alignment.
+
+- Count one submitted AskMe session as one interaction. Record how many questions
+  were generated, which branches were shown and which answers reached the owner.
+  Distinguish a missing tree from a short path through a valid tree.
+- Separate user-requested iteration, a new tradeoff and a repeat of an answered
+  question. Check the text the person saw and what action each choice caused.
+- Count distinct consultations, sessions, owner turns and repeated activities
+  separately. A chapter can record framework work without another owner turn.
+  Trace who chose each return, whether the previous action ran and what changed.
+- Check delivery independently. Was a readable answer shown? Could the person
+  open the selected documents? Did a promised change actually land and reach
+  its consumer? A successful job status alone cannot answer these questions.
 
 `inventory.md` lists compact job references with cell, relevant timestamps, status,
 versions when available, parent relationships, and the reason for deeper inspection.
@@ -111,12 +120,10 @@ fixture proves a deployed workflow has improved.
 
 ## Coverage constraints
 
-In c2j **0.0.124**, `job list` exposes parent, status, page-size, and cursor filters.
-Its implementation uses the existing JobDB read permissions but does **not** set
-`IncludeHidden`; there is no hidden-job listing flag. Known hidden job IDs can be
-inspected where access and retained bytes permit. The CLI also does not expose an
-explicit active/archive union selector. Do not describe an ordinary CLI listing
-as a complete hidden/deleted/archived census.
+Run `c2j job list --help` on the route being inspected. The pinned CLI
+supports parent, status, page size and cursor filters. It has no selector for
+including hidden jobs or combining active and archived records. Inspect known
+IDs where permissions and retention allow. State these limits in the report.
 
 If that completeness is required, use an attached inventory from an authorized
 complete export or an available supported read API that provides the requested

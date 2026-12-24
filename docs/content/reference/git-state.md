@@ -24,10 +24,12 @@ context.git.parent_hash
 context.invocation.hash
 ```
 
-Integration ops:
+## Integration operations
 
-- `thinpackrebase`: rebase recipe git state onto an upstream ref.
-- `squashrebasemerge`: squash and merge recipe git state back to the base repo/ref.
+- `rebase` replays local commits onto `target_base_hash` and updates the persisted base.
+- `squash` combines local commits under a single commit message.
+- `merge` publishes the prepared candidate by fast-forward.
+- `thinpackrebase` replays saved Git state onto a target commit.
+- `squashrebasemerge` combines preparation and publication in one operation.
 
 GitHub Actions ops from `c2ops` run validation workflows but do not automatically write back into recipe git state. Use them for checks, not as a replacement for c2j git persistence.
-

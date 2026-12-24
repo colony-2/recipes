@@ -7,10 +7,10 @@ The default local authoring loop is:
 
 ```bash
 c2j self
-c2j submit --recipe-file docs/examples/recipes/hello-command.yaml --run --embed
+c2j submit "Try this example" --advanced-recipe-file docs/examples/recipes/hello-command.yaml --run --embed
 ```
 
-`c2j submit --recipe-file ... --run --embed` loads the local YAML file, embeds the recipe into the job, starts the embedded SWF runtime, submits the job, and immediately runs it.
+`c2j submit "Try this example" --advanced-recipe-file ... --run --embed` loads the local YAML file, embeds the recipe into the job, starts the embedded JobDB runtime, submits the job, and immediately runs it.
 
 Check the exact binary first:
 
@@ -28,8 +28,8 @@ c2j cells
 Pass inputs with JSON:
 
 ```bash
-c2j submit \
-  --recipe-file docs/examples/recipes/hello-command.yaml \
+c2j submit "Try this example" \
+  --advanced-recipe-file docs/examples/recipes/hello-command.yaml \
   --inputs-json '{"name":"C2"}' \
   --run \
   --embed
@@ -38,8 +38,8 @@ c2j submit \
 Pass an inputs file:
 
 ```bash
-c2j submit \
-  --recipe-file docs/examples/recipes/hello-command.yaml \
+c2j submit "Try this example" \
+  --advanced-recipe-file docs/examples/recipes/hello-command.yaml \
   --inputs-file docs/examples/inputs/hello.yaml \
   --run \
   --embed
@@ -59,4 +59,3 @@ c2j test validate \
   --recipe-file docs/examples/recipes/hello-command.yaml \
   --file docs/examples/tests/hello-command.scenario.md
 ```
-

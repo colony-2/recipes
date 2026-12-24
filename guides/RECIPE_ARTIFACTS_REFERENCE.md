@@ -65,8 +65,7 @@ sources. Temporary inbox files are not automatically archived for later story
 downloads. Use an outbox copy when a stored continuation handle is required.
 
 This requires c2j's [value-artifact capability](https://github.com/colony-2/c2j/blob/66cbded46995627f08c562092d98098f38404b4d/pkg/artifacts/guides/VALUES.md).
-See [migration and compatibility notes](VALUE_ARTIFACT_MIGRATION.md) for the
-runtime used in validation. Large resolved invocations use the runtime's
+Large resolved invocations use the runtime's
 attachment channel; ordinary job-input, declaration, and op-output limits remain.
 
 ## 3. Consuming Artifacts
@@ -278,3 +277,21 @@ Recipe authors generally should not bind or inspect the thin pack directly; trea
   artifacts:
     payload.txt: "${{ sequence.write_outbox.artifacts[\"payload.txt\"] }}"
 ```
+
+## Submit and bind files
+
+Use `c2j submit --artifact NAME=PATH` for each file. With no explicit name
+the file’s basename becomes its key. The job receives those keys in
+`context.artifacts`. Bind an individual file or a set into an operation’s
+inbox. Use a trailing slash for a set and give each binding its own destination.
+
+```yaml
+artifacts:
+  request.md: ${{ context.artifacts["brief"] }}
+  submitted/: ${{ context.artifacts }}
+  evidence/: ${{ sequence.verify.artifacts }}
+```
+
+Inspect the exported names before forwarding a whole set. Prefer individual
+bindings when a reviewer needs only selected documents. See [document selection](../recipes/adaptive5/README.md#documents-and-screenshots)
+for the current build.

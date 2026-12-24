@@ -15,12 +15,12 @@ Artifact handoff example:
 
 {{< example "examples/recipes/artifact-handoff.yaml" >}}
 
-Submit local artifacts:
+Attach a local file to the job. The example recipe produces its own files. To use the attachment as well, bind it as shown below.
 
 ```bash
-c2j submit \
-  --recipe-file docs/examples/recipes/artifact-consumer.yaml \
-  --artifact brief=./brief.md \
+c2j submit "Try this example" \
+  --advanced-recipe-file docs/examples/recipes/artifact-handoff.yaml \
+  --artifact brief=./README.md \
   --run \
   --embed
 ```
@@ -48,4 +48,3 @@ artifact: '${{ sequence.generate.artifacts["report.json"] }}'
 ```
 
 Composite scope rule: if a nested sequence or state produces an artifact that an outer node needs, export the artifact key through the nested node's `outputs`.
-
