@@ -151,7 +151,7 @@ checks still enforce routing, artifact existence, and authorization semantics.
 The shared kernel uses
 `nix:github:colony-2/c2ops/published#codex`,
 which supports `instructions` and `output.schema`; use a revision or published
-package containing that contract. See [agent-turn.yaml](../../recipes/kernel/agent-turn.yaml).
+package containing that contract. See [agent-turn.yaml](../../recipes/create/helpers/agent-turn.yaml).
 
 ## Test Mocks
 

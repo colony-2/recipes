@@ -84,7 +84,7 @@ permission through its owner and then rerunning verification, or revisiting the
 acceptance boundary and its enforced gate. Any acceptance change needs an explicit
 decision; permission denial must not be relabeled as successful verification.
 
-See [the proposal](../../../adaptive2/PROPOSAL_JOB_RESOLUTION.md).
+See [the proposal](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/guides/adaptive2/PROPOSAL_JOB_RESOLUTION.md).
 
 ## Coverage and limits
 

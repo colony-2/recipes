@@ -84,8 +84,8 @@ execution. Raw hook references remain available in the producer/result; the loss
 is in the files prepared for the consuming agent, not deletion from storage.
 
 Affected code:
-[`verify.yaml`](../recipes/adaptive/verify.yaml) and
-[`error-documents.yaml`](../recipes/adaptive/error-documents.yaml).
+[`verify.yaml`](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/verify.yaml) and
+[`error-documents.yaml`](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/error-documents.yaml).
 The helpers use map addition and `from_entries`, which overwrite duplicate keys.
 Current tests usually select one expected filename. They do not verify that all
 distinct source identities/content remain available after renaming.

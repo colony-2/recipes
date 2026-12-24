@@ -49,3 +49,10 @@ include the pinned c2j runtime and the declared Nix tools.
 | T8 | P1 | Integration / c2j, Nix, Git | `recipes/create/review.yaml`, `recipe-tests/create-title-handoff.test.yaml`, `recipe-tests/fixtures/create-title-handoff.yaml` | A supplied consultation session receives the title and full prompt while retaining its documents and session continuity. |
 | T9 | P0 | Integration / c2j, Nix | `recipes/create/review.yaml`, `recipe-tests/create.test.yaml` | Feedback on a titled proposal reaches the resumed agent and requires another review before creation. |
 | T10 | P1 | Integration / c2j, Nix | `recipes/create/review.yaml`, `recipe-tests/create.test.yaml` | Supplying a title preserves the existing creation and clarification review headings. |
+
+## Create-cell workflow and review helpers
+
+| Priority | Kind / dependencies | Files | Expected outcome |
+| --- | --- | --- | --- |
+| P0 | Integration / Native | `create.yaml`, `recipes/create/workflow.yaml`, `create.test.yaml` | The public entry point can review, register and initialize approved cells using only the recipes and renderer under `recipes/create/`. |
+| P0 | Integration / c2j, Nix | `recipes/create/response-schema.yaml`, `recipes/create/helpers/agent-turn.yaml`, `review-annotations.test.yaml` | Creation accepts valid annotated proposals and rejects invalid metadata using its own response schema. |

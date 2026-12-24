@@ -2,7 +2,7 @@
 
 Build uses native `input` forms with `kind: review`: documents alongside focused
 questions and structured choices. The shared helper is
-[`recipes/kernel/review.yaml`](../recipes/kernel/review.yaml).
+[`recipes/kernel/review.yaml`](https://github.com/colony-2/recipes/blob/508006404abf26dbad7eb9092c21408a51428d00/recipes/kernel/review.yaml).
 
 Plan review presents design, test statements, and expert evidence. The reviewer
 can approve, request changes, or cancel. Outcome review adds implementation and

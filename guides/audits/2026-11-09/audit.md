@@ -17,7 +17,7 @@ was created after the frozen window and is recorded below without changing the
 
 The recommendations also incorporate the
 [screenshot proposal](../../screenshot-improvement-plan.md) and
-[limit-escalation proposal](../../adaptive2/PROPOSAL_LIMIT_ESCALATION.md).
+[limit-escalation proposal](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/guides/adaptive2/PROPOSAL_LIMIT_ESCALATION.md).
 Their proposed behavior is distinguished from the observed job findings below.
 
 ## What was inspected
@@ -60,7 +60,7 @@ original receiving-cell artifact identities; agents repeatedly tried to supply
 the accepted assignments. The first two exhausted their old iteration limits.
 The third eventually returned failure after concluding the delivery contract
 could not express the required references. Do not count these as regressions
-of `1c7cdc74`. The [implementation assessment](../../adaptive2/turn-limits/implementation.md)
+of `1c7cdc74`. The [implementation assessment](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/guides/adaptive2/turn-limits/implementation.md)
 describes that fix.
 
 ## Screenshots: produced, described, then omitted
@@ -95,7 +95,7 @@ every Cortex change would create unnecessary work.
 3. In the timeline case, the primary brief selects `screenshots.md`; that
    gallery selects four PNGs. The second hop is lost. In the execution-tree
    case, the brief and evidence index link PNGs that are not selected directly.
-4. [Artifact validation](../../../recipes/adaptive/artifact-result.yaml) checks
+4. [Artifact validation](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/artifact-result.yaml) checks
    declared `files.*.path`. It does not check whether a review's links will
    resolve in the final form. Unresolved `source_paths` also do not cause repair.
 5. [Assessment and summary validation](../../../recipes/adaptive2/inspect.yaml)
@@ -178,7 +178,7 @@ the only textual differences are blob hashes and nearby unchanged context where
 an upstream test was renamed. Assessment also reported no additional feature
 changes.
 
-[Candidate comparison](../../../recipes/adaptive/git-candidate.yaml) hashes
+[Candidate comparison](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/git-candidate.yaml) hashes
 whole before/after blob identities. That survives changes to unrelated files,
 but not unrelated upstream edits inside a file this candidate also edits. The
 fallback assessment has no route to reuse the existing approval. Keep the exact
@@ -262,7 +262,7 @@ a new recipe revision.
 
 ## Additional proposed policy: limits should pause for direction
 
-The [limit-escalation proposal](../../adaptive2/PROPOSAL_LIMIT_ESCALATION.md)
+The [limit-escalation proposal](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/guides/adaptive2/PROPOSAL_LIMIT_ESCALATION.md)
 addresses current terminal behavior at automatic implementation and
 response-correction limits. It is based on source review, not additional jobs
 in this cohort. It covers development, consultation response correction, and

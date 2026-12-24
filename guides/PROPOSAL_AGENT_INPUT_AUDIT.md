@@ -26,10 +26,10 @@ materialization and runtime persistence. No ownership changes are proposed.
 ## Evidence and audit boundary
 
 The active root [build.yaml](../build.yaml) selects
-[adaptive/build.yaml](../recipes/adaptive/build.yaml), which selects
-[adaptive/develop.yaml](../recipes/adaptive/develop.yaml).
+[adaptive/build.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/build.yaml), which selects
+[adaptive/develop.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/develop.yaml).
 Its `start` state constructs `flow`; subsequent states and helper recipes add
-fields. [adaptive/agent.yaml](../recipes/adaptive/agent.yaml) passes:
+fields. [adaptive/agent.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/agent.yaml) passes:
 
 1. `vars.instructions` directly inside the prompt.
 2. The current phase assignment.
@@ -38,7 +38,7 @@ fields. [adaptive/agent.yaml](../recipes/adaptive/agent.yaml) passes:
 4. The repository's current phase prompt addition.
 5. The same `vars.instructions` through the op's `instructions` input.
 
-[adaptive/agent-turn.yaml](../recipes/adaptive/agent-turn.yaml) binds documents
+[adaptive/agent-turn.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/agent-turn.yaml) binds documents
 and verification evidence and adds actual inbox/outbox paths to every prompt.
 It supplies `instructions` only to new sessions. This is already the desired
 session insertion behavior.
@@ -147,8 +147,8 @@ never send a runtime artifact reference object as a substitute for its contents.
 
 ### Consultation threads and child jobs
 
-Sources: [coordinate.yaml](../recipes/adaptive/coordinate.yaml) and
-[consultation.yaml](../recipes/adaptive/consultation.yaml).
+Sources: [coordinate.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/coordinate.yaml) and
+[consultation.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/consultation.yaml).
 
 | Nested information | Proposed use |
 | --- | --- |
@@ -230,7 +230,7 @@ have different recovery semantics and should not be copied into this path.
 
 ## Adjacent agent calls
 
-[inspect.yaml](../recipes/adaptive/inspect.yaml) already selects a narrower
+[inspect.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/inspect.yaml) already selects a narrower
 `evidence` object, but stringifies it. Assessment receives verification and
 full child job records; summary also receives candidate. Replace recursive
 child/verification envelopes with selected summaries and file paths. Keep
@@ -241,7 +241,7 @@ in their task prompts; the shared standing instructions should not imply these
 read-only agents can themselves request consultation through an unsupported
 response schema.
 
-[consultation.yaml](../recipes/adaptive/consultation.yaml) is closer to the
+[consultation.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/consultation.yaml) is closer to the
 proposed separation: stable cell/setup instructions, current dialogue message,
 human direction, latest file paths, and output directory. Keep participant,
 thread identity, purpose, and assignment available at session creation. On each
@@ -251,7 +251,7 @@ the user's accepted policy. Runtime rounds, seen counters, sessions, and
 conversation envelopes remain internal. A full transcript can remain optional
 evidence for disputed scope, without being embedded every turn.
 
-[response-repair.yaml](../recipes/adaptive/response-repair.yaml) stringifies
+[response-repair.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/response-repair.yaml) stringifies
 issues, the previous response, and human direction. Short concrete issue lists
 and actual direction belong in the repair prompt. Put a large previous response
 in a named file, or quote only invalid fields. Retain a clear repair-only task

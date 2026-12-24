@@ -28,7 +28,7 @@ and [behavior checks](../recipe-tests/adaptive5/statements.md).
   justify forwarding a record. Leave complete child outputs, transcripts and
   nested coordination history at their producer and retrieve them for a concrete
   question. Automatically forwarding the same history in an artifact preserves
-  the propagation problem. See the [output-selection contract](ADAPTIVE2_OUTPUT_SELECTION.md).
+  the propagation problem. See [Adaptive5 document selection](../recipes/adaptive5/README.md#documents-and-screenshots).
 - Match acceptance to the assignment. A child does not own its parent's entire
   recovery goal. A requested investigation may finish with precise unavailability;
   that does not certify unresolved product behavior. Human scope decisions take

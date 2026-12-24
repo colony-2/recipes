@@ -45,7 +45,7 @@ transitively includes a utility also used by an active recipe.
   [`legacy-build.yaml`](../recipe-tests/fixtures/legacy-build.yaml) still passes
   `context.git.repo` as a cell name; the current build entrypoint does not.
 - Verified that model-assisted review is disabled at the production include in
-  [`review-content.yaml`](../recipes/kernel/review-content.yaml), while its dedicated
+  [`review-content.yaml`](https://github.com/colony-2/recipes/blob/508006404abf26dbad7eb9092c21408a51428d00/recipes/kernel/review-content.yaml), while its dedicated
   test fixture explicitly enables it.
 
 No new execution tests were needed for this classification: it uses the recorded

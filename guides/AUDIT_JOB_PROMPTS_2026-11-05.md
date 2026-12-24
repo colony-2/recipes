@@ -45,7 +45,7 @@ the coordinator to consume. `needs_review` is mapped directly to a human form;
 there is no automatic handoff branch. Human direction is fed into another round
 of the same conversation rather than routed as work.
 
-Code: [consultation response schema](../recipes/adaptive/consultation.yaml),
+Code: [consultation response schema](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/consultation.yaml),
 `turn` / `exchange` / `schema`; `report` and `request_consultation_direction` states.
 The top-level build agent already has structured `consultations` and `keys`, but
 that contract is absent from consultation turns.
@@ -94,8 +94,8 @@ failed child should return its identity, failure, and evidence for targeted
 reconciliation, not a generic missing-capability question. Empty keys alone are
 not evidence that a human is the responsible actor.
 
-Code: [coordinator](../recipes/adaptive/coordinate.yaml), `pick`;
-[development loop](../recipes/adaptive/develop.yaml), `record` transition ordering.
+Code: [coordinator](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/coordinate.yaml), `pick`;
+[development loop](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/develop.yaml), `record` transition ordering.
 
 ### 2. Consultation keys become phantom implementation obligations
 
@@ -295,7 +295,7 @@ implement or submit jobs.”** The c2j variant also prohibits repeating backend
 consultations.
 
 This comes from `children.prerequisite` in
-[prompts.yaml](../recipes/adaptive/prompts.yaml), which embeds `inputs.request`
+[prompts.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/prompts.yaml), which embeds `inputs.request`
 after “Original consultation request.” In `OqTDQnNop6ZHU38thtkvGhDbtKV`, chapter
 16 explicitly cites the no-implementation phase constraint among its blockers;
 chapter 19 asks the human to resolve a build blocker. This contradiction exists
@@ -331,7 +331,7 @@ and test planning with the same 27 expectations. Chapter 29 reaches the same
 blocker, followed by the human form at chapter 30.
 
 The `record.vars.issues` expression in
-[develop.yaml](../recipes/adaptive/develop.yaml) flags **any** implementation
+[develop.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/develop.yaml) flags **any** implementation
 response listing `test-statements.md`. It does not distinguish referencing or
 republishing the unchanged baseline from editing expectations. The directory
 entry `evidence` also needed correction to individual files, but that packaging

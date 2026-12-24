@@ -29,7 +29,7 @@ reuse goals and prevent completion before required work succeeds.
 - Removed the adaptive `requests.yaml` translation include. The agent schema no
   longer accepts `keys`, `consultations`, `next: consult`, or `next: submit`.
   Removed the consultation-only `assessment` field that existed for compatibility.
-- Reworked [coordinate.yaml](../recipes/adaptive/coordinate.yaml) to process the
+- Reworked [coordinate.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/coordinate.yaml) to process the
   requests list directly. Consultation and execution of an existing agreement can
   appear in the same response. Two requests to one cell retain separate agreements.
 - Removed `threads`/`jobs` coordinator maps and prior-dependency/prior-consultation
@@ -75,7 +75,7 @@ product decisions and required authorization; preserve failure evidence.
 
 **Implemented:**
 
-- [response-repair.yaml](../recipes/adaptive/response-repair.yaml) still permits
+- [response-repair.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/response-repair.yaml) still permits
   two automatic corrections when a safe checkpoint exists. Exhaustion or absence
   of a safe checkpoint stops the attempt with `ADAPTIVE_RECOVERY_REQUIRED`.
   It no longer offers a human retry/cancel form.
@@ -85,7 +85,7 @@ product decisions and required authorization; preserve failure evidence.
 - The first actionable assessment finding returns to the working agent. It can
   request packages, consult an owner, revise the implementation, or name a real
   human decision. A repeated unchanged finding does not loop indefinitely.
-- [operational-failure.yaml](../recipes/adaptive/operational-failure.yaml) retains
+- [operational-failure.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/operational-failure.yaml) retains
   selected documents and recovery instructions as failure artifacts. Its minimal
   reporting command runs in an empty workspace of the same registered cell so a
   broken repository package config does not prevent publishing the failure.
@@ -118,7 +118,7 @@ stale-brief selection and generic title fallbacks.
 
 **Implemented:**
 
-- [review.yaml](../recipes/adaptive/review.yaml) takes an explicit `overview`,
+- [review.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/review.yaml) takes an explicit `overview`,
   optional current `brief`, and decision-specific `required_documents`. Its
   selection step is an empty sequence, so it creates no additional worker task.
 - Without an authored brief, it generates a fresh Markdown brief from the actual
@@ -159,7 +159,7 @@ pre-adoption state and provide recovery if later preparation prevents agent star
   an explanation, and `packages` entries containing `reference` plus bounded
   `check` argv. Application libraries remain normal project dependencies.
 - Extracted the exact reference/probe allowlist into the trusted, empty-sequence
-  [package-policy.yaml](../recipes/adaptive/package-policy.yaml). The default is
+  [package-policy.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/package-policy.yaml). The default is
   empty; an operator can configure exact approved pairs without editing the
   implementation program. Unlisted proposals require authorization before setup
   or probe execution.

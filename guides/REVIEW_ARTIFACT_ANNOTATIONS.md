@@ -2,13 +2,12 @@
 
 Recipes attach presentation to review documents without changing their identities,
 answers or approval rules. Adaptive uses native schema-v2 arrays and publishes
-review annotations directly. The policy below applies only to the retained
-creation helpers in `recipes/kernel/`, whose default remains **legacy**.
+review annotations directly. The policy below applies only to the
+[creation helpers](../recipes/create/helpers/README.md), whose default remains **legacy**.
 
 ## Producer descriptors
 
-Creation `files` keep required `path` and `description`. The shared provider
-schema requires nullable metadata fields; invalid field types fail that schema.
+Creation `files` keep required `path` and `description`. The [creation response schema](../recipes/create/response-schema.yaml) requires nullable metadata fields; invalid field types fail that schema.
 The collector independently omits unusable presentation values:
 
 ```json
@@ -77,11 +76,11 @@ association. Original attachments and recipe-owned checkpoint presentation remai
 
 ## Deployment policy and current release status
 
-Operators package `recipes/kernel/review-presentation.yaml` with the single policy
+Operators package `recipes/create/helpers/review-presentation.yaml` with the single policy
 interface `review_document_annotations: legacy|annotated_v1`. This is deployment
 configuration, resolved before content generation, not a hook variable, ticket
-input, producer output or human answer. The same packaged policy applies at every
-shared review gateway, including repair and creation.
+input, producer output or human answer. The same packaged policy applies to both
+proposal reviews and repairs.
 Pin the recipe revision consistently for workers and child recipe selectors;
 custom deployment variants must preserve this operator interface and policy.
 
@@ -96,13 +95,13 @@ On 2026-11-13, the c2j owner verified the first supporting published release,
 The metadata implementation matches the inspected source
 `d031eb49c6777555cca1f58449b8451b1fc77c37`; v0.0.116 lacks it. Older source-guide
 “unreleased” wording is stale. This establishes a support floor, not deployed
-fleet eligibility or activation of the retained kernel policy above.
+fleet eligibility or activation of the creation policy above.
 
 [Adaptive5 reviews](../recipes/adaptive5/review.yaml) send documents and an
-optional overview directly through the shared review form builder. The kernel
-annotation policy below applies to workflows that use that collector.
+optional overview directly through the shared review form builder. Cell creation
+uses the annotation policy above.
 
-Before activating the retained kernel's annotated variant:
+Before activating the creation helper's annotated variant:
 
 1. Record its actual first supporting tag and delivered commit here and in the
    packaged policy's `supporting_tag`/`supporting_commit`. Retain the release's

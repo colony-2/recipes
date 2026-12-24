@@ -2,7 +2,7 @@
 
 The active adaptive recipes now keep authored agent instructions, task wording,
 classifier rubrics, child-job requests, and human-review wording in
-[prompts.yaml](../recipes/adaptive/prompts.yaml). This follows the empty-sequence
+[prompts.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/prompts.yaml). This follows the empty-sequence
 include pattern: named outputs, no worker operation, no child job, and no prompt
 artifact. It fits the recipes cell and requires no c2j or c2ops changes.
 

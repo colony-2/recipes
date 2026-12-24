@@ -2,7 +2,7 @@
 
 Status: contract with an initial implementation in
 [`recipes/kernel/consultation.yaml`](../recipes/kernel/consultation.yaml) and native
-runtime suites. See the [kernel usage guide](../recipes/kernel/README.md) for the
+runtime suites. See the [kernel usage guide](https://github.com/colony-2/recipes/blob/508006404abf26dbad7eb9092c21408a51428d00/recipes/kernel/README.md) for the
 implemented interface. Build now uses this atom for assessments and cross-cell
 coordination; root provisioning remains a separate workflow. Expert responses
 include `assessment: pass|revise|not_applicable`, independent of agreement.

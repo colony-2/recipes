@@ -1,14 +1,14 @@
 # Review decision briefs
 
-This document describes the retained **creation** review helper. Adaptive uses its
-own agent-authored summaries and review presentation, unchanged by this cleanup.
+This guide covers [cell creation](../recipes/create/README.md). Adaptive5 uses its
+own agent-authored summaries and review presentation.
 
-The shared `recipes/kernel/review.yaml` attaches a generated decision brief and supporting provenance before publishing a human review. Existing documents, form fields, decision values, receipts, routing, and annotation handling retain their contracts. Feedback and uploads still require revision and another review. Briefs cannot approve work.
+The [creation review form](../recipes/create/helpers/review.yaml) attaches a generated decision brief and supporting provenance before publishing a human review. Existing documents, form fields, decision values, receipts, routing, and annotation handling retain their contracts. Feedback and uploads still require revision and another review. Briefs cannot approve work.
 
 The review include accepts optional `checkpoint` context. Callers may supply the current decision and its authoritative facts through this context. Existing callers may omit it; their actual form questions and available documents still produce a useful review without invented phases. Do not supply historical brief text as evidence. Prior brief/provenance attachments remain available but are excluded from current source selection.
 
 `review-content.yaml` owns source collection, immutable material evidence, deterministic rendering, namespacing, and provenance. Its helper source is held in `vars.program` and bound as a text artifact to isolated steps. The final renderer uses
-`recipes/kernel/render/op.yaml` to return structured metadata directly; command
+`recipes/create/helpers/render/op.yaml` to return structured metadata directly; command
 stdout previews can truncate and are not a transport for the complete result. Source documents travel through artifact bindings; source bodies are not shell interpolations. Generated documents live under collision-safe `review-briefs/<digest>/` IDs. Existing stored references retain their identities.
 
 The deterministic brief presents the actual question, attributed current evidence, exact authoritative facts and material limits, consultation outcomes, and coverage/source references. Optional-hook absence and empty sections are omitted. Original reports remain attached; failed or skipped mandatory checks, missing evidence, adverse assessments, and verification limits remain visible. Unclassified current evidence is retained paragraph-for-paragraph in the evidence ledger and rendered in the brief; there is no keyword filter or word cutoff. This conservative fallback can exceed the normal length target. Recognized absence-only reports may be omitted; mixed reports lose only exact recognized absence notices and retain their status and every unrelated paragraph. Required verification absence remains visible. Configuration and design-hook reports receive the same treatment rather than being excluded by filename. Known structured consultation outcomes retain their readable summary instead of a raw JSON dump; candidate inventory remains available through its original attachment. These are source-specific coverage distinctions, not claims of semantic understanding or newly performed verification.

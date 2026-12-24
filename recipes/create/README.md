@@ -1,8 +1,13 @@
 # Creating cells
 
-[`create.yaml`](../../create.yaml) runs as a job owned by `root` in an explicit
-root workspace. Its ownership guard runs before review or registration and does
-not read or capture root configuration. The inputs are required `prompt`, optional `title`,
+[`create.yaml`](../../create.yaml) is the public entry point. It declares the
+request fields, passes the request to [`workflow.yaml`](workflow.yaml) and
+returns the workflow outputs. All creation steps, including the initialization
+child and the review renderer, live in this directory.
+
+The workflow runs as a job owned by `root` in an explicit root workspace.
+Its ownership guard runs before review or registration and leaves root
+configuration untouched. The inputs are required `prompt`, optional `title`,
 consultation `session`, `documents`, `annotations`, `root_cell`/`root_ref`, and an
 optional `initialize_recipe` selector.
 
@@ -17,11 +22,13 @@ title: Create a billing cell
 prompt: Propose a cell responsible for invoices and payment reconciliation.
 ```
 
-Creation has two boundaries:
+The workflow has two stages.
 
 1. [`review.yaml`](review.yaml) assesses project fit, existing owners, alternatives,
    technology choices, cell names and repository destinations. It prepares
-   `proposal.md` and each exact `cells/<name>/PURPOSE.md`. Missing identities,
+   `proposal.md` and each exact `cells/<name>/PURPOSE.md`. It uses the
+   [creation response schema](response-schema.yaml) and [review helpers](helpers/README.md)
+   to validate proposals, collect evidence and present the review. Missing identities,
    missing purposes and empty purposes require correction before review or
    registration. Human approval binds identities and exact initial purposes.
    Feedback or annotations require another review. Clarification, rejection and
@@ -59,9 +66,9 @@ writers can advance independently.
 
 Results retain `created_cells` with actual repository/ref/revision,
 `initializations` with child identities and errors, annotations, review and artifact
-references, and the approved review session. Both retained adaptive routers require
-successful creation and matching published identity before returning a ready target.
-They accept the empty root hash and do not pass it to `thinpackrebase`.
+references, and the approved review session. Callers can check the published
+identity of each new cell in `created_cells`. The empty root hash cannot be used
+as a rebase target.
 
 Required child waits propagate publication failures, timeouts and cancellation
 without reporting readiness or replacing original diagnostics. Registration evidence

@@ -19,7 +19,7 @@ This plan incorporates two complementary proposals requested after the audit:
   This replaces this plan's earlier suggestion to automatically add images or
   expand the source graph. Missing attachments go through existing correction;
   a gallery alone is insufficient under the current direct-source selector.
-- [Limit escalation](../../adaptive2/PROPOSAL_LIMIT_ESCALATION.md): exhausted
+- [Limit escalation](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/guides/adaptive2/PROPOSAL_LIMIT_ESCALATION.md): exhausted
   automatic work or response correction should preserve work and ask for a
   concrete decision, including a bounded larger allowance when retry is possible.
   This is a source-based policy proposal, not an additional observed failure in
@@ -218,7 +218,7 @@ the handoff text or patch availability alone would miss this incident.
 ## Ask for direction when an automatic allowance is exhausted
 
 **Behavior change — recipes.** Incorporate
-[PROPOSAL_LIMIT_ESCALATION.md](../../adaptive2/PROPOSAL_LIMIT_ESCALATION.md),
+[PROPOSAL_LIMIT_ESCALATION.md](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/guides/adaptive2/PROPOSAL_LIMIT_ESCALATION.md),
 including its acceptance statements LE-01–LE-15. A limit means automatic work
 must pause, not that the requested outcome is impossible or complete.
 
@@ -338,7 +338,7 @@ be real, not mocked hash strings. See the earlier
 ## Reuse approval when only upstream context changed
 
 **Bug fix — recipes.** Keep the existing exact digest fast path in
-[candidate inspection](../../../recipes/adaptive/git-candidate.yaml). Add a
+[candidate inspection](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/git-candidate.yaml). Add a
 comparison path for a digest mismatch caused by upstream changes in the same
 file, using the existing prior approved candidate and diff.
 

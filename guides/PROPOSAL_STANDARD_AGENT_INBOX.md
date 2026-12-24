@@ -771,8 +771,8 @@ Report denial or unavailable submission capability with the required interventio
 ```
 
 Child jobs submitted under a task are already automatically included in its
-special output fields. The current [agent-turn wrapper](../recipes/adaptive/agent-turn.yaml)
-forwards `jobs`, and [develop.yaml](../recipes/adaptive/develop.yaml) checks
+special output fields. The current [agent-turn wrapper](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/agent-turn.yaml)
+forwards `jobs`, and [develop.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/develop.yaml) checks
 `turn.jobs.job_ids`. No new job-ID response schema, manual registry, or child-job
 handoff mechanism is required.
 

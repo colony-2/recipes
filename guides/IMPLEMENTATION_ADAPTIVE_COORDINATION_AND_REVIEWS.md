@@ -164,11 +164,11 @@ Application libraries still belong in project dependency manifests.
    candidate and requested checks as ordinary artifacts. Preparation does not
    install the proposed tools.
 2. Consult the trusted `approved` map in
-   [package-tools.yaml](../recipes/adaptive/package-tools.yaml). The map defaults
+   [package-tools.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/package-tools.yaml). The map defaults
    to empty. Exact reference/probe matches are auto-approved; anything else gets
    one specific review showing requested packages, checks, and persistence.
 3. Run the recipe-owned
-   [package-check.yaml](../recipes/adaptive/package-check.yaml) in a child goal
+   [package-check.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/package-check.yaml) in a child goal
    based on the current workspace. One operation adopts the authorized config in
    that child; the next runs the probes after native package preparation.
 4. Wait for goal success and require its reported config digest to match the

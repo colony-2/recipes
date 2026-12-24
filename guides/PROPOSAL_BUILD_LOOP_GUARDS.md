@@ -24,7 +24,7 @@ Current protections:
 
 - [Consultation](../recipes/kernel/consultation.yaml) bounds each round, defaulting
   to four consultant iterations. Fresh thread keys get fresh budgets.
-- [Result repair](../recipes/kernel/repair.yaml) allows two automatic corrections
+- [Result repair](https://github.com/colony-2/recipes/blob/508006404abf26dbad7eb9092c21408a51428d00/recipes/kernel/repair.yaml) allows two automatic corrections
   before human direction. This is a local correction budget, not a build budget.
 - Heavy and light builds allow three upstream merge chases.
 - Coordination avoids launching an already-recorded prerequisite job under the

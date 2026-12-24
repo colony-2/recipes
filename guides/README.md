@@ -39,7 +39,7 @@ and their outcomes.
 | Configure AskMe | [Plan alignment](../recipes/adaptive5/README.md#what-the-owner-sees) | [Question generation](../recipes/adaptive5/plan.yaml) |
 | Author or change a recipe | [Authoring guide](RECIPE_AUTHORING_GUIDE.md), [starter guide](RECIPE_STARTER_GUIDE.md) | [CLI guide](C2J_USER_GUIDE.md), [schema v2 migration](IMPLEMENTATION_RECIPE_SCHEMA_V2.md) |
 | Wire state, sequences, and values | [Node scope](NODE_SCOPE_SPEC.md), [template cheatsheet](TEMPLATE_REFERENCE_CHEATSHEET.md) | [State machines](STATE_MACHINE_GUIDE.md), [sequences](SEQUENCE_GUIDE.md), [template resolution](template_resolution.md), [CEL functions](CEL_FUNCTIONS.md) |
-| Move documents and evidence | [Artifact reference](RECIPE_ARTIFACTS_REFERENCE.md), [historical Adaptive2 evidence](ADAPTIVE2_OUTPUT_SELECTION.md) | [Artifact set bindings](C2J_ARTIFACT_SET_BINDINGS_USER_GUIDE.md), [submission artifacts](C2J_SUBMIT_ARTIFACTS_USER_GUIDE.md), [standard agent inbox](IMPLEMENTATION_STANDARD_AGENT_INBOX.md) |
+| Move documents and evidence | [Artifact reference](RECIPE_ARTIFACTS_REFERENCE.md), [Adaptive5 document selection](../recipes/adaptive5/README.md#documents-and-screenshots) | [Artifact set bindings](C2J_ARTIFACT_SET_BINDINGS_USER_GUIDE.md), [submission artifacts](C2J_SUBMIT_ARTIFACTS_USER_GUIDE.md), [standard agent inbox](IMPLEMENTATION_STANDARD_AGENT_INBOX.md) |
 | Use paths, context, and Git state | [Task execution context](TASK_EXECUTION_CONTEXT_REFERENCE.md), [Git state](GITSTATE_REFERENCE.md) | [Op-visible paths](OP_VISIBLE_PATHS_USER_GUIDE.md), [path matching](GUIDE-Path-Matching.md), [empty workspaces](GUIDE-Empty-Workspaces.md), [named cells](IMPLEMENTATION_NAMED_CELLS.md) |
 | Add or change an operation | [Operation index](ops/README.md) | [Extension operations](ops/EXTENSION_OPS_GUIDE.md); select the operation-specific guide from the index |
 | Handle execution failure | [Failure-handling guide](RECIPE_FAILURE_HANDLING_USER_GUIDE.md) | [Failure patterns](RECIPE_FAILURE_HANDLING_PATTERN.md), [operational-outcomes assessment](ASSESSMENT_OPERATIONAL_OUTCOMES.md) |
@@ -57,15 +57,18 @@ operations or workflows before introducing a script that reimplements them.
 | Run meaningful regression tests | [Native testing](NATIVE_RECIPE_TESTING.md) | [Adaptive5 tests](../recipe-tests/adaptive5/statements.md) |
 | Understand why previous tests missed bugs | [Testing-gap audit](AUDIT_REMAINING_RECIPE_TEST_GAPS.md), [gap-closure assessment](ASSESSMENT_RECIPE_TEST_GAP_CLOSURE.md) | [Testing plan](PLAN_RECIPE_TEST_GAP_CLOSURE.md); dated conclusions need comparison with current code |
 | Change adaptive reviews | [Adaptive5 review](../recipes/adaptive5/review.yaml) | [Review contract](REVIEW_V2.md) |
-| Review historical Adaptive2 documents | [Actual review packets](adaptive2/results/README.md), [implementation assessment](adaptive2/IMPLEMENTATION.md) | [Proposal](adaptive2/PROPOSAL.md), [design](adaptive2/DESIGN.md), [trial plan](adaptive2/TRIALS.md); [default-build rollout](adaptive2/ROLLOUT.md) |
-| Change creation's retained review helper | [Creation review briefs](REVIEW_BRIEF_PRODUCTION.md) | [Kernel helper scope](../recipes/kernel/README.md); these helpers are not the adaptive review implementation |
+| Change cell creation reviews | [Creation review briefs](REVIEW_BRIEF_PRODUCTION.md) | [Creation workflow](../recipes/create/README.md) and [review helpers](../recipes/create/helpers/README.md) |
 | Consult cells and hand off execution | [Cell requests](../recipes/adaptive5/README.md#requests-to-other-cells) | [Negotiation](../recipes/adaptive5/discuss.yaml) |
 | Ask people about manual publication or deployment | [Question recipe](ASK_RECIPE.md) | [Review v2 contract](REVIEW_V2.md), [question acceptance statements](../recipe-tests/ask-statements.md) |
 | Inspect jobs and recover evidence | [Job inspection playbook](JOB_INSPECTION_PLAYBOOK.md) | [Intermediate-result recovery](PROPOSAL_CHILD_RECOVERY_WITH_INTERMEDIATE_RESULTS.md), [parent recovery assessment](ASSESSMENT_AGENT_AUTONOMY_AND_PARENT_RECOVERY.md), [remaining runtime requirements](REQUIREMENTS_C2J_PARENT_RECOVERY.md) |
 | Audit jobs to select improvements | [Audit skill](../.agents/skills/audit-recipe-jobs/SKILL.md), [backgrounder index](self-improvement/README.md) | [Audit method](self-improvement/AUDITING.md), [findings to implementation](self-improvement/IMPROVING.md), [historical decisions](self-improvement/BACKGROUND.md) |
-| Investigate packages or environment requirements | [Adaptive package behavior](../recipes/adaptive/README.md#child-results-recovery-and-packages) | [Environment requirements brainstorm](BRAINSTORM_ADAPTIVE_ENVIRONMENT_REQUIREMENTS.md); proposed suspension/provisioning flows are not automatically implemented |
+| Investigate packages or environment requirements | [Missing tools or permissions](WORKING_IN_C2.md#missing-tools-or-permissions) | [Environment requirements brainstorm](BRAINSTORM_ADAPTIVE_ENVIRONMENT_REQUIREMENTS.md); proposed suspension/provisioning flows are not automatically implemented |
 
 ## History, proposals, and external dependencies
+
+For retired workflows, see the [original Adaptive recipes](https://github.com/colony-2/recipes/tree/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive),
+[Adaptive2 materials and sample runs](https://github.com/colony-2/recipes/tree/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/guides/adaptive2)
+and [earlier build diagrams](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/BUILD_PROCESS.md) in Git history.
 
 `AUDIT_*` records observations from a particular cohort and date. `PLAN_*` records
 intended changes; `ASSESSMENT_*`, `IMPLEMENTATION_*`, and `FIX_*` describe what was
@@ -83,8 +86,8 @@ For historical workflow changes, see [legacy removal](ASSESSMENT_LEGACY_WORKFLOW
 [direct state](IMPLEMENTATION_DIRECT_RECIPE_STATE.md), and
 [recipe readability](IMPLEMENTATION_RECIPE_READABILITY.md). Older kernel,
 Superpowers, new-ticket, and goal-coordination proposals are historical context,
-not alternative defaults to restore. The retained creation kernel has its own
-documented scope.
+not alternative defaults to restore. The current [creation workflow](../recipes/create/README.md)
+keeps its review helpers alongside the rest of the recipe.
 
 Find additional topic-specific documents without loading the whole archive:
 

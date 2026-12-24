@@ -47,9 +47,8 @@ initialization jobs, and completes after every required initialization succeeds.
 Successful creation returns the legacy `merged: true` alias with an empty
 `merged_hash`; creation preserves root configuration and history.
 Creation alone does not complete the original feature request.
-See [creation behavior and failure handling](recipes/create/README.md).
-
-The helpers still needed by creation remain in [`recipes/kernel/`](recipes/kernel/README.md).
+The [creation workflow](recipes/create/workflow.yaml), [review helpers](recipes/create/helpers/README.md)
+and [initialization job](recipes/create/initialize.yaml) live in [`recipes/create/`](recipes/create/README.md).
 
 ## Tests
 

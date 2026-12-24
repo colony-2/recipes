@@ -8,7 +8,7 @@ This fits the recipes cell's ownership. Recipes owns the changes below to prompt
 
 **1. Generate an execution handoff; stop copying the consultation prompt**
 
-Today, [coordinate.yaml](../recipes/adaptive/coordinate.yaml) builds the child prompt from `agreement.request.request`: the original question sent to a consultant. It then adds a sentence saying that consultation-only instructions no longer apply and appends execution guidance. That is why the c2j child receives both “implement” and “design consultation only; do not implement.” Its normal build entrypoint may subsequently append another design assignment.
+Today, [coordinate.yaml](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/coordinate.yaml) builds the child prompt from `agreement.request.request`: the original question sent to a consultant. It then adds a sentence saying that consultation-only instructions no longer apply and appends execution guidance. That is why the c2j child receives both “implement” and “design consultation only; do not implement.” Its normal build entrypoint may subsequently append another design assignment.
 
 Replace this with a small, current execution handoff authored by the agent that has the design and consultation results. The consultant provides its conclusions and implementation brief; the parent reconciles those with the final design, test plan, and any later decisions before submission. This should normally happen in the parent's existing progression turn, without adding a mandatory separate summarization task.
 

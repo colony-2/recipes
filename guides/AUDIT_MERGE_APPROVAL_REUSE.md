@@ -38,7 +38,7 @@ All timestamps are UTC.
 The job captured recipes commit `de2e9cdc3a113f3c811c3ca998815b0b45adf143`.
 Its `inspect_chased_candidate` transition required both an unchanged local-change
 digest and an unchanged hook digest to reuse approval. That condition also exists
-in the [development recipe](../recipes/adaptive/develop.yaml) at audit time.
+in the [development recipe](https://github.com/colony-2/recipes/blob/6ff2b9707f85cfcc858ce57dbf9887a00ab6cef7/recipes/adaptive/develop.yaml) at audit time.
 The subsequent correction removes hook identity from this decision; see the
 [implementation assessment](ASSESSMENT_MERGE_APPROVAL_REUSE.md).
 

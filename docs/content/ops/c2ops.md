@@ -30,7 +30,7 @@ Rule gate example:
 {{< example "examples/recipes/rule-gate.yaml" >}}
 
 For complete agent execution and review examples, inspect the maintained
-`recipes/adaptive/agent-turn.yaml` and `recipes/adaptive/inspect.yaml` sources.
+`recipes/adaptive5/turn.yaml` and `recipes/adaptive5/review.yaml` sources.
 The `skill-run` package remains available for projects that supply their own skill
 bundle; this repository no longer ships the superpowers workflow family.
 
