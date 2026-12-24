@@ -1,0 +1,33 @@
+id: adaptive5-questions
+inputs:
+  files: ${{ inputs.files }}
+sequence:
+- id: bundle
+  op: command_execution
+  const: true
+  execution_needs:
+    packages: [nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3]
+  artifacts:
+    ./: ${{ inputs.files }}
+  inputs:
+    env:
+      INBOX: ${{ context.environment.op.inbox }}
+      OUTBOX: ${{ context.environment.op.outbox }}
+    run: |
+      python3 - <<'PY'
+      import json, os
+      from pathlib import Path
+      plan = Path(os.environ['INBOX']) / 'plan'
+      index = plan / 'index.md'
+      paths = [index] + sorted(p for p in plan.rglob('*.md') if p != index)
+      docs = [{'name': f'plan-{i}.md', 'content': p.read_text()} for i, p in enumerate(paths)]
+      (Path(os.environ['OUTBOX']) / 'documents.json').write_text(json.dumps(docs))
+      PY
+- id: generate_tree
+  op: git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e
+  inputs:
+    documents_file: ${{ sequence.bundle.artifacts['documents.json'] }}
+    api_key: ${{ context.secrets.ask_api_key }}
+    exploration: {depth: 1, target_questions: 8, max_questions: 16, max_requests: 24}
+outputs:
+  questions: ${{ sequence.generate_tree.outputs.packet.questions }}

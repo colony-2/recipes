@@ -35,3 +35,8 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Unit | ../adaptive4/merge-queue/ | The queue checks contribution identity, skips ambiguous publication intent and reports each caller's verified landing independently. |
 | Critical | Integration | ../adaptive4/continue.yaml | The upgrade receiver declines unsupported senders, pending publication and active release holds before work begins. |
 | Critical | Integration | ../adaptive4/processes/merge-queue-repair.yaml | Queue repairs use an isolated Adaptive5 work turn with the original diff and conflict log. An uncertain repair produces no patch. |
+| Critical | Integration, cmark | review-links.yaml | Relative links and images must resolve to selected files. Check summaries, Markdown and HTML, including nested documents. Ignore examples, fragment-only references and external URLs. |
+| Critical | Integration, cmark | review-links.yaml | A checkout file, unselected output, escaping path or machine-local URL cannot satisfy a reference. Diagnostics identify the source and target. |
+| Critical | Integration | review.yaml, plan.yaml, adaptive5.yaml | Check documents before showing a review, generating plan questions or queuing a result. A failed correction must stop before those effects. |
+| High | Integration | documents.yaml, turn.yaml | Only broken submissions need owner correction. Recheck the corrected files and summary before use. Keep unchanged attachments and exclude private files. |
+| High | Integration | discuss.yaml, review.yaml | A broken link in a recorded negotiation stops the review without asking either party to rewrite the record. |

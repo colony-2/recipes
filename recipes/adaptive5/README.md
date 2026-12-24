@@ -67,8 +67,9 @@ known. A child request identifies the sending cell through `requester_cell`.
 | `plan` | Generate an AskMe tree, collect one submission and revise the plan. Repeat only when the owner returns `iterate`. |
 | `simple` | Go directly to implementation. |
 
-[Plan alignment](plan.yaml) sends the current Markdown files to AskMe and
-attaches the documents behind the questions. The owner receives the applicable
+[Plan alignment](plan.yaml) uses the [checked plan files](questions.yaml) to
+generate an AskMe tree and attaches the documents behind the questions.
+The owner receives the applicable
 answers and comments in `plan/qa.md` under the current inbox. Configure `ask_model`, the
 `ask_api_key` secret and, for a compatible gateway, `ask_api_base_url`.
 Generation errors surface in the job. The owner uses separate Codex credentials.
@@ -86,6 +87,26 @@ real screenshots for visible changes, including desktop and mobile views when
 relevant. The owner checks the final candidate and puts current deliverables in
 `result/`. Only that selection goes into the published result. If a screenshot
 or requested file is missing, the owner should say so.
+
+### Local links
+
+The [link checker](review-links.yaml) runs before human review, before AskMe
+reads a plan and before a final submission reaches the queue. It uses cmark
+and Python to inspect the summary and every selected Markdown and HTML file.
+It checks links and images against the files the reader will receive. It skips
+code examples, same-page fragments and external URLs. Plain messages without
+attachments or link syntax need no worker.
+
+Use attachment IDs in the summary, such as `[Plan](plan/index.md)`. Inside
+`plan/index.md`, use `![Preview](images/page.png)` and include
+`plan/images/page.png`. Files in the checkout or a previous draft do not count.
+
+If a link fails, [the document step](documents.yaml) gives the author one
+read-only turn to correct the summary or supply changed and missing files.
+It retains unchanged attachments and checks the combined selection again.
+An unresolved error stops delivery and identifies the source and target.
+Recorded negotiations have no single author, so a failed check stops the
+review without rewriting the discussion.
 
 ## Requests to other cells
 

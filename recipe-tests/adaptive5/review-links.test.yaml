@@ -1,0 +1,61 @@
+recipe: ../../recipes/adaptive5/review-links.yaml
+cases:
+- &check
+  id: markdown-html-and-cyclic-links
+  type: integration_case
+  runtime: {backend: sqlite, cells: {root: {files: {README.md: Private}}}}
+  inputs:
+    summary: '[Open](plan/index.md#choice)'
+    files:
+      plan/index.md: &document
+        kind: value
+        format: text
+        name: draft.md
+        value: |
+          [Details][more] ![Capture](images/wide%20view.png?size=1#screen)
+
+          [more]: notes/help.html
+          [Elsewhere](https://example.org/missing) [Here](#choice)
+          [Remote](//example.org/item) ![Inline](data:image/png;base64,AA==)
+          `[Example](ignored.md)`
+
+          ```md
+          ![Example](missing.png)
+          ```
+      plan/notes/help.html:
+        <<: *document
+        name: other.html
+        value: '<a href="../index.md">Back</a><img src="../images/wide%20view.png"><pre><img src="ignored.png"></pre>'
+      plan/images/wide view.png: {<<: *document, name: preview.png, value: Image}
+  mocks:
+    ops: [{match: {op: command_execution}, behavior: {mode: passthrough}}]
+  assertions:
+  - {type: cel_true, expr: 'size(calls)==1 && size(outputs.issues)==0'}
+- <<: *check
+  id: broken-attachments-and-unsafe-paths
+  inputs:
+    summary: '[Unattached](README.md)'
+    files:
+      plan/index.md: {<<: *document, value: '[Details](more.htm) [Bad](%2e%2e/%2e%2e/secret.md)'}
+      plan/more.htm: {<<: *document, value: '<img src="missing.png"><a href="file:///tmp/report.pdf">Report</a>'}
+      plan/other.markdown: {<<: *document, value: '![Capture](/tmp/missing.png)'}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(outputs.issues)==5 &&
+      outputs.issues.exists(i,i.contains('Summary') && i.contains('missing attachment README.md')) &&
+      outputs.issues.exists(i,i.contains('plan/index.md') && i.contains('escapes')) &&
+      outputs.issues.exists(i,i.contains('plan/more.htm') && i.contains('missing attachment plan/missing.png')) &&
+      outputs.issues.exists(i,i.contains('file:///tmp/report.pdf') && i.contains('machine-local')) &&
+      outputs.issues.exists(i,i.contains('plan/other.markdown') && i.contains('/tmp/missing.png'))
+- <<: *check
+  id: summary-alone
+  inputs: {summary: 'See ![demo](demo.png)'}
+  assertions:
+  - {type: cel_true, expr: "size(outputs.issues)==1 && outputs.issues[0].contains('missing attachment demo.png')"}
+- <<: *check
+  id: plain-message-needs-no-worker
+  inputs: {summary: Looks good.}
+  mocks: {}
+  assertions:
+  - {type: cel_true, expr: 'size(calls)==0 && size(outputs.issues)==0'}

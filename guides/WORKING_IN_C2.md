@@ -197,6 +197,13 @@ Lead with the answer or recommendation and what it means for the reader.
 Use one short paragraph to introduce a decision. Explain what changes with
 each option. Resolve routine engineering details from the evidence.
 
+Use paths relative to the document for links and images. For example,
+`plan/index.md` can show `![Preview](screen.png)` when you also supply
+`plan/screen.png`. In the summary, use the full attachment ID, such as
+`[Plan](plan/index.md)`. C2 checks the selected files. Include supporting
+files again when replacing a draft. Keep references to code in the checkout
+as inline code or use a shareable repository URL.
+
 - For an answer, put supporting documents under `result/`. For a brainstorm,
   start with `brainstorm/index.md`, compare the options and suggest how to proceed.
 - For a plan, start with `plan/index.md`. Include the goal, approach, checks,

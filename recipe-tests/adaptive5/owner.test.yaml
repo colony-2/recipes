@@ -30,6 +30,10 @@ cases:
         effects: &owner
           objects:
             session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}
+    - &command
+      match: {op: command_execution}
+      repeat: true
+      behavior: {mode: passthrough}
     - &form
       match: {selector: ./recipes/review-v2}
       repeat: true
@@ -84,6 +88,7 @@ cases:
         effects: *owner
         artifacts: {brainstorm/index.md: Use caching.}
     - *form
+    - *command
   assertions:
   - type: cel_true
     expr: >-
@@ -126,6 +131,12 @@ cases:
         mode: return
         outputs: {<<: *reply, response: {summary: "Which events matter?"}}
         effects: *owner
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {summary: Draft.}}
+        effects: *owner
+        artifacts: {plan/index.md: '[Old draft](old.md)'}
     - &plan
       match: *agent
       behavior:
@@ -182,10 +193,7 @@ cases:
         <<: *finished
         outputs: {<<: *reply, response: {summary: Already supported., title: Alerts, description: Verified.}}
     - *form
-    - &command
-      match: {op: command_execution}
-      repeat: true
-      behavior: {mode: passthrough}
+    - *command
     - &rebase
       match: {op: rebase}
       repeat: true
@@ -238,6 +246,10 @@ cases:
       size(reviews[1].form.request.documents)==2 && size(reviews[2].form.request.documents)==1 &&
       reviews[2].form.request.question=='Use work email.' &&
       size(calls.filter(c,c.node_path.endsWith('/generate_tree')))==2 &&
+      calls.filter(c,c.node_path.endsWith('/bundle'))[0].artifacts['plan/index.md']=='Alert on outages.' &&
+      calls.filter(c,c.node_path.contains('/iterate_plan/'))[0].inputs.inputs.session==
+        calls.filter(c,c.node_path.endsWith('/repair/adaptive5-turn/read'))[0].outputs.session &&
+      reviews[1].form.request.question=='Outage alerts.' &&
       calls.exists(c,c.node_path.contains('/iterate_plan/') &&
         c.artifacts['plan/qa.md'].contains('Email') && c.artifacts['plan/qa.md'].contains('Work email only.') &&
         c.artifacts['plan/qa.md'].contains('Urgent only.')) &&
@@ -444,6 +456,7 @@ cases:
         outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Investigating another approach.}}
     - *report
     - *form
+    - *command
   assertions:
   - type: cel_true
     expr: >-
@@ -574,7 +587,8 @@ cases:
   runtime: {<<: *planning, responses: []}
   mocks:
     ops:
-    - match: *agent
+    - &choose_plan
+      match: *agent
       behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: plan, answer: null}}}
     - *remember
   assertions:
@@ -593,7 +607,7 @@ cases:
     - <<: *progress
       response: {direction: stop, feedback: Revisit next month., settings: {}, attachments: []}
   mocks:
-    ops: [*simple, *again, *again, *report, *again, *again, *report, *form]
+    ops: [*simple, *again, *again, *report, *again, *again, *report, *form, *command]
   assertions:
   - type: cel_true
     expr: >-
@@ -602,3 +616,82 @@ cases:
       calls.filter(c,c.node_path.contains('/implement/'))[2].inputs.inputs.prompt.contains('Try the narrower fix.') &&
       calls.filter(c,c.node_path.contains('/implement/'))[2].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[1].outputs.session &&
       calls.filter(c,c.node_path.contains('/report/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[3].outputs.session
+- id: repair-answer-before-review
+  type: integration_case
+  inputs: {prompt: "How do I use it?", model: fixture}
+  runtime: *runtime
+  mocks:
+    ops:
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: answer, answer: '[Draft](result/draft.md)'}}
+        artifacts: {result/index.md: '![Example](missing.png)', result/help.md: Help., private.md: Secrets.}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: '[Guide](result/index.md)'}}
+        artifacts: {result/index.md: '![Example](screen.png) [Help](help.md)', result/screen.png: Image, private.md: Hidden.}
+    - *command
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.endsWith('/repair/adaptive5-turn/read') &&
+        c.inputs.inputs.session==calls[0].outputs.session && c.inputs.inputs.model=='fixture' &&
+        c.inputs.inputs.prompt.contains('result/draft.md') && c.inputs.inputs.prompt.contains('result/missing.png') &&
+        c.artifacts['result/help.md']=='Help.' && !('private.md' in c.artifacts)) &&
+      size(calls.filter(c,c.node_path.endsWith('/check_links')))==2 && size(reviews)==1 &&
+      reviews[0].form.request.question==outputs.summary && outputs.summary=='[Guide](result/index.md)' &&
+      size(outputs.artifact_refs)==3 && 'result/screen.png' in outputs.artifact_refs &&
+      'result/help.md' in outputs.artifact_refs && !('private.md' in outputs.artifact_refs) &&
+      reviews[0].form.request.documents==outputs.artifact_refs
+- id: broken-plan-never-generates-questions
+  type: integration_case
+  inputs: {prompt: Plan the installation.}
+  runtime: {<<: *planning, responses: []}
+  mocks:
+    ops:
+    - *choose_plan
+    - &missing
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: See plan.}}
+        artifacts: {plan/index.md: '[Instructions](install.md)'}
+    - *missing
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.endsWith('/repair/adaptive5-turn/read')))==1 &&
+      size(calls.filter(c,c.node_path.endsWith('/check_links')))==2 &&
+      !calls.exists(c,c.node_path.endsWith('/generate_tree') || c.node_path.endsWith('/bundle')) && size(reviews)==0
+  expect_error: missing attachment plan/install.md
+- id: invalid-result-stops-before-landing
+  type: integration_case
+  inputs: {prompt: Deliver a usage example.}
+  runtime: {<<: *runtime, responses: []}
+  mocks:
+    ops:
+    - *simple
+    - *implement
+    - *implement
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: See example., title: Example, description: Usage.}}
+        artifacts: {result/guide.md: '![Example](example.png)', evidence/example.png: Unselected.}
+    - *remember
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.endsWith('/check_links')))==2 &&
+      !calls.exists(c,c.node_path.contains('/merge_queue/') || c.op=='recipes.run' || c.op=='merge')
+  expect_error: missing attachment result/example.png

@@ -6,12 +6,14 @@ inputs:
   directions: ${{ inputs.directions }}
   files: ${{ inputs.?files.orValue({}) }}
   primary: ${{ inputs.?primary.orValue('') }}
-  questions: ${{ inputs.?questions.orValue([]) }}
+  agent: ${{ inputs.?agent.orValue({}) }}
+  prefix: ${{ inputs.?prefix.orValue('') }}
+  askme: ${{ inputs.?askme.orValue(false) }}
 vars:
   # Translate AskMe's option IDs to review/v2 choices without choosing a subset.
   form: |-
-    . as $r |
-    reduce $r.questions[] as $q ({settings:[], deps:{}, ids:{}};
+    . as [$r,$docs,$questions] |
+    reduce $questions[] as $q ({settings:[], deps:{}, ids:{}};
       .ids as $prior | ("q"+(.deps|length|tostring)) as $id |
       if all($q.requires[]; $prior[.question_id].values[.option_id]!=null) then
       .ids[$q.id]={id:$id, values:($q.options | to_entries | map({key:.value.id,value:(.key|tostring)}) | from_entries)} |
@@ -22,23 +24,37 @@ vars:
           ($q.options | to_entries | map({label:.value.label,value:(.key|tostring)})) + [{label:"Other",value:"other"}])},
         {id:("other"+($id[1:])),label:("Other — "+$q.text),control:"text",effect:"Your answer",
          applies_to:["submit"],schema:{type:"string"},value:""}] else . end) |
-    {title:$r.title,question:$r.summary,revision:1,documents:$r.files,conversation:[],
+    {title:$r.title,question:$docs.summary,revision:1,documents:$docs.files,conversation:[],
      feedback:{label:"Comment"},settings,
      directions:[$r.directions[] | {feedback_mode:"optional",allow_attachments:false,continues_review:false} + .]} +
     (if $r.primary!="" then {overview_document_id:$r.primary} else {} end) +
     (if .deps=={} then {} else {question_dependencies:.deps} end)
 sequence:
+- id: documents
+  include: ./documents.yaml
+  inputs:
+    agent: ${{ inputs.agent }}
+    session: ${{ inputs.session }}
+    prefix: ${{ inputs.prefix }}
+    summary: ${{ inputs.summary }}
+    files: ${{ inputs.files }}
+- id: questions
+  when: inputs.askme
+  include: ./questions.yaml
+  inputs:
+    files: ${{ sequence.documents.outputs.files }}
 - id: form
   include: ../review-v2.yaml
   inputs:
-    request: ${{ jq(inputs,vars.form) }}
+    request: >-
+      ${{ jq([inputs,sequence.documents.outputs,sequence.?questions.outputs.questions.orValue([])],vars.form) }}
 - id: show
   op: input
   inputs:
     form: ${{ sequence.form.outputs.form }}
 outputs:
   receipt: ${{ sequence.show.outputs.receipt }}
-  session: ${{ inputs.session }}
+  session: ${{ sequence.documents.outputs.session }}
   upgrade: >-
     ${{ sequence.show.outputs.receipt.actor.kind=='human' && sequence.show.outputs.response.feedback.matches('^/upgrade([[:space:]]|$)') }}
   reply: >-

@@ -1,0 +1,108 @@
+schema_version: 2
+id: adaptive5-review-links
+input_schema:
+  files: {type: artifact_map, default_value: {}}
+  summary: {type: string, default_value: ''}
+inputs:
+  files: ${{ inputs.files }}
+  summary: ${{ inputs.summary }}
+sequence:
+- id: check_links
+  when: size(inputs.files)>0 || inputs.summary.contains(']') || inputs.summary.contains('<')
+  op: command_execution
+  const: true
+  execution_needs:
+    packages:
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#python3
+    - nix:github:NixOS/nixpkgs/e7439b6b14ad3cc35d05608ebca9bce01a25f5f8#cmark
+  artifacts:
+    # Links use the public document IDs, which can differ from producer filenames.
+    files/: ${{ jq(inputs.files,'with_entries(.value.name=.key)') }}
+    summary.md: {kind: value, format: text, name: summary.md, value: "${{ inputs.summary }}"}
+  inputs:
+    env:
+      INBOX: ${{ context.environment.op.inbox }}
+      IDS: ${{ json_stringify(jq(inputs.files,'keys')) }}
+    run: |
+      python3 - <<'PY'
+      import json, os, posixpath, subprocess
+      from html.parser import HTMLParser
+      from pathlib import Path
+      from urllib.parse import unquote, urlsplit
+
+      inbox = Path(os.environ['INBOX'])
+      root = (inbox / 'files').resolve()
+      names = set(json.loads(os.environ['IDS']))
+      issues = []
+      total = count = 0
+
+      class Links(HTMLParser):
+          def __init__(self, name):
+              super().__init__()
+              self.name = name
+              self.ignored = []
+
+          def handle_starttag(self, tag, attrs):
+              global count
+              if tag in ('pre', 'code', 'script', 'style'):
+                  self.ignored.append(tag)
+              if self.ignored or tag not in ('a', 'img'):
+                  return
+              link = dict(attrs).get('href' if tag == 'a' else 'src')
+              if not link:
+                  return
+              count += 1
+              if count > 10000:
+                  raise ValueError('too many links to validate')
+              url = urlsplit(link.strip())
+              if url.scheme == 'file' or (len(url.scheme) == 1 and url.path.startswith(('/', '\\'))):
+                  reason = 'machine-local path'
+              elif url.scheme or url.netloc or not url.path:
+                  return
+              else:
+                  path = unquote(url.path, errors='strict').replace('\\', '/')
+                  target = posixpath.normpath(posixpath.join(posixpath.dirname(self.name), path))
+                  if path.startswith('/') or target == '..' or target.startswith('../') or '\x00' in target:
+                      reason = 'escapes the attachments'
+                  elif target not in names:
+                      reason = 'missing attachment ' + target
+                  else:
+                      return
+              if len(issues) < 20:
+                  issues.append(f'{self.name or "Summary"} → {link}: {reason}'[:500])
+
+          def handle_endtag(self, tag):
+              if tag in self.ignored:
+                  self.ignored = self.ignored[:self.ignored.index(tag)]
+
+      # Visit every selected document once, including unlinked and cyclic collections.
+      for name in [''] + sorted(names):
+          try:
+              path = (root / name).resolve() if name else inbox / 'summary.md'
+              if (name and not path.is_relative_to(root)) or not path.is_file():
+                  raise ValueError('not an attached file')
+              with path.open('rb') as f:
+                  f.read(1)
+              ext = path.suffix.lower()
+              if ext not in ('.md', '.markdown', '.html', '.htm'):
+                  continue
+              size = path.stat().st_size
+              total += size
+              if size > 5*1024*1024 or total > 32*1024*1024:
+                  raise ValueError('documents too large to validate')
+              text = path.read_text(encoding='utf-8')
+              if ext in ('.md', '.markdown'):
+                  text = subprocess.run(['cmark', '--unsafe'], input=text, text=True,
+                                        capture_output=True, check=True).stdout
+              parser = Links(name)
+              parser.feed(text)
+              parser.close()
+          except (OSError, ValueError) as exc:
+              issues.append(f'{name or "Summary"}: {exc}'[:500])
+          if len(issues) >= 20 or count > 10000:
+              break
+      print(json.dumps(issues, ensure_ascii=False))
+      PY
+outputs:
+  issues: >-
+    ${{ has(sequence.check_links) ? json_parse(sequence.check_links.outputs.stdout) : [] }}
