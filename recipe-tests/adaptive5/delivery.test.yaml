@@ -4,6 +4,11 @@ cases:
   type: integration_case
   runtime:
     backend: sqlite
+    responses:
+    - &approve
+      node_path: build/workflow/adaptive5/final_review/final_review/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: merge, feedback: '', settings: {}, attachments: []}
     cells:
       root: &root
         files:
@@ -120,6 +125,10 @@ cases:
           response: {summary: Marker tested., title: Add a marker, description: Record successful work.}
         effects: *owner
         artifacts: {result/marker.png: Verified., result/guide.md: '![Result](marker.png)', private.md: Notes.}
+    - &form
+      match: {selector: ./recipes/review-v2}
+      repeat: true
+      behavior: {mode: passthrough}
     - &command
       match: {op: command_execution}
       repeat: true
@@ -147,8 +156,12 @@ cases:
       calls.exists(c,c.node_path.contains('/review/review/') && c.artifacts['evidence/marker.png']=='Verified.') &&
       calls.exists(c,c.node_path.contains('/summarize/') && c.artifacts['evidence/marker.png']=='Verified.' &&
         !('evidence/draft.md' in c.artifacts) && c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/result/')) &&
-      calls.exists(c,c.node_path.contains('/check_result/') && c.node_path.endsWith('/check_links') &&
+      calls.exists(c,c.node_path.contains('/final_review/') && c.node_path.endsWith('/check_links') &&
         c.artifacts['files/result/guide.md']=='![Result](marker.png)') &&
+      size(reviews)==1 && reviews[0].form.request.question=='Marker tested.' &&
+      reviews[0].form.request.documents==outputs.artifact_refs &&
+      reviews[0].form.request.directions.map(d,d.id)==['merge','changes'] &&
+      reviews[0].form.request.directions.map(d,d.feedback_mode)==['forbidden','required'] &&
       size(outputs.artifact_refs)==2 && outputs.result.documents.map(d,d.document_id)==['result/guide.md','result/marker.png']
   - type: cel_true
     expr: >-
@@ -193,7 +206,10 @@ cases:
     responses:
     - node_path: adaptive5/plan_alignment/plan_alignment/adaptive5-plan/alignment/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: submit, feedback: Check restarts., settings: {q0: '0'}, attachments: []}
+      response: {direction: send, feedback: Check restarts., settings: {q0: '0'}, attachments: []}
+    - <<: *approve
+      node_path: adaptive5/final_review/final_review/adaptive5-review/show
+    - *approve
   inputs:
     build_inputs: {type: build, title: Release Go artifacts, prompt: Update our write marker., model: fixture, reasoning_effort: high}
   mocks:
@@ -271,8 +287,7 @@ cases:
         mode: return
         outputs: {<<: *reply, response: {summary: Writes now survive restart., title: Keep writes, description: Flush before acknowledging.}}
         effects: *owner
-    - match: {selector: ./recipes/review-v2}
-      behavior: {mode: passthrough}
+    - *form
     - *implement
     - *clean
     - *review
@@ -288,6 +303,8 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
+      size(reviews)==3 && reviews[1].job_id==outputs.children.writes.job &&
+      reviews[1].form.request.question=='Writes now survive restart.' && reviews[2].form.request.question=='Marker tested.' &&
       outputs.children.writes.status=='completed' && outputs.children.writes.summary.contains('Writes now survive restart.') &&
       calls.exists(c,c.cell=='storage' && c.node_path.contains('/target/') && c.job_id!=outputs.children.writes.job &&
         c.inputs.inputs.instructions.contains('https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/WORKING_IN_C2.md') &&

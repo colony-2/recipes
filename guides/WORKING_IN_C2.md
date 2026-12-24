@@ -40,7 +40,7 @@ adding a setup script.
 | Write the plan, explain tradeoffs and apply feedback. | Generate the AskMe tree, present the review and collect the reply. |
 | Edit the managed checkout when writable and run focused tests. | Save the candidate, route independent review and invoke configured hooks. |
 | Describe an external dependency and check the result in your cell. | Run negotiation, start agreed jobs, wait and return their results. |
-| Explain what changed, which checks ran and what remains. | Rebase, run verification, queue the change and report merge and publication results. |
+| Explain what changed, which checks ran and what remains. | Rebase, verify, present the result for human review and queue the change after approval. |
 
 ## Workspaces and saved work
 

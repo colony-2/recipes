@@ -19,7 +19,8 @@ with `git ls-remote --exit-code` before supplying `target_base_hash`.
 ## Adaptive5 delivery
 
 The [owner workflow](../../recipes/adaptive5/adaptive5.yaml) rebases and verifies
-the candidate. The [queue](../../recipes/adaptive5/queue.yaml) hands it to the
+the candidate. Once a human approves the result, the
+[queue](../../recipes/adaptive5/queue.yaml) hands it to the
 [batch receiver](../../recipes/adaptive4/processes/merge-queue-batch.yaml), which
 checks the assembled changes and handles landing and publication. Follow the
 receiver’s receipt to establish what merged.

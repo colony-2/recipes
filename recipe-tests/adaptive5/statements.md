@@ -9,6 +9,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | High | Integration, Git | turn.yaml, discuss.yaml, cells.yaml | Receiving owners get the same guide during negotiation. Their prompts identify the correct cell and job before and after moving to child planning. |
 | High | Integration | adaptive5.yaml, review.yaml | Brainstorm revisions replace previous files, show the current index and can finish or move into planning with feedback. |
 | Critical | Integration | plan.yaml, review.yaml | Each plan revision produces a new question tree. Only applicable answers, free text and comments reach the owner alongside that plan. |
+| Critical | Integration | plan.yaml, review.yaml | Cortex receives a single send action for every plan question and Other field. Supporting documents stay secondary. Ordinary clarification still requires written feedback. |
 | Critical | Integration | adaptive5.yaml, turn.yaml | The owner continues across activities. A separate reviewer checks the work and resumes after the owner responds. |
 | Critical | Integration | adaptive5.yaml, turn.yaml, work.yaml | Each turn names the current operation's absolute artifact paths. Following a prompt literally must never place handoff files in the Git checkout. |
 | Critical | Integration | adaptive5.yaml, work.yaml | A snag returns human guidance. Small repairs avoid unnecessary review. Substantive changes restart cleanup and independent review. |
@@ -16,6 +17,10 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | High | Integration | cells.yaml | Reject malformed requests before dispatch. Return failed or withdrawn child results to the owner without claiming delivery. |
 | Critical | Integration | adaptive5.yaml, queue.yaml | Rebase and verification failures return evidence to the owner. A successful change lands through the existing queue and publishes once. |
 | Critical | Integration | adaptive5.yaml, queue.yaml | Queue rejection permits repair. An uncertain landing or failed publication cannot finish successfully or trigger blind resubmission. |
+| Critical | Integration, Git | ../adaptive4/processes/merge-queue-resolve.yaml, ../adaptive4/processes/merge-queue-replay.yaml | Repair the first conflict against the base alone. For a later conflict, replay only the earlier applied contributions, in order. |
+| Critical | Integration, Git | adaptive5.yaml, review.yaml | Only a human can send verified work to the queue after seeing the checked summary and documents. The delivered files match the accepted review. |
+| Critical | Integration, Git | adaptive5.yaml, review.yaml | Requested changes return feedback and reviewed files to the owner. Verify revised work and require fresh acceptance before submitting, including after queue repairs. |
+| High | Integration | adaptive5.yaml, work.yaml | When a small revision skips cleanup, its updated screenshots reach the summary and replace the earlier version in the final review. |
 | High | Integration | turn.yaml | Missing required plan or review files stop the handoff before another agent receives incomplete work. |
 | Critical | Integration, Git | ../../build.yaml, adaptive5.yaml | Ordinary builds use Adaptive5. A completed delivery reports one confirmed merge and publication through the public result. |
 | Critical | Integration | ../adaptive4/continue.yaml, adaptive5.yaml | A pinned Adaptive4 job resumes its assignment with fresh instructions, saved work, human decisions, outstanding child IDs and the caller's result fields. |

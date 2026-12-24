@@ -1,0 +1,88 @@
+recipe: ../../recipes/adaptive4/processes/merge-queue-resolve.yaml
+cases:
+- &conflict
+  id: first-contribution-conflicts
+  type: integration_case
+  runtime:
+    backend: sqlite
+    cells:
+      root:
+        files: {README.md: Project}
+        file_sources:
+          recipes/adaptive4/merge-queue: ../../recipes/adaptive4/merge-queue
+  inputs:
+    base: main
+    branch: main
+    contributions:
+    - &change
+      changeid: current
+      base_hash: base
+      head_hash: edited
+      repository: root
+      thinpack_ref: {kind: value, format: text, name: change.bundle, value: Change}
+  mocks:
+    ops:
+    - match: &queue {selector: ./recipes/adaptive4/merge-queue}
+      behavior: &replay
+        mode: return
+        outputs:
+          result:
+            results:
+            - &failed {status: fail-conflict, changeid: current, previous_head: main, prefix: []}
+        artifacts: {current.diff: Original edit, current.log: Conflict details, current.paths: README.md}
+    - &reconstruct
+      match: *queue
+      behavior: {mode: return, outputs: {result: {head: main}}}
+    - &confirm {match: {op: command_execution}, behavior: {mode: passthrough}}
+    - &repair
+      match: {selector: 'nix:github:colony-2/c2ops/published#codex'}
+      behavior: &resolve
+        mode: return
+        outputs: {status: completed, output_schema_valid: true, response: {status: resolved, summary: Kept both lesson sections.}}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Repair}}
+    - match: *queue
+      behavior:
+        mode: return
+        outputs: {result: {}}
+        artifacts: {repair.diff: Combined., repair.txt: Checked.}
+    - match: *queue
+      behavior:
+        mode: return
+        outputs: {result: {results: [{status: applied, changeid: current, repaired: true}]}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls[1].inputs.inputs.request.contributions==[] &&
+      calls[3].artifacts['original.diff']=='Original edit' &&
+      calls[5].artifacts['repairs/current.diff']=='Combined.' &&
+      calls[5].inputs.inputs.request.contributions[0].repair_base=='main' &&
+      outputs.assembly.results[0].status=='applied'
+- <<: *conflict
+  id: later-contribution-conflicts
+  inputs:
+    base: main
+    branch: main
+    contributions: [{<<: *change, changeid: older}, *change]
+  mocks:
+    ops:
+    - match: *queue
+      behavior:
+        <<: *replay
+        outputs:
+          result:
+            results:
+            - {status: applied, changeid: older}
+            - {<<: *failed, prefix: [older]}
+    - *reconstruct
+    - *confirm
+    - <<: *repair
+      behavior:
+        <<: *resolve
+        outputs: {status: completed, output_schema_valid: true, response: {status: uncertain, summary: Needs a decision.}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls[1].inputs.inputs.request.contributions.map(c,c.changeid)==['older'] &&
+      calls[3].artifacts['conflict.log']=='Conflict details' && outputs.assembly.results[1].status=='fail-conflict'

@@ -57,7 +57,7 @@ Paths are relative to `recipe-tests/`. CI runs the default checks.
 | Review documents, images and link corrections | `adaptive5/review-links.test.yaml`, `adaptive5/owner.test.yaml` |
 | Cell negotiation and delivery | `adaptive5/cells.test.yaml`, `adaptive5/delivery.test.yaml` |
 | Upgrades from Adaptive4 and Adaptive5 | `adaptive5/continue.test.yaml`, `checks/workflow_upgrade.py` |
-| Queue policy, publication and conflict repair | `adaptive5/test_merge_queue.py`, `adaptive5/queue.test.yaml`, `adaptive5/queue-repair.test.yaml` |
+| Queue policy, publication and conflict repair | `adaptive5/test_merge_queue.py`, `adaptive5/queue.test.yaml`, `adaptive5/queue-resolve.test.yaml`, `adaptive5/queue-repair.test.yaml` |
 
 | Independent workflow | Opt-in checks |
 | --- | --- |

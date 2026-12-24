@@ -32,6 +32,11 @@ those source files explicitly. No new runtime service is required.
 
 The [review helper](../recipes/adaptive5/review.yaml) presents the summary,
 attaches the plan and maps AskMe options and dependencies to form settings.
+Cortex recognizes the interview by a single `send` direction (labelled **Submit**)
+with optional feedback and no uploads or continuation. Each question pairs
+`qN` with `otherN`, both applying to `send`. Keep `question_dependencies` for
+every question, including empty lists for unconditional questions. This lets
+Cortex show the questions first and keep the plan available as supporting material.
 The native receipt identifies the submission. The [plan workflow](../recipes/adaptive5/plan.yaml)
 passes the answers to the owner for the next revision.
 

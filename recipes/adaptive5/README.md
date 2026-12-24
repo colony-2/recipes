@@ -12,8 +12,8 @@ c2j submit --advanced-recipe-file ./recipes/adaptive5/adaptive5.yaml --title "Pr
   --inputs-json '{"username":"Sam"}' --run --embed "Where do the integration tests live?"
 ```
 
-**Implementation proceeds to merge and publication automatically.** Use a
-disposable cell for experiments. Queue receivers and child jobs load recipes
+**Each implementation needs human approval before it enters the merge queue.**
+Use a disposable cell for experiments. Queue receivers and child jobs load recipes
 from the source repository and ref, so those files must be available there.
 
 The public build rejects reserved releases, direct merges, recovery by job ID,
@@ -43,7 +43,9 @@ flowchart TD
     R --> V[Rebase and verify]
     V -->|Repair| W
     V --> S[Summarize]
-    S --> M[Merge queue and publication]
+    S --> F[Final human review]
+    F -->|Request changes| W
+    F -->|Approve merge| M[Merge queue and publication]
     M -->|Changes requested| W
     M -->|Delivered| D[Result]
     A -->|Done| D
@@ -56,8 +58,8 @@ review, delivery and upgrades.
 ## Upgrading a running job
 
 A running job keeps its original recipe until you request a switch. For a
-Git-backed Adaptive5 job, start an answer, interview, brainstorm, plan or snag
-review comment with `/upgrade`. Continue with
+Git-backed Adaptive5 job, start an answer, interview, brainstorm, plan, snag
+or final **Request changes** comment with `/upgrade`. Continue with
 your feedback in the same comment, for example `/upgrade Compare latency too.`
 Use the normal response, such as **Iterate** or **Submit**. The next review
 offers the shown commit, the latest main at reply time or the current workflow.
@@ -188,9 +190,18 @@ the last reviewed commit. More than `review_threshold` added and removed lines
 
 C2 rebases, runs the cell's verification hook and asks the owner for a summary
 and commit message. Set `require_verification` to require a passing hook.
+The final review presents that summary and the checked result documents and
+screenshots. Each implementing cell gets its own review, including child jobs.
+
+- **Approve merge** sends the reviewed work to the queue. Only a human reply
+  can do this. The final result includes the same files and adds the queue outcome.
+- **Request changes** requires a comment. The same owner resumes implementation
+  with the feedback and reviewed files. Revised work goes through verification
+  and a new final review, even for a small correction.
+
 [The queue](queue.yaml) uses Adaptive4's existing receiver to land and publish
-once. Rejected changes return to the owner with evidence. An unconfirmed
-landing or failed publication stops the job for inspection.
+once. Work returned to the owner by the queue needs fresh approval after repair.
+An unconfirmed landing or failed publication stops the job for inspection.
 
 [Retry checks](retry.yaml) count returns to implementation after a continuation
 or cell work, repeated reviewer objections, and rebase, verification or queue

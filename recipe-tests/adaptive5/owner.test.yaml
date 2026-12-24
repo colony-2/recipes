@@ -116,9 +116,13 @@ cases:
     - &plan_reply
       node_path: adaptive5/plan_alignment/plan_alignment/adaptive5-plan/alignment/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: submit, feedback: Urgent only., attachments: [], settings: {q0: '1', q1: other, other1: Work email only.}}
+      response: {direction: send, feedback: Urgent only., attachments: [], settings: {q0: '1', q1: other, other1: Work email only.}}
     - <<: *plan_reply
-      response: {direction: submit, feedback: Good., attachments: [], settings: {q0: '0', q1: '1'}}
+      response: {direction: send, feedback: Good., attachments: [], settings: {q0: '0', q1: '1'}}
+    - &approve
+      node_path: adaptive5/final_review/final_review/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: merge, feedback: '', settings: {}, attachments: []}
   mocks:
     ops:
     - match: *agent
@@ -141,7 +145,7 @@ cases:
       match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {summary: Outage alerts.}}
+        outputs: {<<: *reply, response: {summary: "Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md)."}}
         effects: *owner
         artifacts: {plan/index.md: Alert on outages., plan/tests.md: Check mail., private.txt: Hidden.}
     - &revise
@@ -239,17 +243,24 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==3 && reviews[1].form.request.question=='Outage alerts.' &&
-      reviews[1].form.request.directions.map(d,d.id)==['submit'] &&
-      reviews[1].form.request.question_dependencies.q1==[{'id':'q0','value':'1'}] &&
-      !has(reviews[1].form.request.overview_document_id) &&
+      size(reviews)==4 && reviews[0].form.request.directions[0].id=='submit' &&
+      reviews[0].form.request.directions[0].feedback_mode=='required' &&
+      [reviews[1].form.request, reviews[2].form.request].all(r,
+        r.directions==[{'id':'send','label':'Submit','feedback_mode':'optional','allow_attachments':false,'continues_review':false}] &&
+        r.settings.map(s,s.id)==['q0','other0','q1','other1'] &&
+        r.settings.all(s,s.applies_to==['send']) &&
+        r.question_dependencies=={'q0':[],'q1':[{'id':'q0','value':'1'}]} &&
+        !has(r.overview_document_id)) &&
+      reviews[1].form.request.question=='Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md).' &&
+      'plan/index.md' in reviews[1].form.request.documents && 'plan/tests.md' in reviews[1].form.request.documents &&
       size(reviews[1].form.request.documents)==2 && size(reviews[2].form.request.documents)==1 &&
-      reviews[2].form.request.question=='Use work email.' &&
+      reviews[2].form.request.question=='Use work email.' && reviews[3].form.request.question=='Already supported.'
+  - type: cel_true
+    expr: >-
       size(calls.filter(c,c.node_path.endsWith('/generate_tree')))==2 &&
       calls.filter(c,c.node_path.endsWith('/bundle'))[0].artifacts['plan/index.md']=='Alert on outages.' &&
       calls.filter(c,c.node_path.contains('/iterate_plan/'))[0].inputs.inputs.session==
         calls.filter(c,c.node_path.endsWith('/repair/adaptive5-turn/read'))[0].outputs.session &&
-      reviews[1].form.request.question=='Outage alerts.' &&
       calls.exists(c,c.node_path.contains('/iterate_plan/') &&
         c.artifacts['plan/qa.md'].contains('Email') && c.artifacts['plan/qa.md'].contains('Work email only.') &&
         c.artifacts['plan/qa.md'].contains('Urgent only.')) &&
@@ -274,8 +285,12 @@ cases:
   inputs: {prompt: Repair the marker., title: Fix marker}
   runtime: &repair_runtime
     backend: sqlite
+    responses: [*approve]
     cells:
       root:
+        file_sources:
+          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
+          recipes/review-v2.py: ../../recipes/review-v2.py
         files:
           README.md: Example project.
           .c2/recipes/hooks/build/verify.yaml: |
@@ -315,6 +330,7 @@ cases:
         <<: *finished
         effects: {<<: *owner, worktree: {marker.txt: done}}
     - *summary
+    - *form
     - *command
     - *rebase
   assertions:
@@ -344,6 +360,7 @@ cases:
     - *resolve
     - *remember
     - *summary
+    - *form
     - *command
     - *rebase
   assertions:
@@ -352,6 +369,62 @@ cases:
       size(calls.filter(c,c.node_path.contains('/clean/clean/')))==2 &&
       size(calls.filter(c,c.node_path.contains('/review/review/')))==2 &&
       size(calls.filter(c,c.node_path.endsWith('/inspect')))==2
+- id: revise-before-merge
+  type: integration_case
+  inputs: {prompt: Complete the marker.}
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - <<: *approve
+      actor: {kind: agent, id: reviewer}
+    - <<: *approve
+      response: {direction: changes, feedback: Add the date to the marker., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops:
+    - *simple
+    - *repair_marker
+    - match: *agent
+      behavior: {<<: *finished, artifacts: {evidence/marker.png: Original.}}
+    - *review
+    - *address
+    - *resolve
+    - *remember
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Marker ready., title: Add marker, description: Mark completion.}}
+        artifacts: {result/guide.md: Original guide., result/marker.png: Original., private.md: Notes.}
+    - match: *agent
+      behavior:
+        <<: *finished
+        effects: {<<: *owner, worktree: {marker.txt: done today}}
+        artifacts: {evidence/marker.png: Revised.}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Dated marker ready., title: Date the marker, description: Mark completion with the date.}}
+        artifacts: {result/dated.md: New guide., result/marker.png: Revised.}
+    - *command
+    - *form
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      reviews.map(r,r.form.request.question)==['Marker ready.','Marker ready.','Dated marker ready.'] &&
+      reviews[1].request_id!=reviews[2].request_id &&
+      size(include_calls)==1 && include_calls[0].node_path=='root/merge_queue' &&
+      include_calls[0].inputs.report.title=='Date the marker' &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==2 &&
+      calls.filter(c,c.node_path.contains('/summarize/')).map(c,c.artifacts['evidence/marker.png'])==['Original.','Revised.'] &&
+      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Add the date to the marker.') &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session &&
+        c.artifacts['result/guide.md']=='Original guide.' && c.artifacts['result/marker.png']=='Original.' &&
+        !('private.md' in c.artifacts)) &&
+      outputs.summary.startsWith('Dated marker ready.') && outputs.artifact_refs==reviews[2].form.request.documents &&
+      size(outputs.artifact_refs)==2 && 'result/dated.md' in outputs.artifact_refs &&
+      outputs.artifact_refs['result/marker.png']!=reviews[1].form.request.documents['result/marker.png']
 - id: missing-review
   type: integration_case
   inputs: {prompt: Update the marker.}
@@ -371,10 +444,12 @@ cases:
     - node_path: adaptive5/snag/snag/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: submit, feedback: Use the public marker., settings: {}, attachments: []}
+    - *approve
     - &progress
       node_path: adaptive5/retry/retry/adaptive5-retry/ask/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: continue, feedback: Try the narrower fix., settings: {}, attachments: []}
+    - *approve
   mocks:
     includes:
       root/merge_queue:
@@ -421,8 +496,10 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==2 && reviews[0].form.request.question.contains('I suggest public.') && size(reviews[0].form.request.documents)==1 &&
-      reviews[1].form.request.question.contains('checks still fail') && size(reviews[1].form.request.documents)==1 &&
+      size(reviews)==4 && reviews[0].form.request.question.contains('I suggest public.') && size(reviews[0].form.request.documents)==1 &&
+      reviews[2].form.request.question.contains('checks still fail') && size(reviews[2].form.request.documents)==1 &&
+      reviews[1].node_path.contains('/final_review/') && reviews[3].node_path.contains('/final_review/') &&
+      reviews[1].request_id!=reviews[3].request_id &&
       calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Use the public marker.') && c.artifacts['evidence/example.png']=='Example.') &&
       calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Check the newline again.')) &&
       calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('Conflicting upstream edit.')) &&
@@ -468,7 +545,7 @@ cases:
 - id: repeat-review-from-original-checkpoints
   type: integration_case
   inputs: {prompt: Fix the marker., retry_limit: 1}
-  runtime: {<<: *runtime, responses: [*progress]}
+  runtime: {<<: *runtime, responses: [*progress, *approve]}
   mocks:
     includes: *landing
     ops:
@@ -492,7 +569,7 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==1 && outputs.summary.contains('Queue confirmed.') &&
+      size(reviews)==2 && outputs.summary.contains('Queue confirmed.') &&
       calls.filter(c,c.node_path.contains('/address_review/'))[1].inputs.inputs.prompt.contains('Try the narrower fix.') &&
       calls.filter(c,c.node_path.contains('/address_review/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/address_review/'))[0].outputs.session &&
       calls.filter(c,c.node_path.contains('/resolve_review/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/resolve_review/'))[0].outputs.session
@@ -512,6 +589,7 @@ cases:
     - <<: *ideas
       response: {direction: actionable, feedback: Choose fast alerts., settings: {}, attachments: []}
     - *plan_reply
+    - *approve
   mocks:
     includes: *landing
     ops:
