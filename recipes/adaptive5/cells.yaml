@@ -59,8 +59,15 @@ state:
               r = yaml.safe_load('\n'.join(lines[1:end]))
               body = '\n'.join(lines[end+1:]).strip()
               if not body or not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r[k].strip()
-                      for k in ('id','title','cell','need','type')) or r['need'] not in ('now','later') or r['cell']==os.environ['REQUESTER']:
+                      for k in ('id','title','cell','type')) or r['cell']==os.environ['REQUESTER']:
                   raise ValueError(f'Invalid cell request in {path.name}')
+              if ('wait_for_result' in r) == ('need' in r):
+                  raise ValueError(f'{path.name} needs exactly one of wait_for_result or legacy need')
+              if 'need' in r and r['need'] not in ('now', 'later'):
+                  raise ValueError(f'Invalid need in {path.name}')
+              blocking = r.get('wait_for_result', r.get('need') == 'now')
+              if type(blocking) is not bool:
+                  raise ValueError(f'wait_for_result must be a boolean in {path.name}')
               if r['type'] not in ('feature','bug'):
                   raise ValueError(f'{path.name} must be a bug or feature request')
               key = r['id']
@@ -69,7 +76,7 @@ state:
               if key not in jobs:
                   new[key] = dict(id=key, cell=r['cell'], title=r['title'], kind=r['type'],
                                   body=body, support='requests/'+path.stem+'/')
-              if r['need']=='now':
+              if blocking:
                   wait.append(key)
           if (os.environ['OUTCOME']=='wait' and not wait) or set(wait)-jobs.keys()-new.keys():
               raise ValueError('Wait requires known request IDs')
@@ -98,7 +105,7 @@ state:
         limit: ${{ inputs.limit }}
         files: >-
           ${{ jq([inputs.files,states.next.outputs.pending[0].support],
-            '.[1] as $prefix | .[0] | with_entries(select(.key|startswith($prefix)))') }}
+          '.[1] as $prefix | .[0] | with_entries(select(.key|startswith($prefix)))') }}
       transitions:
       - {to: submit, when: outputs.send}
       - to: next
@@ -106,7 +113,7 @@ state:
         payload:
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.reason],
-              '.[0] + {(.[1]):{status:"withdrawn",summary:.[2]} }') }}
+            '.[0] + {(.[1]):{status:"withdrawn",summary:.[2]} }') }}
     submit:
       op: recipes.run
       workspace:
@@ -116,25 +123,26 @@ state:
         recipes:
         - cell_name: *target
           name: ${{ inputs.source + '//recipes/adaptive5/adaptive5.yaml@' + inputs.ref }}
-          title: ${{ states.next.outputs.pending[0].title }}
+          title: ${{ jq(states.discuss.outputs.reason,'split("\n")[0][:100]') }}
           inputs:
-            title: ${{ states.next.outputs.pending[0].title }}
+            title: ${{ jq(states.discuss.outputs.reason,'split("\n")[0][:100]') }}
             requester_cell: ${{ context.workflow.cell }}
             prompt: ${{ states.discuss.outputs.prompt }}
             documents: ${{ states.discuss.outputs.files }}
             model: ${{ inputs.agent.?model.orValue('') }}
             reasoning_effort: ${{ inputs.agent.?reasoning_effort.orValue('') }}
             resume:
-              next: initial_plan
+              next: implement
+              assessed_head: ${{ states.discuss.outputs.head }}
+              plan: ${{ states.discuss.outputs.plan }}
               session: ${{ states.discuss.outputs.target_session }}
-              feedback: You agreed to this request during negotiation. You now own delivery in this new job. Check the current workspace before planning.
       transitions:
       - to: next
         when: 'true'
         payload:
           jobs: >-
-            ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.job_ids[0]],
-              '.[0] + {(.[1]):{job:.[2]}}') }}
+            ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.job_ids[0],states.discuss.outputs.decision,states.discuss.outputs.plan],
+            '.[0] + {(.[1]):{job:.[2],decision:.[3],plan:.[4]}}') }}
     wait:
       op: recipe.await_result_soft
       inputs:
@@ -147,15 +155,14 @@ state:
         payload:
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.wait[0],
-              outputs.?outputs.orValue({}).?withdrawal.orValue(null)!=null ? 'withdrawn' : outputs.status,
-              outputs.?outputs.orValue({}).?summary.orValue(outputs.?failure_message.orValue(''))],
-              '. as [$jobs,$id,$status,$summary] | $jobs | .[$id]+={status:$status,summary:$summary}') }}
+            outputs.?outputs.orValue({}).?withdrawal.orValue(null)!=null ? 'withdrawn' : outputs.status,
+            outputs.?outputs.orValue({}).?summary.orValue(outputs.?failure_message.orValue('')), outputs.?outputs.orValue({}).?merge.orValue(null)],
+            '. as [$jobs,$id,$status,$summary,$merge] | $jobs | .[$id]+={status:$status,summary:$summary,merge:$merge}') }}
 outputs:
   evidence: ${{ inputs.evidence }}
   session: ${{ state_output('discuss','requester_session',inputs.session) }}
   response: ${{ inputs.response }}
   jobs: ${{ states.next.outputs.jobs }}
   feedback: |-
-    {{ inputs.response.summary }}
-    Cell requests and results: ${{ json_stringify(states.next.outputs.jobs) }}
-    Use these results and inspect child jobs as needed. Do not reissue existing requests.
+    Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. Do not reissue known requests.
+    ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|={job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch})')) }}

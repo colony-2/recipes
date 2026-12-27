@@ -1,39 +1,81 @@
 id: adaptive5-work
+# Interactive turns and explicit repair/cleanup tasks share the same work handoff.
 inputs:
   agent: ${{ inputs.agent }}
-  session: ${{ inputs.session }}
+  session: ${{ inputs.?session.orValue({}) }}
   documents: ${{ inputs.documents }}
   prompt: ${{ inputs.prompt }}
+  title: ${{ inputs.?title.orValue('') }}
+  prior: ${{ inputs.?prior.orValue({}) }}
+  plan: ${{ inputs.?plan.orValue({}) }}
+  scope: ${{ inputs.?scope.orValue([]) }}
+  may_propose: ${{ inputs.?may_propose.orValue(false) }}
+  interactive: ${{ inputs.?interactive.orValue(false) }}
+vars:
+  # Only the selected deliverable is public. New plans replace their predecessors.
+  view: |-
+    . as [$turn,$prior,$title,$answer] | $turn.response.outcome as $kind |
+    def files($dir): $turn.files | with_entries(select(.key|startswith($dir+"/")));
+    if $kind=="askme" and $prior.kind!="plan" then error("AskMe needs a displayed plan")
+    elif $kind=="askme" then $prior
+    elif $kind=="answer" and $prior.kind then
+      $prior + {conversation:($prior.conversation + [{role:"agent",text:$answer.summary,attachments:($answer.files|[.[] | .name=("answer-"+($prior.revision|tostring)+"/"+.name)])}])}
+    elif ($kind=="plan" or $kind=="brainstorm") and files($kind)[$kind+"/index.md"]==null
+      then error("Missing outbox/"+$kind+"/index.md")
+    else
+      (if $kind=="plan" or $kind=="brainstorm" then $kind
+       elif $kind=="snag" then "evidence" else "result" end) as $dir |
+      {kind:$kind, title:$title, summary:$turn.response.summary, prefix:($dir+"/"),
+       files:(if $dir=="evidence" then $turn.evidence else files($dir) end),
+       primary:(if $dir=="plan" or $dir=="brainstorm" then $dir+"/index.md" else "" end)}
+    end
 sequence:
 - id: work
   include: ./turn.yaml
   inputs:
     agent: ${{ inputs.agent }}
+    title: ${{ inputs.title }}
     edit: true
     session: ${{ inputs.session }}
-    documents: ${{ inputs.documents }}
-    prefix: requests/
-    prompt: |-
-      {{ inputs.prompt }}
-
-      Save requested files, useful examples and screenshots under {{ context.environment.op.outbox }}/evidence/.
-      Include only shareable material there. On a snag, these files accompany your question.
-      If another cell must act, write a Markdown file per request in {{ context.environment.op.outbox }}/requests/.
-      Use YAML front matter with id (unique and stable), title, need (now or later),
-      type (bug or feature) and cell (target). Explain the problem, evidence and expected outcome.
-      Put only evidence for foo.md in the sibling foo/ folder. The owners discuss each request before submission.
-      For a snag, summarize the problem and suggest options. Return continue to report
-      nonblocking requests, wait with ids to collect dependencies, or complete when finished.
+    documents: >-
+      ${{ jq([inputs.documents,inputs.plan,inputs.prior,inputs.scope],
+      '.[0]+.[1]+(.[2].files//{})+
+      (if .[2].kind then {"c2/decision.json":{kind:"value",name:"c2/decision.json",format:"json",value:(.[2]|{kind,title,summary})}} else {} end)+
+      (if (.[3]|length)>0 then {"c2/scope.json":{kind:"value",name:"c2/scope.json",format:"json",value:.[3]}} else {} end)') }}
+    prefix: owner
+    prompt: ${{ inputs.prompt }}
     schema:
       type: object
       additionalProperties: false
       required: [outcome, summary, ids]
       properties:
-        outcome: {type: string, enum: [snag, continue, wait, complete]}
-        summary: {type: string, minLength: 1}
+        outcome:
+          type: string
+          enum: >-
+            ${{ ['snag','continue','wait','complete'] + (inputs.interactive ?
+            ['answer','interview','plan','brainstorm'] + (inputs.prior.?kind.orValue('')=='plan' ? ['askme'] : []) + (inputs.may_propose ? ['provision'] : []) : []) }}
+          description: Answer directly, ask for clarification, present written options or plan, or report work actually completed. AskMe only on explicit request. Use continue for unfinished work.
+        summary: {type: string, minLength: 1, description: "The visible answer, result or concrete problem and recommendation."}
         ids: {type: array, items: {type: string}, description: Request IDs to wait for. Otherwise empty.}
+- id: answer
+  when: sequence.work.outputs.response.outcome=='answer' && has(inputs.prior.kind)
+  include: ./documents.yaml
+  inputs:
+    session: ${{ sequence.work.outputs.session }}
+    agent: ${{ inputs.agent }}
+    prefix: result/
+    summary: ${{ sequence.work.outputs.response.summary }}
+    files: ${{ jq(sequence.work.outputs.files,'with_entries(select(.key|startswith("result/")))') }}
 outputs:
-  session: ${{ sequence.work.outputs.session }}
+  session: ${{ sequence.?answer.outputs.session.orValue(sequence.work.outputs.session) }}
   response: ${{ sequence.work.outputs.response }}
-  files: ${{ sequence.work.outputs.files }}
+  files: >-
+    ${{ jq(sequence.work.outputs,'if .response.outcome|IN("continue","wait","complete","snag") then .files|with_entries(select(.key|startswith("requests/"))) else {} end') }}
   evidence: ${{ sequence.work.outputs.evidence }}
+  view: ${{ jq([sequence.work.outputs,inputs.prior,inputs.title,sequence.?answer.outputs.orValue({})],vars.view) }}
+  scope: ${{ inputs.scope }}
+  message: ${{ inputs.prompt }}
+  plan: >-
+    ${{ jq([inputs.prior,inputs.plan,sequence.work.outputs],
+    'if .[2].response.outcome=="complete" and .[2].files["plan/index.md"] then .[2].files|with_entries(select(.key|startswith("plan/")))
+    elif .[0].kind=="plan" then .[0].files else .[1] end') }}

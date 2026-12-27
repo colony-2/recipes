@@ -211,6 +211,8 @@ def validate_request(r):
         require(isinstance(d, dict) and text(d.get('id')) and text(d.get('label')) and type(d.get('continues_review')) is bool, 'Missing direction rules')
         require('feedback_required' not in d and d.get('feedback_mode') in ('forbidden', 'optional', 'required') and type(d.get('allow_attachments')) is bool, 'Mixed or incomplete direction rules')
         require(d['feedback_mode'] != 'forbidden' or not d['allow_attachments'], 'Forbidden feedback cannot allow attachments')
+        if 'draft' in d:
+            require(d['feedback_mode'] == 'required' and isinstance(d['draft'], str), 'Draft requires a written response')
         ids.append(d['id'])
     require(unique(ids), 'Duplicate direction ID')
     settings = r.get('settings', [])
@@ -223,6 +225,9 @@ def validate_request(r):
         require('description' not in s or isinstance(s['description'], str), 'Invalid setting description')
         applies = s.get('applies_to')
         require(isinstance(applies, list) and applies and unique(applies) and all(v in ids for v in applies), 'Invalid applicability')
+        if 'document_id' in s:
+            require(s['control'] == 'boolean' and s.get('value') is False and isinstance(s['document_id'], str)
+                    and s['document_id'] in docs, 'Invalid document sharing option')
         validate_schema(s.get('schema'), s['control'])
         require('value' in s, 'Missing current value')
         validate_scalar(s['value'], s['schema'])

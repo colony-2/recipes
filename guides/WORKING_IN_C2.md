@@ -24,7 +24,7 @@ tests and history to understand the project.
 
 A **job** is a durable run of a recipe. A **task** runs one operation.
 A **session** carries a conversation between tasks. For example, the owner
-can plan in a read-only task, resume to edit in a fresh checkout and then
+can answer a question or plan, resume to edit in a fresh checkout and then
 respond to a separate reviewer's findings. The reviewer resumes its own
 session to check the response.
 
@@ -37,21 +37,21 @@ adding a setup script.
 | Your responsibility | C2's responsibility |
 | --- | --- |
 | Investigate the request and return one of the current task's outcomes. | Record the checkpoint and run the next activity. |
-| Write the plan, explain tradeoffs and apply feedback. | Generate the AskMe tree, present the review and collect the reply. |
+| Write the plan, explain tradeoffs and apply feedback. | Show the checked plan and generate an AskMe tree on request. |
 | Edit the managed checkout when writable and run focused tests. | Save the candidate, route independent review and invoke configured hooks. |
-| Describe an external dependency and check the result in your cell. | Run negotiation, start agreed jobs, wait and return their results. |
+| Describe an external dependency and check the result in your cell. | Show drafts to the person, deliver their messages and run selected jobs. |
 | Explain what changed, which checks ran and what remains. | Rebase, verify, present the result for human review and queue the change after approval. |
 
 ## Workspaces and saved work
 
-Start from the **current** cell, job ID, base and HEAD in the prompt. Use
+Read `$C2_SUBJECT`, `$C2_CELL`, `$C2_JOB`, `$C2_INBOX` and `$C2_OUTBOX` for the current turn. Use
 `c2j self --json` to check the task's identity and capabilities. During a
 consultation the workspace can belong to a different cell from the job.
 
 - **Checkout.** Codex starts at the repository root. Inspect `git status --short`
   for current edits. C2 saves writable tasks as private Git history, so a clean
-  checkout can already contain earlier work. Compare the base hash from the
-  prompt with HEAD using `git diff --stat "$BASE" HEAD` after setting `BASE`.
+  checkout can already contain earlier work. Compare the base hash for the
+  current job with HEAD using `git diff --stat "$BASE" HEAD` after setting `BASE`.
   Use `git diff HEAD` and check untracked files for edits still in progress.
   Leave changes in place for C2 to save.
 - **Inbox.** Read selected files from this task's absolute inbox path. A
@@ -130,8 +130,17 @@ Check for later corrections before asking someone to repeat a decision.
 
 ## Consult another cell
 
-Use `c2j cells --json` to find likely owners. Check the existing interface first.
-If another repository needs a change, write one Markdown file per bug or
+Check `c2j cells --state ALL` during planning. Look for a registered owner
+under another name. If registration is inaccessible or the owner is retired,
+resolve that issue first. When a new cell is necessary, explain why and
+include its purpose, suggested repository and authorized maintainer in
+`plan/cell-creation.md`. Check for prior registration and initialization.
+Use `provision` only after the person requests creation and you are authorized.
+Otherwise supply the brief to a maintainer.
+
+Check the existing public interface. Request a change only when the assignment
+depends on it. Leave optional adoption instructions in the result.
+Write one Markdown file per bug or
 feature during a work task. For example, put this in `requests/writes.md`
 under the current outbox.
 
@@ -141,7 +150,7 @@ id: durable-writes
 title: Retain acknowledged writes across restarts
 type: bug
 cell: storage
-need: now
+wait_for_result: true
 ---
 The save API returns success, but reopening the record after a restart
 loses the last edit. We need acknowledged edits to survive a restart.
@@ -152,24 +161,26 @@ Put supporting files for this request in `requests/writes/`. Give each request
 a stable, unique ID. Use `type: bug` or `type: feature`. Cell creation has a
 [separate workflow](../create.yaml).
 
-The receiving owner inspects its own repository read-only in the requester's
-job. Challenge a proposed change if the existing interface works or the change
-would break a contract. Explain the evidence and suggest a workable alternative.
-The requester can revise or drop the request. C2 brings unresolved disagreements
-to a person after the configured number of rounds.
+The operator chooses the recipient, edits the draft and selects the files to
+send. Each message goes to one owner. Evaluate the actual request, preserve
+encapsulation and challenge unnecessary work. Check pins and availability
+before recommending a dependency upgrade. Explain a smaller solution when
+possible. A receiving owner works read-only and can propose a concrete plan
+in `plan/index.md`. Include the public behavior, exclusions, corrections,
+evidence and acceptance checks.
 
-Once both owners agree, C2 starts a child job. The receiving owner resumes
-its negotiation session **in the child** and begins with a plan. Check the
-new job ID and current checkout. The requesting owner keeps its original session.
+Only the operator can start the child job. Its receiving owner resumes at
+implementation with that selected plan. Check the current checkout for
+material conflicts before editing. Raise any new scope decision with the person.
 
 | During a work task | What to return |
 | --- | --- |
-| A dependency blocks progress | Mark it `need: now`. Return `wait` with the request IDs in `ids`. |
-| Other work can continue | Mark the request `need: later` and return `continue`. |
+| A dependency blocks progress | Mark it `wait_for_result: true`. Return `wait` with the request IDs in `ids`. |
+| Other work can continue | Mark the request `wait_for_result: false` and return `continue`. |
 | A previously requested change is now needed | Return `wait` with the existing request ID. C2 already knows its job. |
 | You completed the work and focused checks | Return `complete`. C2 continues the review and delivery process. |
 
-C2 collects every `now` request and any ID you explicitly name. For example,
+C2 collects every blocking request and any ID you explicitly name. For example,
 use `durable-writes` in `ids` and the returned `job` value for `c2j job result`.
 Inspect the outcome before retrying. A failed, withdrawn or dropped request
 leaves the original need to be reconsidered. Avoid polling or duplicating jobs.
@@ -207,16 +218,16 @@ as inline code or use a shareable repository URL.
 - For an answer, put supporting documents under `result/`. For a brainstorm,
   start with `brainstorm/index.md`, compare the options and suggest how to proceed.
 - For a plan, start with `plan/index.md`. Include the goal, approach, checks,
-  likely dependencies and consequential choices. AskMe builds the question
-  tree from the Markdown. Read the applicable answers and comments in the next
-  inbox's `plan/qa.md`. Update the plan and copy forward relevant files. Return
-  `impl` when aligned or `iterate` if a material choice remains.
+  likely dependencies and consequential choices. The person can respond or
+  request AskMe. When supplied, read `plan/qa.md` in the inbox. A skipped
+  choice remains open and free text may ask a question. Explain, revise or
+  do the requested work as appropriate. Carry relevant files forward.
 - For a snag, explain what you tried, the remaining obstacle and your recommended
   next step. Put shareable evidence in `evidence/`. The requester sees it.
 - At summary time, check the actual candidate and verification result. Put the
   final documents and useful screenshots under `result/`. State any gaps.
-  Merge and publication are still pending when you write the summary. C2 adds
-  the queue result afterward.
+  Describe the work independently of delivery. C2 reports actual merge and
+  publication outcomes from receipts.
 
 Keep private notes, secrets and raw logs out of reader-facing files.
 

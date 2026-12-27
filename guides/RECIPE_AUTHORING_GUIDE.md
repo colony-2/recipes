@@ -233,7 +233,7 @@ Use [the job inspection playbook](JOB_INSPECTION_PLAYBOOK.md) to distinguish
 output inventories from exact values. For child orchestration, run
 `c2j test run --file recipe-tests/adaptive5/cells.test.yaml`. The
 [delivery cases](../recipe-tests/adaptive5/delivery.test.yaml) also exercise
-the receiving cell's transition from negotiation to planning.
+the receiving cell's transition from negotiation to implementation.
 
 Run `bash scripts/test-recipes.sh /tmp/recipe-results` for the complete
 Adaptive5 checks, including upgrades against a local Git mirror.

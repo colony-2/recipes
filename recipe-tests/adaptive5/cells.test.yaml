@@ -3,6 +3,16 @@ cases:
 - id: launch-all-then-wait
   type: integration_case
   runtime: &cells
+    responses:
+    - &send
+      node_path: adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: ask_target, feedback: Check durability., settings: {}, attachments: []}
+    - &launch
+      <<: *send
+      response: {direction: launch, feedback: '', settings: {}, attachments: []}
+    - *send
+    - *launch
     backend: sqlite
     cells:
       root:
@@ -25,7 +35,7 @@ cases:
           id: storage-fix
           title: Restore writes
           cell: storage
-          need: now
+          wait_for_result: true
           type: bug
           ---
           Keep acknowledged writes after a restart.
@@ -37,22 +47,26 @@ cases:
           id: display
           title: Display receipts
           cell: ui
-          need: later
+          wait_for_result: false
           type: feature
           ---
           Link to completed writes.
-      requests/a/proof.md: {<<: *file, name: requests/a/proof.md, value: Lost writes.}
   mocks:
     ops:
     - &read
       match: {op: command_execution}
       repeat: true
       behavior: {mode: passthrough}
+    - &form
+      match: {selector: ./recipes/review-v2}
+      repeat: true
+      behavior: {mode: passthrough}
     - &accept
       match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
       behavior: &accepted
         mode: return
-        outputs: &reply {status: completed, output_schema_valid: true, response: {outcome: agree, summary: Valid.}}
+        outputs: &reply {status: completed, output_schema_valid: true, response: {outcome: plan, summary: Valid.}}
+        artifacts: {plan/index.md: Verify recovery after restart.}
         effects:
           objects:
             session: {type: c2ops.codex.session/v1, metadata: {label: Target}}
@@ -66,21 +80,23 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      calls[2].inputs.recipes[0].inputs.resume.next=='initial_plan' &&
-      calls[2].inputs.recipes[0].inputs.resume.session==calls[1].outputs.session &&
-      calls[4].inputs.recipes[0].inputs.resume.session==calls[3].outputs.session &&
-      calls[1].outputs.session!=calls[3].outputs.session &&
-      size(calls)==6 && calls[1].cell=='storage' && calls[3].cell=='ui' &&
-      !has(calls[1].inputs.inputs.session) && !has(calls[3].inputs.inputs.session) &&
-      calls[1].artifacts['request.md'].contains('acknowledged') && calls[1].artifacts['requests/a/proof.md']=='Lost writes.' &&
-      calls[2].inputs.recipes[0].cell_name=='storage' && calls[2].inputs.recipes[0].inputs.requester_cell=='root' &&
-      calls[2].inputs.recipes[0].name.contains('//recipes/adaptive5/adaptive5.yaml@') &&
-      size(calls[2].inputs.recipes[0].inputs.documents)==1 && size(calls[4].inputs.recipes[0].inputs.documents)==0 &&
-      size(calls[3].artifacts)==1 && calls[4].inputs.recipes[0].cell_name=='ui' &&
-      calls[5].inputs.target.job=='a' && outputs.jobs.display.job=='b' && outputs.feedback.contains('Restored.')
+      size(reviews)==4 && reviews[0].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
+      reviews[0].form.request.directions[0].draft.contains('Keep acknowledged writes') &&
+      reviews[1].form.request.directions[2].id=='launch' &&
+      reviews[1].form.request.overview_document_id=='plan/index.md' &&
+      reviews[1].form.request.review_id==reviews[0].form.request.review_id &&
+      reviews[1].form.request.conversation[0].text=='Check durability.' &&
+      calls.filter(c,c.op=='recipes.run').map(c,c.inputs.recipes[0].cell_name)==['storage','ui'] &&
+      calls.filter(c,c.op=='recipes.run').all(c,c.inputs.recipes[0].inputs.resume.next=='implement' &&
+        'plan/index.md' in c.inputs.recipes[0].inputs.resume.plan &&
+        c.inputs.recipes[0].inputs.requester_cell=='root' && c.inputs.recipes[0].inputs.prompt=='Check durability.' &&
+        c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/') && t.cell==c.inputs.recipes[0].cell_name)[0].outputs.session) &&
+      calls.filter(c,c.node_path.contains('/target/')).all(c,!has(c.inputs.inputs.session) && c.inputs.inputs.prompt=='Check durability.') &&
+      calls.filter(c,c.op=='recipe.await_result_soft').map(c,c.inputs.target.job)==['a'] &&
+      outputs.jobs.display.job=='b' && outputs.jobs['storage-fix'].summary=='Restored.' && !outputs.feedback.contains('Restored.')
 - id: wait-for-known-later
   type: integration_case
-  runtime: *cells
+  runtime: {<<: *cells, responses: []}
   inputs:
     <<: *batch
     jobs: {storage-fix: {job: a, status: completed}, display: {job: b}}
@@ -95,10 +111,10 @@ cases:
   - type: cel_true
     expr: >-
       size(calls)==2 && calls[1].inputs.target.job=='b' && outputs.jobs.display.status=='failed' &&
-      outputs.feedback.contains('Worker unavailable.')
+      outputs.jobs.display.summary=='Worker unavailable.' && !outputs.feedback.contains('Worker unavailable.')
 - id: reject-malformed-before-launch
   type: integration_case
-  runtime: *cells
+  runtime: {<<: *cells, responses: []}
   inputs:
     <<: *batch
     files:
@@ -112,7 +128,7 @@ cases:
   expect_error: needs Markdown with YAML front matter
 - id: reject-creation-before-launch
   type: integration_case
-  runtime: *cells
+  runtime: {<<: *cells, responses: []}
   inputs:
     <<: *batch
     files:
@@ -133,104 +149,91 @@ cases:
   expect_error: must be a bug or feature request
   assertions:
   - {type: cel_true, expr: "size(calls)==1"}
-- id: mediate-and-drop
+- id: operator-can-challenge-either-cell
   type: integration_case
   runtime:
     <<: *cells
     responses:
-    - &human
-      node_path: adaptive5-cells/discuss/discuss/adaptive5-discuss/mediate/sequence/ask/adaptive5-review/show
-      actor: {kind: human, id: Sam}
-      response: {direction: drop, feedback: Keep our client workaround., settings: {}, attachments: []}
+    - &requester
+      <<: *send
+      response: {direction: ask_requester, feedback: 'Is this necessary?', settings: {}, attachments: []}
+    - *send
+    - <<: *requester
+      response: {direction: ask_requester, feedback: 'Would flush solve it?', settings: {}, attachments: []}
+    - <<: *send
+      response: {direction: ask_target, feedback: Check flush instead., settings: {}, attachments: []}
+    - *launch
   inputs: &disputed
     <<: *batch
-    files:
-      requests/a.md: *file
-      requests/a/proof.md: {<<: *file, name: requests/a/proof.md, value: Lost writes.}
+    limit: 2
+    files: {requests/a.md: *file}
   mocks:
     ops:
     - *read
+    - *form
     - &object
       match: *agent
-      behavior:
-        <<: *accepted
-        outputs: {<<: *reply, response: {outcome: concerns, summary: Flush already guarantees this.}}
-        artifacts: {evidence/api.md: Flush contract., private.md: Internal notes.}
-    - &revise
-      match: *agent
-      behavior:
-        <<: *accepted
-        outputs: {<<: *reply, response: {outcome: revise, summary: Narrow the issue., request: Retain writes after flush.}}
-        artifacts: {evidence/api.md: Flush reproduction.}
+      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: reply, summary: Already available.}}, artifacts: {}}
+    - *accept
     - *object
-    - *revise
-    - *object
-    - &form
-      match: {selector: ./recipes/review-v2}
-      repeat: true
-      behavior: {mode: passthrough}
+    - *accept
+    - match: *start
+      behavior: {mode: return, outputs: {job_ids: [a]}}
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: a, status: completed}}
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==1 && reviews[0].form.request.overview_document_id=='discussion.md' &&
-      size(reviews[0].form.request.documents)==7 &&
-      size(calls.filter(c,c.node_path.contains('/target/')))==3 &&
-      calls.filter(c,c.node_path.contains('/target/'))[2].inputs.inputs.session==calls.filter(c,c.node_path.contains('/target/'))[1].outputs.session &&
-      calls.filter(c,c.node_path.contains('/respond/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/respond/'))[0].outputs.session &&
-      reviews[0].form.request.question.contains('Flush already') &&
-      calls.exists(c,'discussion.md' in c.artifacts && c.artifacts['discussion.md'].contains('Keep acknowledged') &&
-        c.artifacts['discussion.md'].contains('Flush already') && c.artifacts['discussion.md'].contains('Narrow the issue') &&
-        c.artifacts['discussion.md'].contains('Retain writes after flush.')) &&
-      !calls.exists(c,c.op in ['recipes.run','recipe.await_result_soft']) &&
-      outputs.jobs['storage-fix'].status=='withdrawn' && outputs.feedback.contains('client workaround')
-- id: mediate-and-revise
+      size(reviews)==5 && size(reviews[2].form.request.directions)==3 && size(reviews[3].form.request.directions)==2 &&
+      calls.filter(c,c.node_path.contains('/target/')).map(c,c.inputs.inputs.prompt)==['Check durability.','Check flush instead.'] &&
+      calls.filter(c,c.node_path.contains('/requester/')).map(c,c.inputs.inputs.prompt)==['Is this necessary?','Would flush solve it?'] &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/target/'))[0].outputs.session &&
+      calls.filter(c,c.node_path.contains('/requester/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/requester/'))[0].outputs.session &&
+      calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].inputs.resume.session==calls.filter(c,c.node_path.contains('/target/'))[1].outputs.session &&
+      outputs.session==calls.filter(c,c.node_path.contains('/requester/'))[1].outputs.session
+- id: drop-before-contact
   type: integration_case
   runtime:
     <<: *cells
     responses:
-    - <<: *human
-      response: {direction: revise, feedback: Focus on flush., settings: {}, attachments: []}
-  inputs: {<<: *disputed, limit: 1}
-  mocks:
-    ops:
-    - *read
-    - *object
-    - *revise
-    - *accept
-    - *form
-    - match: *start
-      behavior: {mode: return, outputs: {job_ids: [fixed]}}
-    - match: *wait
-      behavior: {mode: return, outputs: {job_id: fixed, status: completed, outputs: {summary: Fixed.}}}
-  assertions:
-  - type: cel_true
-    expr: >-
-      size(reviews)==1 && calls.exists(c,c.node_path.contains('/respond/') && c.inputs.inputs.prompt.contains('Focus on flush.')) &&
-      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt.contains('Retain writes after flush.') &&
-        !c.inputs.recipes[0].inputs.prompt.contains('acknowledged') && size(c.inputs.recipes[0].inputs.documents)==3) &&
-      calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].inputs.resume.session==calls.filter(c,c.node_path.contains('/target/'))[1].outputs.session &&
-      outputs.session==calls.filter(c,c.node_path.contains('/respond/'))[0].outputs.session &&
-      outputs.jobs['storage-fix'].job=='fixed'
-- id: requester-drops
-  type: integration_case
-  runtime: *cells
+    - <<: *send
+      response: {direction: ask_requester, feedback: Handle this locally., settings: {}, attachments: []}
   inputs: *disputed
   mocks:
     ops:
     - *read
-    - *object
+    - *form
     - match: *agent
-      behavior:
-        <<: *accepted
-        outputs: {<<: *reply, response: {outcome: drop, summary: Call flush locally., request: ''}}
+      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: drop, summary: Using existing API.}}, artifacts: {}}
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==0 && size(calls)==3 && outputs.jobs['storage-fix'].status=='withdrawn' &&
-      outputs.feedback.contains('Call flush locally.')
+      size(reviews)==1 && outputs.jobs['storage-fix'].status=='withdrawn' &&
+      !calls.exists(c,c.op=='recipes.run' || c.op=='recipe.await_result_soft' || c.node_path.contains('/target/'))
+- id: reject-mixed-wait-flags
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    <<: *disputed
+    files:
+      requests/a.md:
+        <<: *file
+        value: |
+          ---
+          id: storage-fix
+          cell: storage
+          title: Update
+          type: bug
+          need: now
+          wait_for_result: false
+          ---
+          Update
+  mocks: {ops: [*read]}
+  expect_error: exactly one of wait_for_result
+  assertions: [{type: cel_true, expr: "size(calls)==1 && size(reviews)==0"}]
 - id: child-stopped-before-merge
   type: integration_case
-  runtime: *cells
+  runtime: {<<: *cells, responses: []}
   inputs:
     jobs: {storage-fix: {job: a}}
     response: {outcome: wait, summary: Recheck the fix., ids: [storage-fix]}
@@ -251,10 +254,10 @@ cases:
   - type: cel_true
     expr: >-
       size(calls)==2 && outputs.jobs['storage-fix'].status=='withdrawn' &&
-      outputs.feedback.contains('Stopped at the requester')
+      outputs.jobs['storage-fix'].summary.contains('Stopped at the requester') && !outputs.feedback.contains('Stopped at the requester')
 - id: preserve-recorded-discussion-on-invalid-reference
   type: integration_case
-  runtime: *cells
+  runtime: {<<: *cells, responses: []}
   inputs:
     <<: *disputed
     limit: 1
@@ -262,10 +265,77 @@ cases:
       requests/a.md: *file
       requests/a/proof.md: {<<: *file, name: requests/a/proof.md, value: '![Demo](missing.png)'}
   mocks:
-    ops: [*read, *object]
+    ops: [*read]
   assertions:
   - type: cel_true
     expr: >-
       size(reviews)==0 && calls.exists(c,c.node_path.endsWith('/check_links')) &&
       !calls.exists(c,c.node_path.contains('/repair/') || c.op=='recipes.run')
   expect_error: missing attachment requests/a/missing.png
+- id: reject-text-instead-of-boolean
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    <<: *disputed
+    files:
+      requests/a.md:
+        <<: *file
+        value: |
+          ---
+          id: storage-fix
+          title: Update
+          cell: storage
+          type: bug
+          wait_for_result: "false"
+          ---
+          Update
+  mocks: {ops: [*read]}
+  expect_error: wait_for_result must be a boolean
+  assertions: [{type: cel_true, expr: "size(calls)==1 && size(reviews)==0"}]
+- id: legacy-blocking-request-reuses-known-child
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    jobs: {storage-fix: {job: a}}
+    response: {outcome: continue, summary: Check existing result., ids: []}
+    files:
+      requests/a.md:
+        <<: *file
+        value: |
+          ---
+          id: storage-fix
+          title: Update
+          cell: storage
+          type: bug
+          need: now
+          ---
+          Update
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: a, status: completed}}
+  assertions:
+  - type: cel_true
+    expr: size(calls)==2 && calls[1].inputs.target.job=='a' && size(reviews)==0 && outputs.jobs['storage-fix'].status=='completed'
+- id: child-cannot-use-an-unshared-parent-file
+  type: integration_case
+  runtime: {<<: *cells, responses: [*requester, *send, *launch]}
+  inputs: *disputed
+  mocks:
+    ops:
+    - *read
+    - *form
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: reply, summary: Here is the trace.}}
+        artifacts: {evidence/proof.md: Private trace.}
+    - match: *agent
+      behavior: {<<: *accepted, artifacts: {plan/index.md: '[Evidence](../evidence/proof.md)'}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && !calls.exists(c,c.op=='recipes.run') &&
+      calls.exists(c,c.node_path.contains('/target/') && (!has(c.artifacts) || size(c.artifacts)==0))
+  expect_error: missing attachment evidence/proof.md

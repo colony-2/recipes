@@ -25,36 +25,33 @@ progress checks in Adaptive5.
 
 ```mermaid
 flowchart TD
-    T[Triage] -->|Question| A[Answer review]
-    T -->|Explore| B[Brainstorm]
-    T -->|Clarify| I[Interview]
-    T -->|Plan| P[Plan]
-    I --> P
-    B -->|Make actionable| P
-    P --> Q[AskMe alignment]
-    Q -->|Revise| P
-    Q -->|Aligned| W[Implement and test]
-    T -->|Simple| W
-    W -->|Dependency| N[Negotiate with receiving owner]
-    N -->|Agreed| C[Child starts at plan]
-    C -->|Blocking result| W
-    W --> R[Cleanup and independent review]
-    R -->|Address concerns| R
+    In[Request or response] --> O[Owner]
+    O -->|Answer or options| A[Read and discuss]
+    A -->|Done| D[Result]
+    A -->|Respond| O
+    O -->|Plan| P[Read the checked plan]
+    P -->|Respond| O
+    P -->|Generate AskMe questions| Q[Guided interview]
+    Q -->|Submit| O
+    Q -->|Empty or failed| P
+    O -->|Creation brief agreed| Root[Root creation review]
+    Root --> O
+    O -->|Dependency| N[Operator reviews draft]
+    N -->|Send| E[Selected cell answers]
+    E --> N
+    N -->|Local solution| O
+    N -->|Start agreed work| C[Child implements selected plan]
+    C -->|Dependency result| O
+    O -->|Completed work| R[Clean, remember and review]
     R --> V[Rebase and verify]
-    V -->|Repair| W
-    V --> S[Summarize]
-    S --> F[Final human review]
-    F -->|Request changes| W
-    F -->|Approve merge| M[Merge queue and publication]
-    M -->|Changes requested| W
+    V -->|Repair| O
+    V --> F[Review verified candidate]
+    F -->|Respond| O
+    F -->|Approve merge| M[Queue and publish]
     M -->|Confirmed unmerged| V
-    M -->|Failed publish hook| H[Retry publication on the same commit]
-    H -->|Published| D
-    M -->|Uncertain delivery| Q[Inspect receiver]
-    Q -->|Check recorded result| M
-    M -->|Delivered| D[Result]
-    A -->|Done| D
-    B -->|Done| D
+    M -->|Uncertain| I[Inspect receiver]
+    I --> M
+    M -->|Delivered| D
 ```
 
 See the [behavior checks](../../recipe-tests/adaptive5/statements.md) for routing,
@@ -64,9 +61,9 @@ review, delivery and upgrades.
 
 A running job keeps its original recipe until you request a switch. For a
 Git-backed Adaptive5 job, start an answer, interview, brainstorm, plan, snag
-or final **Request changes** comment with `/upgrade`. Continue with
+or final review comment with `/upgrade`. Continue with
 your feedback in the same comment, for example `/upgrade Compare latency too.`
-Use the normal response, such as **Iterate** or **Submit**. The next review
+Use **Respond** or submit the requested interview. The next review
 offers the shown commit, the latest main at reply time or the current workflow.
 
 [The checkpoint](checkpoint.yaml) checks the selected commit before passing
@@ -92,26 +89,34 @@ the URL of [Working in C2](../../guides/WORKING_IN_C2.md) for on-demand help.
 The guide follows `main`. The running job's task and schema determine what it
 can do. Resuming a session keeps its original instructions.
 
-Each task gets the current workspace and its own inbox and outbox.
-Codex starts in the Git worktree.
-Use `{{ context.environment.op.inbox }}` and `{{ context.environment.op.outbox }}`
-in prompts so artifact paths resolve outside the checkout. The caller supplies `username` if
-known. A child request identifies the sending cell through `requester_cell`.
+The job body and each written reply reach the same writable owner unchanged.
+A subject alone can open the job. With a body, the subject is available in
+`$C2_SUBJECT`. Each task gets fresh `$C2_CELL`, `$C2_JOB`, `$C2_INBOX` and
+`$C2_OUTBOX` values. The Git checkout is the working directory. The inbox
+holds the current decision, corrections, plan and selected evidence.
+Automatic tasks such as independent review have their own prompts.
 
-| Triage outcome | Next activity |
+| Owner outcome | Next activity |
 | --- | --- |
-| `answer` | Show the answer. A follow-up goes back to triage with the same owner. |
-| `interview` | Collect one reply to the owner's questions, then plan. |
-| `brainstorm` | Show the index and supporting documents. Iterate, make actionable by planning, or finish with the documents. |
-| `plan` | Generate an AskMe tree, collect one submission and revise the plan. Repeat only when the owner returns `iterate`. |
-| `simple` | Go directly to implementation. |
+| `answer` | Display the answer. A follow-up keeps the current decision, documents and candidate available. |
+| `interview` or `snag` | Ask for a needed decision with a suggested course of action. |
+| `brainstorm` | Present the index and supporting documents. Respond to discuss or request work, or finish with **Done**. |
+| `plan` | Show the checked `plan/index.md` and its supporting documents. |
+| `askme` | Generate questions only on an explicit request about the displayed plan. |
+| `provision` | Send a previously displayed creation brief and the person's instruction to root for review. |
+| `continue` or `wait` | Continue unfinished work or wait for named dependencies. |
+| `complete` | Check the work and prepare a candidate for the human merge decision. |
 
-[Plan alignment](plan.yaml) uses the [checked plan files](questions.yaml) to
-generate an AskMe tree and attaches the documents behind the questions.
-The owner receives the applicable
-answers and comments in `plan/qa.md` under the current inbox. Configure `ask_model`, the
-`ask_api_key` secret and, for a compatible gateway, `ask_api_base_url`.
-Generation errors surface in the job. The owner uses separate Codex credentials.
+**Respond** can ask a question, adjust the plan or request work. The owner
+chooses the activity from the message. No separate classification turn runs.
+**Generate AskMe questions** uses the [displayed plan](plan.yaml) directly.
+The owner receives the active answers in `plan/qa.md` along with the exact
+comment, or the readable Q&A alone. Skip leaves a choice open. Failed or empty
+generation returns to the readable plan. Revised plans require a fresh request.
+
+For [question generation](questions.yaml), set `ask_model`, the `ask_api_key`
+secret and, for a compatible gateway, `ask_api_base_url`. Reading, discussing
+and implementing a plan work without those settings.
 
 ## Documents and screenshots
 
@@ -132,9 +137,10 @@ or requested file is missing, the owner should say so.
 The [link checker](review-links.yaml) runs before human review, before AskMe
 reads a plan and before a final submission reaches the queue. It uses cmark
 and Python to inspect the summary and every selected Markdown and HTML file.
-It checks links and images against the files the reader will receive. It skips
-code examples, same-page fragments and external URLs. Plain messages without
-attachments or link syntax need no worker.
+It checks links and images against the files the reader will receive.
+It flags workspace paths used as citations, including in inline code.
+It skips ordinary code examples, same-page fragments and external URLs.
+Plain messages without attachments or link syntax need no worker.
 
 Use attachment IDs in the summary, such as `[Plan](plan/index.md)`. Inside
 `plan/index.md`, use `![Preview](images/page.png)` and include
@@ -149,7 +155,15 @@ review without rewriting the discussion.
 
 ## Requests to other cells
 
-Use one top-level Markdown file per bug or feature in the work turn's
+Check `c2j cells --state ALL` and existing responsibilities as soon as the
+plan needs another cell. If a new owner is necessary, put its name, purpose,
+repository and responsible maintainer in `plan/cell-creation.md`. An authorized
+request can go to [root](../../create.yaml) after discussion. Check existing
+creation and registration first. Resolve unavailable lookups and retired or
+initializing cells before proposing work there.
+
+Request only a bug fix or feature that this assignment needs. Put optional
+downstream adoption advice in the result. Use one Markdown file per request in the
 `requests/` folder. Here is an example for `requests/writes.md`.
 
 ```md
@@ -158,51 +172,55 @@ id: durable-writes
 title: Retain acknowledged writes across restarts
 type: bug
 cell: storage
-need: now
+wait_for_result: true
 ---
 After a restart the last acknowledged write disappears. See requests/writes/steps.md.
 ```
 
-Place supporting files for that request in `requests/writes/`. The receiving
-owner inspects its repository read-only inside the requesting job. Each request
-starts a fresh receiving session. If it raises concerns, the original owner
-can revise the body or drop the dependency. Each owner resumes its own
-session during the exchange. After `negotiation_limit` assessments without
-agreement (default 3), the requester sees the dialogue and both sides' files.
-They can drop the dependency or give guidance for another bounded exchange.
+Place supporting files in `requests/writes/`. The person reviews the request
+before any contact. **Ask Storage** and **Ask Editor** open separate editable
+drafts in a supporting client. Each send delivers the submitted words and the
+files selected for that recipient. Each owner resumes its own session. The
+receiving owner inspects its repository read-only. Every reply returns to the
+operator. After `negotiation_limit` exchanges (default 3), an unresolved reply
+also offers guidance for ending the discussion.
 
-Only an agreed bug or feature starts a child job. The receiving owner resumes
-its final negotiation session there, with the agreed request and its evidence.
-Its first task is `initial_plan`, followed by the usual AskMe alignment and
-implementation. The requesting owner keeps its own session in the parent job.
-An ordinary request without a negotiation checkpoint still starts in triage.
+Only the latest feasible receiving plan enables **Start Storage work**.
+That action resumes the receiving session at implementation with the chosen
+`plan/index.md` and evidence. The child checks for material conflicts before
+editing and gets its own final review. To keep work local, tell the requesting
+owner. A dropped dependency creates no child.
 
-C2 remembers IDs, submits the batch before waiting
-and collects every `need: now` job plus any IDs the owner explicitly names.
-Dropped requests never start a job or a wait. Use the separate
-[cell creation workflow](../../create.yaml) to add a cell.
+Each selected job starts immediately. After submitting the batch, C2 waits
+for requests marked `wait_for_result: true` and any named in `ids`. Use
+`false` for independent work and return `wait` with that ID when needed.
+Resumed owners can still use `need: now` or `need: later`. Supply only one
+spelling per request.
 
 ## Implementation and delivery
 
 The owner can report a snag with options, continue, wait for request IDs or
 finish. A snag brings the requester's reply back to the owner.
 
-The first complete implementation goes through cleanup, independent review,
-the owner's written response and resolution by the same reviewer. The owner
-then records durable team knowledge. After a repair, C2 compares the work with
+The first complete implementation goes through cleanup and any warranted
+team memory updates. A separate reviewer checks the entire diff against
+the assignment, plan and corrections. The owner documents its response and
+the same reviewer checks it. After a repair, C2 compares the work with
 the last reviewed commit. More than `review_threshold` added and removed lines
 (default 20), a binary change or a missing baseline triggers another review cycle.
 
 C2 rebases, runs the cell's verification hook and asks the owner for a summary
-and commit message. Set `require_verification` to require a passing hook.
+and commit message. The summary receives the current Markdown reports and
+a reference list under `verification/`. Set `require_verification` to require a passing hook.
 The final review presents that summary and the checked result documents and
 screenshots. Each implementing cell gets its own review, including child jobs.
 
 - **Approve merge** sends the reviewed work to the queue. Only a human reply
-  can do this. The final result includes the same files and adds the queue outcome.
-- **Request changes** requires a comment. The same owner resumes implementation
-  with the feedback and reviewed files. Revised work goes through verification
-  and a new final review, even for a small correction.
+  can do this. The result identifies the actual merged revision, branch and
+  publication status from the queue receipts.
+- **Respond** sends your words to the same owner. A question leaves the
+  merge decision open. Revised work goes through verification and a new
+  final review, even for a small correction.
 
 ### When the merge queue fails
 
@@ -231,15 +249,16 @@ When a receiver fails without returning a result, Adaptive5 checks its task log.
 or cell work, repeated reviewer objections, and rebase, verification or queue
 failures. The first attempt and a normal review consume no retries. With
 `retry_limit: 3` the third return pauses before the next attempt. The owner
-reports what happened and suggests a next step. Continue resets the counter
-and resumes the pre-report checkpoint with the human's comment. Stop records
+reports what happened and suggests a next step. **Respond** resumes the pre-report
+checkpoint with the person's words and the report. **Stop** records
 a withdrawal and the human receipt, without merging. The report session is
 never used for further work.
 Publication uses the same limit with a separate count for the whole batch.
 
 Run `c2j test run --directory recipe-tests/adaptive5` for the
 [behavior checks](../../recipe-tests/adaptive5/statements.md). The tests
-script Codex and AskMe responses. Delivery fixtures use local Git repositories,
+script Codex and AskMe responses. Use [owner evaluations](../../recipe-tests/adaptive5/owner-evaluations.md)
+to assess how a model chooses those outcomes. Delivery fixtures use local Git repositories,
 a cross-cell child job, a queue receiver and real cell hooks.
 
 The [Git upgrade tests](../../recipe-tests/checks/workflow_upgrade.py) run

@@ -6,7 +6,7 @@ cases:
     backend: sqlite
     responses:
     - &approve
-      node_path: build/workflow/adaptive5/final_review/final_review/adaptive5-review/show
+      node_path: build/workflow/adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: merge, feedback: '', settings: {}, attachments: []}
     cells:
@@ -19,12 +19,15 @@ cases:
             - id: verify_marker
               op: command_execution
               inputs:
-                run: test "$(cat marker.txt)" = done
+                run: |
+                  set -eu
+                  test "$(cat marker.txt)" = done
+                  printf passed > "{{ context.environment.op.outbox }}/summary.md"
             outputs:
               api_version: c2.build-hook/v1
               status: passed
               summary: Marker verified.
-              artifact_refs: {}
+              artifact_refs: ${{ sequence.verify_marker.artifacts }}
           .c2/recipes/hooks/build/publish.yaml: |
             id: publish
             inputs:
@@ -61,38 +64,37 @@ cases:
       require_verification: true
   mocks:
     ops:
-    - &triage
+    - &implement
       match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
       behavior:
         mode: return
-        outputs: &reply
+        outputs: &complete
           status: completed
           output_schema_valid: true
-          response: {outcome: simple, answer: null}
-        effects: &owner
-          objects:
-            session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}
-    - &implement
-      match: *agent
-      behavior:
-        mode: return
-        outputs: &complete
-          <<: *reply
           response: {outcome: complete, ids: [], summary: Marker ready.}
         effects:
-          <<: *owner
+          <<: &owner
+            objects:
+              session: {type: c2ops.codex.session/v1, metadata: {label: Owner}}
           worktree: {marker.txt: "done\n"}
         artifacts: {evidence/marker.png: Candidate., evidence/draft.md: Draft.}
     - &clean
       match: *agent
       behavior: {mode: return, outputs: *complete, effects: *owner, artifacts: {evidence/marker.png: Verified.}}
-    - &review
+    - &remember
       match: *agent
       behavior:
         mode: return
         outputs: &report
-          <<: *reply
-          response: {summary: Check the marker.}
+          status: completed
+          output_schema_valid: true
+          response: {summary: Reviewed team guidance.}
+        effects: *owner
+    - &review
+      match: *agent
+      behavior:
+        mode: return
+        outputs: *report
         effects: &reviewer
           objects:
             session: {type: c2ops.codex.session/v1, metadata: {label: Reviewer}}
@@ -110,18 +112,15 @@ cases:
       behavior:
         mode: return
         outputs:
-          <<: *reply
-          response: {outcome: merge, summary: Confirmed.}
+          <<: *complete
+          response: {outcome: ready, summary: Confirmed.}
         effects: *reviewer
-    - &remember
-      match: *agent
-      behavior: {mode: return, outputs: *report, effects: *owner}
     - &summary
       match: *agent
       behavior:
         mode: return
         outputs:
-          <<: *reply
+          <<: *complete
           response: {summary: Marker tested., title: Add a marker, description: Record successful work.}
         effects: *owner
         artifacts: {result/marker.png: Verified., result/guide.md: '![Result](marker.png)', private.md: Notes.}
@@ -155,20 +154,21 @@ cases:
       calls.exists(c,c.node_path.contains('/clean/clean/') && c.artifacts['evidence/marker.png']=='Candidate.') &&
       calls.exists(c,c.node_path.contains('/review/review/') && c.artifacts['evidence/marker.png']=='Verified.') &&
       calls.exists(c,c.node_path.contains('/summarize/') && c.artifacts['evidence/marker.png']=='Verified.' &&
+        c.artifacts['verification/summary.md']=='passed' &&
         !('evidence/draft.md' in c.artifacts) && c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/result/')) &&
-      calls.exists(c,c.node_path.contains('/final_review/') && c.node_path.endsWith('/check_links') &&
+      calls.exists(c,c.node_path.contains('/decision/') && c.node_path.endsWith('/check_links') &&
         c.artifacts['files/result/guide.md']=='![Result](marker.png)') &&
       size(reviews)==1 && reviews[0].form.request.question=='Marker tested.' &&
       reviews[0].form.request.documents==outputs.artifact_refs &&
-      reviews[0].form.request.directions.map(d,d.id)==['merge','changes'] &&
-      reviews[0].form.request.directions.map(d,d.feedback_mode)==['forbidden','required'] &&
+      reviews[0].form.request.directions.map(d,d.id)==['respond','merge'] &&
+      reviews[0].form.request.directions.map(d,d.feedback_mode)==['required','forbidden'] &&
       size(outputs.artifact_refs)==2 && outputs.result.documents.map(d,d.document_id)==['result/guide.md','result/marker.png']
   - type: cel_true
     expr: >-
-      calls.exists(c,c.node_path.startsWith("build/workflow/adaptive5/triage/")) &&
+      calls.exists(c,c.node_path.startsWith("build/workflow/adaptive5/owner/")) &&
       calls.exists(c,c.node_path.endsWith('/publish_marker') && c.inputs.env.ORIGINAL=='Release Go artifacts')
   - type: cel_true
-    expr: outputs.result.type=='result/v1' && outputs.summary.startsWith('Marker tested.') && outputs.publication.status=='passed'
+    expr: outputs.result.type=='result/v1' && outputs.summary.contains('Marker tested.') && outputs.summary.contains(outputs.merge.merged_hash) && outputs.summary.contains(outputs.merge.target_branch) && outputs.publication.status=='passed'
   - type: cel_true
     expr: size(calls.filter(c,c.op=='merge'))==1 && repositories.root.files['marker.txt']=='done\n'
   - type: cel_true
@@ -184,14 +184,14 @@ cases:
     expr: size(calls.filter(c,c.node_path.endsWith('/publish_marker')))==1 && calls.exists(c,c.node_path.endsWith('/verify_marker'))
   - type: cel_true
     expr: >-
-      calls.filter(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt)).map(c,c.inputs.inputs).size()==8 &&
+      calls.filter(c,c.op=='extension_execution' && has(c.inputs.inputs.prompt)).map(c,c.inputs.inputs).size()==7 &&
       calls.exists(c,c.node_path.contains('/review/review/') && !has(c.inputs.inputs.session)) &&
       calls.exists(c,c.node_path.contains('/resolve_review/') &&
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/review/review/'))[0].outputs.session) &&
       calls.exists(c,c.node_path.contains('/address_review/') &&
-        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/clean/clean/'))[0].outputs.session) &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/remember/'))[0].outputs.session) &&
       calls.exists(c,c.node_path.contains('/remember/') &&
-        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/address_review/'))[0].outputs.session)
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/clean/clean/'))[0].outputs.session)
 - id: negotiate-and-send-supporting-files
   type: integration_case
   runtime:
@@ -199,26 +199,24 @@ cases:
     cells:
       root: *root
       storage: *root
-    extension_manifests:
-      &question_set 'git+https://github.com/colony-2/askme.git//ops/question-set@4c33130f7f2eefc5ffa2e31a1ebd05266eff085e': fixtures/askme-question-set/op.yaml
-    config: {ask_model: fixture-model}
-    secrets: {ask_api_key: synthetic-key}
     responses:
-    - node_path: adaptive5/plan_alignment/plan_alignment/adaptive5-plan/alignment/adaptive5-review/show
+    - &relay
+      node_path: build/workflow/adaptive5/cell_work/cell_work/adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: send, feedback: Check restarts., settings: {q0: '0'}, attachments: []}
+      response: {direction: ask_target, feedback: Check the restart guarantee., settings: {share0: true}, attachments: []}
+    - <<: *relay
+      response: {direction: launch, feedback: '', settings: {}, attachments: []}
     - <<: *approve
-      node_path: adaptive5/final_review/final_review/adaptive5-review/show
+      node_path: adaptive5/decision/decision/adaptive5-review/show
     - *approve
   inputs:
     build_inputs: {type: build, title: Release Go artifacts, prompt: Update our write marker., model: fixture, reasoning_effort: high}
   mocks:
     ops:
-    - *triage
     - match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {outcome: wait, summary: Need a storage fix., ids: [writes]}}
+        outputs: {<<: *complete, response: {outcome: wait, summary: Need a storage fix., ids: [writes]}}
         effects: *owner
         artifacts:
           requests/save.md: |
@@ -227,7 +225,7 @@ cases:
             title: Keep writes
             type: bug
             cell: storage
-            need: now
+            wait_for_result: true
             ---
             Preserve writes on restart.
           requests/save/steps.md: Reproduce with two writes.
@@ -235,65 +233,27 @@ cases:
     - match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {outcome: agree, summary: This is a storage problem.}}
+        outputs: {<<: *complete, response: {outcome: plan, summary: This is a storage problem.}}
         effects: *reviewer
-        artifacts: {evidence/notes.md: Look at sync.}
-    - match: *agent
-      behavior:
-        mode: return
-        outputs: {<<: *reply, response: {summary: Flush on write.}}
-        artifacts: {plan/index.md: Flush before acknowledging writes.}
-        effects: *owner
-    - match: {selector: *question_set}
-      behavior:
-        mode: return
-        outputs:
-          packet:
-            schema_version: 1
-            packet_id: '1a086c5d601a4b77b59da9d4ea7d7d30'
-            exploration:
-              settings: {depth: 1, target_questions: 8, max_questions: 16, max_requests: 24, timeout_seconds: 600, token_targets: {}}
-              stop_reason: frontier_closed
-              audit_status: provider_audited
-              branches: []
-              budget_reasons: []
-              requests_started: 2
-              reported_tokens: {input: null, cached_input: null, output: null}
-              missing_usage_attempts: {input: 2, cached_input: 2, output: 2}
-            questions:
-            - id: guarantee
-              version: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
-              topic: Durability
-              why: Choose which writes must survive a restart.
-              sources: [plan-0.md]
-              priority: 3
-              text: Which writes need the guarantee?
-              options: [{id: sent, label: Acknowledged writes}, {id: all, label: All writes}]
-              requires: []
-    - match: *agent
-      behavior:
-        mode: return
-        outputs: {<<: *reply, response: {outcome: impl, summary: Acknowledged writes.}}
-        artifacts: {plan/index.md: Verify acknowledged writes survive restart.}
-        effects: *owner
+        artifacts: {plan/index.md: Verify acknowledged writes survive restart., evidence/notes.md: Look at sync.}
     - *implement
     - *clean
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {summary: Writes now survive restart., title: Keep writes, description: Flush before acknowledging.}}
+        outputs: {<<: *complete, response: {summary: Writes now survive restart., title: Keep writes, description: Flush before acknowledging.}}
         effects: *owner
     - *form
     - *implement
     - *clean
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - *summary
     - *command
     - *squash
@@ -303,28 +263,24 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==3 && reviews[1].job_id==outputs.children.writes.job &&
-      reviews[1].form.request.question=='Writes now survive restart.' && reviews[2].form.request.question=='Marker tested.' &&
+      size(reviews)==4 && size(reviews[1].form.request.conversation[0].attachments)==1 &&
+      reviews[1].form.request.conversation[0].text=='Check the restart guarantee.' && reviews[2].job_id==outputs.children.writes.job &&
+      reviews[2].form.request.question=='Writes now survive restart.' && reviews[3].form.request.question=='Marker tested.' &&
       outputs.children.writes.status=='completed' && outputs.children.writes.summary.contains('Writes now survive restart.') &&
       calls.exists(c,c.cell=='storage' && c.node_path.contains('/target/') && c.job_id!=outputs.children.writes.job &&
-        c.inputs.inputs.instructions.contains('https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/WORKING_IN_C2.md') &&
-        c.inputs.inputs.prompt.contains('Cell: storage. Job: '+c.job_id+'.') &&
+        c.inputs.inputs.prompt=='Check the restart guarantee.' && c.inputs.inputs.env.C2_CELL=='storage' &&
         c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' && !('evidence/local.md' in c.artifacts)) &&
-      !calls.exists(c,c.job_id==outputs.children.writes.job && c.node_path.contains('/triage/')) &&
-      calls.exists(c,c.cell=='storage' && c.node_path.contains('/initial_plan/') && c.job_id==outputs.children.writes.job &&
-        c.inputs.inputs.prompt.contains('Cell: storage. Job: '+outputs.children.writes.job+'.') &&
+      !calls.exists(c,c.job_id==outputs.children.writes.job && c.node_path.contains('/plan_alignment/')) &&
+      calls.exists(c,c.cell=='storage' && c.node_path.contains('/owner/') && c.job_id==outputs.children.writes.job &&
+        c.inputs.inputs.env.C2_JOB==outputs.children.writes.job &&
+        c.inputs.inputs.prompt.contains('The assessment used') && c.inputs.inputs.prompt.contains('before editing') &&
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/target/'))[0].outputs.session &&
         c.inputs.inputs.model=='fixture' && c.inputs.inputs.reasoning_effort=='high' &&
-        c.inputs.inputs.prompt.contains('Agent root prompted:') && c.inputs.inputs.prompt.contains('Preserve writes on restart.') &&
+        c.artifacts['plan/index.md']=='Verify acknowledged writes survive restart.' &&
         c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' &&
-        c.artifacts['round-1/target/evidence/notes.md']=='Look at sync.' && !('evidence/local.md' in c.artifacts)) &&
-      calls.exists(c,c.cell=='storage' && c.node_path.contains('/iterate_plan/') &&
-        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/initial_plan/'))[0].outputs.session &&
-        c.artifacts['plan/qa.md'].contains('Acknowledged writes') && c.artifacts['plan/qa.md'].contains('Check restarts.')) &&
-      calls.exists(c,c.cell=='storage' && c.node_path.contains('/implement/') &&
-        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/iterate_plan/'))[0].outputs.session) &&
-      calls.exists(c,c.cell=='root' && c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Writes now survive restart.') &&
-        c.inputs.inputs.session==calls.filter(t,t.cell=='root' && t.node_path.contains('/implement/'))[0].outputs.session) &&
+        c.artifacts['evidence/notes.md']=='Look at sync.' && !('evidence/local.md' in c.artifacts)) &&
+      calls.exists(c,c.cell=='root' && c.node_path.contains('/owner/') && !c.inputs.inputs.prompt.contains('Writes now survive restart.') &&
+        c.inputs.inputs.session==calls.filter(t,t.cell=='root' && t.node_path.contains('/owner/'))[0].outputs.session) &&
       calls.exists(c,c.cell=='root' && c.node_path.endsWith('/publish_marker') && c.inputs.env.ORIGINAL=='Update our write marker.') &&
       outputs.publication.status=='passed' && repositories.storage.files['marker.txt']=='done\n'
 - &publish_retry
@@ -343,13 +299,12 @@ cases:
       response: {direction: retry, feedback: '', settings: {}, attachments: []}
   mocks:
     ops:
-    - *triage
     - *implement
     - *clean
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - *summary
     - &failed_hook
       match:
@@ -395,13 +350,12 @@ cases:
     responses: [*approve, *approve]
   mocks:
     ops:
-    - *triage
     - *implement
     - *clean
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - *summary
     - *summary
     - match:
@@ -416,7 +370,7 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==2 && reviews.all(r,r.node_path.contains('/final_review/')) &&
+      size(reviews)==2 && reviews.all(r,r.node_path.contains('/decision/')) &&
       size(calls.filter(c,c.op=='merge'))==1 && size(calls.filter(c,c.op=='squash'))==2 &&
       size(calls.filter(c,c.op=='rebase'))==2 && size(calls.filter(c,c.node_path.endsWith('/verify_marker')))==2 &&
       size(calls.filter(c,c.node_path.endsWith('/publish_marker')))==1 && outputs.publication.status=='passed'

@@ -28,17 +28,29 @@ on larger schemas. With normal Git recipe selectors, the relative operation is
 resolved from the recipe source repository/ref. Inline test fixtures must provide
 those source files explicitly. No new runtime service is required.
 
+## Written replies and cell discussions
+
+An ordinary **Respond** direction continues the review. An answer appends to
+the conversation with the same review ID. A material revision starts a fresh
+decision. A direction with required feedback can carry an editable `draft`.
+Only the submitted text is sent. A boolean setting with `document_id` refers
+to a displayed file and starts false. It applies to named message directions.
+Clients keep unsent text and selected files separate by destination. Opening
+a draft never contacts a cell.
+
 ## Adaptive5 plan alignment
 
-The [review helper](../recipes/adaptive5/review.yaml) presents the summary,
-attaches the plan and maps AskMe options and dependencies to form settings.
+First show the summary and `plan/index.md` with **Respond** and **Generate
+AskMe questions**. Only on request does the [review helper](../recipes/adaptive5/review.yaml)
+map AskMe options and dependencies to form settings on the same documents.
 Cortex recognizes the interview by a single `send` direction (labelled **Submit**)
 with optional feedback and no uploads or continuation. Each question pairs
 `qN` with `otherN`, both applying to `send`. Keep `question_dependencies` for
 every question, including empty lists for unconditional questions. This lets
 Cortex show the questions first and keep the plan available as supporting material.
 The native receipt identifies the submission. The [plan workflow](../recipes/adaptive5/plan.yaml)
-passes the answers to the owner for the next revision.
+passes the active answers and comment to the owner. Empty or failed generation
+returns to the plan.
 
 See the [contract vectors](../recipe-tests/review-v2/contract-vectors.json)
 and the [native form cases](../recipe-tests/review-v2/native.test.yaml).

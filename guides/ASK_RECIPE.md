@@ -19,7 +19,7 @@ Adaptive5 already presents plan alignment and handles its own activity reviews.
 Use [the standalone question recipe](../ask.yaml) when a caller needs one
 separate reply. The caller is responsible for tracking that job and acting on
 its result. [AskMe plan alignment](../recipes/adaptive5/plan.yaml) generates a
-tree of questions from plan documents.
+tree of questions from the displayed plan on request.
 
 Write these inputs to a scratch file, replacing the revision and environment with
 the actual values. Preserve literal question text; do not interpolate it into shell

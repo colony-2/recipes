@@ -4,14 +4,15 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 
 | Priority | Level | Files | Expected behavior |
 | --- | --- | --- | --- |
-| Critical | Integration | adaptive5.yaml, turn.yaml | Triage attributes the request and routes answers to review, simple work to implementation and uncertain requests to the chosen discovery activity. |
+| Critical | Integration | adaptive5.yaml, turn.yaml | The owner receives the original message verbatim. It answers, produces documents or completes work immediately without a classifier. |
 | High | Integration | turn.yaml, ../../guides/WORKING_IN_C2.md | New owners receive cell guidance, job inspection commands and the C2 guide URL in session instructions. The guide stays out of the assignment and deliverables. |
-| High | Integration, Git | turn.yaml, discuss.yaml, cells.yaml | Receiving owners get the same guide during negotiation. Their prompts identify the correct cell and job before and after moving to child planning. |
+| High | Integration, Git | turn.yaml, discuss.yaml, cells.yaml | Owners discover job, cell and artifact paths outside conversational prompts, including after a negotiated child starts implementation. |
 | High | Integration | adaptive5.yaml, review.yaml | Brainstorm revisions replace previous files, show the current index and can finish or move into planning with feedback. |
-| Critical | Integration | plan.yaml, review.yaml | Each plan revision produces a new question tree. Only applicable answers, free text and comments reach the owner alongside that plan. |
-| Critical | Integration | plan.yaml, review.yaml | Cortex receives a single send action for every plan question and Other field. Supporting documents stay secondary. Ordinary clarification still requires written feedback. |
+| Critical | Integration | plan.yaml, review.yaml | Plans open without generation. A button or explicit request uses the checked files. Failed or empty generation preserves the plan without advancing. |
+| Critical | Integration | plan.yaml, review.yaml | Cortex receives a single send action for every plan question and Other field. Supporting documents stay secondary. |
+| High | Integration | adaptive5.yaml, owner.test.yaml | Clarifications and implementation blockers offer Respond and require written feedback. AskMe plan reviews keep Submit. |
 | Critical | Integration | adaptive5.yaml, turn.yaml | The owner continues across activities. A separate reviewer checks the work and resumes after the owner responds. |
-| Critical | Integration | adaptive5.yaml, turn.yaml, work.yaml | Each turn names the current operation's absolute artifact paths. Following a prompt literally must never place handoff files in the Git checkout. |
+| Critical | Integration | adaptive5.yaml, turn.yaml, work.yaml | Answers continue the decision with its documents and exact messages. Questions alone never trigger edits, cleanup, retries or verification. |
 | Critical | Integration | adaptive5.yaml, work.yaml | A snag returns human guidance. Small repairs avoid unnecessary review. Substantive changes restart cleanup and independent review. |
 | Critical | Integration | cells.yaml | Submit agreed requests through Adaptive5 and wait for blocking or named jobs. Never resubmit an existing ID. |
 | High | Integration | cells.yaml | Reject malformed requests before dispatch. Return failed or withdrawn child results to the owner without claiming delivery. |
@@ -36,10 +37,10 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | adaptive5.yaml, delivery.test.yaml | Answers and verified changes deliver requested documents and relevant screenshots. Private notes, earlier drafts and operation logs stay out of public results. |
 | Critical | Integration | cells.yaml, discuss.yaml | Only bug and feature requests reach receiving owners. The receiving owner evaluates each in its repository before any submission. |
 | Critical | Integration | cells.yaml, discuss.yaml | Owners resume separate checkpoints in the requesting job. Only the latest agreed request and its supporting evidence reach the child. |
-| Critical | Integration | discuss.yaml | Unresolved concerns reach a human with both sides' discussion and evidence. Dropping a request starts no job or wait. Guidance permits another bounded round. |
+| Critical | Integration | discuss.yaml | Only human sends reach an owner. Each destination receives its own edited text and selected evidence. Dropping creates no job or wait. |
 | Critical | Integration | adaptive5.yaml, retry.yaml | Repeated implementation, review or integration failures pause before the next attempt. Ordinary work, initial review and passing verification never spend a retry. |
 | Critical | Integration | retry.yaml, adaptive5.yaml | Progress reporting reads the prior owner session. Continued work resumes that original checkpoint with human guidance. Stopping records an explicit withdrawal without merging. |
-| Critical | Integration, Git | discuss.yaml, cells.yaml, delivery.test.yaml | A negotiated child starts planning with the receiving owner's final checkpoint, agreed request and evidence. It skips triage and continues through plan alignment. |
+| Critical | Integration, Git | discuss.yaml, cells.yaml, delivery.test.yaml | One selected current plan launches a child at implementation with the receiving session. Stale plans and owner agreement alone never launch work. |
 | Critical | Integration | cells.yaml, owner.test.yaml | Each child receives only its own receiving session. The requesting owner retains its separate checkpoint after revisions, agreement or withdrawal. |
 | Critical | Integration, Git | adaptive5.yaml, queue.yaml | Only the original request reaches the publication hook as release intent. Titles, owner notes and recovery text cannot trigger release. |
 | Critical | Unit | ../adaptive4/merge-queue/ | The queue checks contribution identity, skips ambiguous publication intent and reports each caller's verified landing independently. |
@@ -50,3 +51,12 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | review.yaml, plan.yaml, adaptive5.yaml | Check documents before showing a review, generating plan questions or queuing a result. A failed correction must stop before those effects. |
 | High | Integration | documents.yaml, turn.yaml | Only broken submissions need owner correction. Recheck the corrected files and summary before use. Keep unchanged attachments and exclude private files. |
 | High | Integration | discuss.yaml, review.yaml | A broken link in a recorded negotiation stops the review without asking either party to rewrite the record. |
+| Critical | Integration | adaptive5.yaml, review.yaml | An answer at merge review preserves the exact candidate. Only explicit human acceptance queues it. Revised work requires fresh verification and acceptance. |
+| Critical | Integration | adaptive5.yaml, plan.yaml | Only active answers and exact free text reach the owner. Revisions require fresh opt-in. Missing files prevent question generation. |
+| High | Integration | adaptive5.yaml | Independent review sees memory changes and current corrections. The summary receives the current verification report. Delivery identifies branch, revision and publication status. |
+| High | Integration | cells.yaml, discuss.yaml | Explicit false starts work without blocking. Later waits reuse the child. Conflicting flags fail before contact. |
+| High | Integration | review-links.yaml | Machine-local evidence references in prose and inline code fail. Ordinary examples and fenced code remain valid. |
+| High | Owner evaluation | turn.yaml | Check whether dependencies are necessary, registered and available. Surface creation prerequisites in the first relevant plan. |
+
+See [owner evaluation cases](owner-evaluations.md) for the matched prompts,
+evidence and expected decisions used to assess model behavior separately.

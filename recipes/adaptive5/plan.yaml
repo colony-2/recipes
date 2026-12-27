@@ -1,23 +1,26 @@
 id: adaptive5-plan
+# Only entered on explicit request. Generation uses the exact checked selection.
 inputs:
   agent: ${{ inputs.agent }}
   session: ${{ inputs.session }}
-  title: ${{ inputs.title }}
-  files: ${{ inputs.files }}
-  summary: ${{ inputs.summary }}
+  view: ${{ inputs.view }}
 sequence:
+- id: generate
+  include: ./questions.yaml
+  inputs:
+    files: ${{ inputs.view.files }}
 - id: alignment
+  when: size(sequence.generate.outputs.questions)>0
   include: ./review.yaml
   inputs:
-    title: ${{ inputs.title }}
-    summary: ${{ inputs.summary }}
-    files: ${{ inputs.files }}
-    # Cortex recognizes a planning interview by its single send action.
+    title: ${{ inputs.view.title }}
+    summary: ${{ inputs.view.?original_summary.orValue(inputs.view.summary) }}
+    files: ${{ inputs.view.files }}
     directions: [{id: send, label: Submit}]
     agent: ${{ inputs.agent }}
     session: ${{ inputs.session }}
     prefix: plan/
-    askme: true
+    questions: ${{ sequence.generate.outputs.questions }}
 vars:
   # Re-evaluate dependencies after edits. Hidden, stale choices are not answers.
   transcript: |-
@@ -34,8 +37,16 @@ vars:
        else . end) |
     (.lines + ["## Additional feedback", $reply.feedback]) | join("\n\n")
 outputs:
-  upgrade: ${{ sequence.alignment.outputs.upgrade }}
-  session: ${{ sequence.alignment.outputs.session }}
-  documents: >-
-    ${{ jq([sequence.alignment.outputs.request.documents,{'plan/qa.md':{'kind':'value','format':'text','name':'plan/qa.md',
-      'value':jq([sequence.alignment.outputs.request,sequence.alignment.outputs.reply],vars.transcript)} }], 'add') }}
+  answered: ${{ has(sequence.alignment) }}
+  session: ${{ sequence.?alignment.outputs.session.orValue(inputs.session) }}
+  upgrade: ${{ sequence.?alignment.outputs.upgrade.orValue(false) }}
+  view: >-
+    ${{ jq([inputs.view,sequence.generate.outputs.failed,has(sequence.alignment),sequence.?alignment.outputs.receipt.orValue({}),sequence.?alignment.outputs.reply.orValue({}),
+    has(sequence.alignment) ? jq([sequence.alignment.outputs.request,sequence.alignment.outputs.reply],vars.transcript) : ''],
+    '.[0] + (if .[2] then {conversation:(.[0].conversation + [{role:"human",direction:"send",text:.[5],
+    receipt:.[3],attachments:.[4].attachments}])} else {summary:((if .[1] then "AskMe could not generate questions. Reply directly or try again."
+    else "AskMe found no questions. You can still respond to the plan." end)+"\n\n"+(.[0].original_summary//.[0].summary)),
+    original_summary:(.[0].original_summary//.[0].summary)} end)') }}
+  qa: >-
+    ${{ has(sequence.alignment) ? jq([sequence.alignment.outputs.request,sequence.alignment.outputs.reply],vars.transcript) : '' }}
+  feedback: ${{ sequence.?alignment.outputs.reply.feedback.orValue('') }}

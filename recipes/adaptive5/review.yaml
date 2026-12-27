@@ -8,7 +8,10 @@ inputs:
   primary: ${{ inputs.?primary.orValue('') }}
   agent: ${{ inputs.?agent.orValue({}) }}
   prefix: ${{ inputs.?prefix.orValue('') }}
-  askme: ${{ inputs.?askme.orValue(false) }}
+  prior: ${{ inputs.?prior.orValue({}) }}
+  questions: ${{ inputs.?questions.orValue([]) }}
+  settings: ${{ inputs.?settings.orValue([]) }}
+  upgrade: ${{ inputs.?allow_upgrade.orValue(true) }}
 vars:
   # Translate AskMe's option IDs to review/v2 choices without choosing a subset.
   form: |-
@@ -24,9 +27,11 @@ vars:
           ($q.options | to_entries | map({label:.value.label,value:(.key|tostring)})) + [{label:"Other",value:"other"}])},
         {id:("other"+($id[1:])),label:("Other — "+$q.text),control:"text",effect:"Your answer",
          applies_to:$actions,schema:{type:"string"},value:""}] else . end) |
-    {title:$r.title,question:$docs.summary,revision:1,documents:$docs.files,conversation:[],
-     feedback:{label:"Comment"},settings,
+    {title:$r.title,question:$docs.summary,revision:(($r.prior.revision//0)+1),documents:$docs.files,
+     conversation:($r.prior.conversation//[]),
+     feedback:{label:"Comment"},settings:(.settings+$r.settings),
      directions:[$r.directions[] | {feedback_mode:"optional",allow_attachments:false,continues_review:false} + .]} +
+    (if $r.prior.review_id then {review_id:$r.prior.review_id} else {} end) +
     (if $r.primary!="" then {overview_document_id:$r.primary} else {} end) +
     (if .deps=={} then {} else {question_dependencies:.deps} end)
 sequence:
@@ -38,16 +43,11 @@ sequence:
     prefix: ${{ inputs.prefix }}
     summary: ${{ inputs.summary }}
     files: ${{ inputs.files }}
-- id: questions
-  when: inputs.askme
-  include: ./questions.yaml
-  inputs:
-    files: ${{ sequence.documents.outputs.files }}
 - id: form
   include: ../review-v2.yaml
   inputs:
     request: >-
-      ${{ jq([inputs,sequence.documents.outputs,sequence.?questions.outputs.questions.orValue([])],vars.form) }}
+      ${{ jq([inputs,sequence.documents.outputs,inputs.questions],vars.form) }}
 - id: show
   op: input
   inputs:
@@ -56,7 +56,14 @@ outputs:
   receipt: ${{ sequence.show.outputs.receipt }}
   session: ${{ sequence.documents.outputs.session }}
   upgrade: >-
-    ${{ sequence.show.outputs.receipt.actor.kind=='human' && sequence.show.outputs.response.feedback.matches('^/upgrade([[:space:]]|$)') }}
+    ${{ inputs.upgrade && sequence.show.outputs.receipt.actor.kind=='human' && sequence.show.outputs.response.feedback.matches('^/upgrade([[:space:]]|$)') }}
   reply: >-
-    ${{ jq(sequence.show.outputs,'. as $s | .response | if $s.receipt.actor.kind=="human" then .feedback |= sub("^/upgrade([[:space:]]+|$)";"") else . end') }}
+    ${{ !inputs.upgrade ? sequence.show.outputs.response : jq(sequence.show.outputs,'. as $s | .response | if $s.receipt.actor.kind=="human" then .feedback |= sub("^/upgrade([[:space:]]+|$)";"") else . end') }}
   request: ${{ sequence.form.outputs.form.request }}
+  # Carry only the decision and submitted exchange, never a second copy of the entire form.
+  view: >-
+    ${{ jq([inputs.prior,sequence.form.outputs.form.request,sequence.show.outputs],
+    '. as [$v,$r,$s] | $v + {review_id:$r.review_id,revision:$r.revision,
+    title:$r.title,summary:$r.question,files:$r.documents,
+    conversation:($r.conversation + [{role:"human",direction:$s.response.direction,
+    text:$s.response.feedback,settings:$s.response.settings,receipt:$s.receipt,attachments:$s.response.attachments}])}') }}

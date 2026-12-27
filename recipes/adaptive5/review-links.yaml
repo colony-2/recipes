@@ -8,7 +8,7 @@ inputs:
   summary: ${{ inputs.summary }}
 sequence:
 - id: check_links
-  when: size(inputs.files)>0 || inputs.summary.contains(']') || inputs.summary.contains('<')
+  when: size(inputs.files)>0 || inputs.summary.contains(']') || inputs.summary.contains('<') || inputs.summary.contains('/outbox/') || inputs.summary.contains('/inbox/') || inputs.summary.contains('/worktree/') || inputs.summary.contains('/tmp/') || inputs.summary.contains('file://')
   op: command_execution
   const: true
   execution_needs:
@@ -25,7 +25,7 @@ sequence:
       IDS: ${{ json_stringify(jq(inputs.files,'keys')) }}
     run: |
       python3 - <<'PY'
-      import json, os, posixpath, subprocess
+      import json, os, posixpath, re, subprocess
       from html.parser import HTMLParser
       from pathlib import Path
       from urllib.parse import unquote, urlsplit
@@ -35,6 +35,10 @@ sequence:
       names = set(json.loads(os.environ['IDS']))
       issues = []
       total = count = 0
+
+      # Flag a path used as a citation, including a lone inline code span.
+      # Shell commands and fenced examples can legitimately mention local files.
+      local = re.compile(r'(?<![\w:/])(?:file:///[^\s<>]+|/(?:[^\s<>]+/)?(?:inbox|outbox|worktree)/[^\s<>]+|/(?:tmp|private/tmp|var/tmp)/[^\s<>]+\.(?:md|txt|log|json|html|png|jpg|pdf)\b)')
 
       class Links(HTMLParser):
           def __init__(self, name):
@@ -70,6 +74,13 @@ sequence:
                       return
               if len(issues) < 20:
                   issues.append(f'{self.name or "Summary"} → {link}: {reason}'[:500])
+
+          def handle_data(self, data):
+              if 'pre' in self.ignored or 'script' in self.ignored or 'style' in self.ignored:
+                  return
+              match = local.fullmatch(data.strip()) if 'code' in self.ignored else local.search(data)
+              if match and len(issues) < 20:
+                  issues.append(f'{self.name or "Summary"} → {match[0]}: machine-local citation, use an attachment ID'[:500])
 
           def handle_endtag(self, tag):
               if tag in self.ignored:

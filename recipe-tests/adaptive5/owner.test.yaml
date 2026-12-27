@@ -13,7 +13,7 @@ cases:
           recipes/review-v2.py: ../../recipes/review-v2.py
           recipes/adaptive4/merge-queue: ../../recipes/adaptive4/merge-queue
     responses:
-    - node_path: adaptive5/answer/answer/adaptive5-review/show
+    - node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: done, feedback: '', settings: {}, attachments: []}
   mocks:
@@ -25,7 +25,7 @@ cases:
         outputs: &reply
           status: completed
           output_schema_valid: true
-          response: {outcome: answer, answer: Example.}
+          response: {outcome: answer, ids: [], summary: Example.}
         artifacts: {result/guide.md: Quick start., result/screen.png: Preview., private.md: Notes.}
         effects: &owner
           objects:
@@ -45,7 +45,7 @@ cases:
       size(reviews[0].form.request.documents)==2 && size(outputs.artifact_refs)==2 &&
       outputs.result.documents.map(d,d.document_id)==['result/guide.md','result/screen.png']
   - type: cel_true
-    expr: calls[0].inputs.inputs.prompt.contains('User Sam prompted:\n## Program name\nWhat is this called?')
+    expr: calls[0].inputs.inputs.prompt=='What is this called?' && calls[0].inputs.inputs.env.C2_SUBJECT=='Program name'
   - type: cel_true
     expr: >-
       calls[0].inputs.inputs.instructions.contains('https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/WORKING_IN_C2.md') &&
@@ -61,30 +61,24 @@ cases:
     <<: *runtime
     responses:
     - &ideas
-      node_path: adaptive5/brainstorm_review/brainstorm_review/adaptive5-review/show
+      node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: iterate, feedback: Consider latency., settings: {}, attachments: []}
+      response: {direction: respond, feedback: Consider latency., settings: {}, attachments: []}
     - <<: *ideas
       response: {direction: done, feedback: '', settings: {}, attachments: []}
   mocks:
     ops:
-    - &brainstorm
-      match: *agent
-      behavior:
-        mode: return
-        outputs: {<<: *reply, response: {outcome: brainstorm, answer: null}}
-        effects: *owner
     - &options
       match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {summary: Two choices.}}
+        outputs: {<<: *reply, response: {outcome: brainstorm, ids: [], summary: Two choices.}}
         effects: *owner
         artifacts: {brainstorm/index.md: Choices., brainstorm/detail.md: Supporting details., private.md: Hidden.}
     - match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {summary: Latency favors caching.}}
+        outputs: {<<: *reply, response: {outcome: brainstorm, ids: [], summary: Latency favors caching.}}
         effects: *owner
         artifacts: {brainstorm/index.md: Use caching.}
     - *form
@@ -95,11 +89,9 @@ cases:
       size(reviews)==2 && reviews[0].form.request.overview_document_id=='brainstorm/index.md' &&
       size(reviews[0].form.request.documents)==2 && size(reviews[1].form.request.documents)==1 &&
       outputs.summary=='Latency favors caching.' && size(outputs.result.documents)==1 &&
-      calls[0].inputs.inputs.prompt.contains('Agent catalog prompted:') &&
-      calls.exists(c, c.node_path.endsWith('/read') && c.inputs.inputs.prompt.contains('Consider latency.') &&
-        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/brainstorm') &&
-        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/brainstorm/index.md') &&
-        has(c.inputs.inputs.session))
+      calls[0].inputs.inputs.prompt=='Explore options.' &&
+      calls.exists(c,c.node_path.endsWith('/edit') && c.inputs.inputs.prompt=='Consider latency.' &&
+        c.artifacts['brainstorm/index.md']=='Choices.' && has(c.inputs.inputs.session))
 - id: plan-after-interview
   type: integration_case
   inputs: {title: Notifications, prompt: Help me choose.}
@@ -110,17 +102,22 @@ cases:
     config: {ask_model: fixture-model}
     secrets: {ask_api_key: synthetic-key}
     responses:
-    - node_path: adaptive5/interview_reply/interview_reply/adaptive5-review/show
+    - node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: submit, feedback: Only outages., settings: {}, attachments: []}
+      response: {direction: respond, feedback: Only outages., settings: {}, attachments: []}
+    - &ask
+      node_path: adaptive5/decision/decision/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: askme, feedback: '', settings: {}, attachments: []}
     - &plan_reply
       node_path: adaptive5/plan_alignment/plan_alignment/adaptive5-plan/alignment/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: send, feedback: Urgent only., attachments: [], settings: {q0: '1', q1: other, other1: Work email only.}}
+    - *ask
     - <<: *plan_reply
       response: {direction: send, feedback: Good., attachments: [], settings: {q0: '0', q1: '1'}}
     - &approve
-      node_path: adaptive5/final_review/final_review/adaptive5-review/show
+      node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: merge, feedback: '', settings: {}, attachments: []}
   mocks:
@@ -128,21 +125,15 @@ cases:
     - match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {outcome: interview, answer: null}}
+        outputs: {<<: *reply, response: {outcome: interview, ids: [], summary: "Which events matter?"}}
         effects: *owner
     - match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {summary: "Which events matter?"}}
-        effects: *owner
-    - match: *agent
-      behavior:
-        mode: return
-        outputs: {<<: *reply, response: {summary: Draft.}}
+        outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: Draft.}}
         effects: *owner
         artifacts: {plan/index.md: '[Old draft](old.md)'}
-    - &plan
-      match: *agent
+    - match: *agent
       behavior:
         mode: return
         outputs: {<<: *reply, response: {summary: "Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md)."}}
@@ -152,16 +143,9 @@ cases:
       match: *agent
       behavior:
         mode: return
-        outputs: {<<: *reply, response: {outcome: iterate, summary: Use work email.}}
+        outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: Use work email.}}
         effects: *owner
         artifacts: {plan/index.md: Email outage alerts.}
-    - &aligned
-      match: *agent
-      behavior:
-        mode: return
-        outputs: {<<: *reply, response: {outcome: impl, summary: Use push.}}
-        effects: *owner
-        artifacts: {plan/index.md: Push outage alerts.}
     - &implement
       match: *agent
       behavior: &finished
@@ -169,6 +153,11 @@ cases:
         outputs: {<<: *reply, response: {outcome: complete, ids: [], summary: No edits needed.}}
         effects: *owner
     - *implement
+    - &remember
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Nothing to remember.}}
     - &review
       match: *agent
       behavior:
@@ -185,12 +174,7 @@ cases:
       match: *agent
       behavior:
         <<: *finished
-        outputs: {<<: *reply, response: {outcome: merge, summary: Ready.}}
-    - &remember
-      match: *agent
-      behavior:
-        <<: *finished
-        outputs: {<<: *reply, response: {summary: Nothing to remember.}}
+        outputs: {<<: *reply, response: {outcome: ready, summary: Ready.}}
     - &summary
       match: *agent
       behavior:
@@ -212,7 +196,7 @@ cases:
       behavior:
         mode: return
         outputs:
-          packet:
+          packet: &packet
             schema_version: 1
             packet_id: '1a086c5d601a4b77b59da9d4ea7d7d30'
             exploration:
@@ -243,42 +227,34 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==4 && reviews[0].form.request.directions[0].id=='submit' &&
+      size(reviews)==6 && reviews[0].form.request.directions[0].id=='respond' &&
+      reviews[0].form.request.directions[0].label=='Respond' &&
       reviews[0].form.request.directions[0].feedback_mode=='required' &&
-      [reviews[1].form.request, reviews[2].form.request].all(r,
+      [reviews[2].form.request, reviews[4].form.request].all(r,
         r.directions==[{'id':'send','label':'Submit','feedback_mode':'optional','allow_attachments':false,'continues_review':false}] &&
         r.settings.map(s,s.id)==['q0','other0','q1','other1'] &&
         r.settings.all(s,s.applies_to==['send']) &&
         r.question_dependencies=={'q0':[],'q1':[{'id':'q0','value':'1'}]} &&
         !has(r.overview_document_id)) &&
-      reviews[1].form.request.question=='Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md).' &&
-      'plan/index.md' in reviews[1].form.request.documents && 'plan/tests.md' in reviews[1].form.request.documents &&
-      size(reviews[1].form.request.documents)==2 && size(reviews[2].form.request.documents)==1 &&
-      reviews[2].form.request.question=='Use work email.' && reviews[3].form.request.question=='Already supported.'
+      reviews[2].form.request.question=='Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md).' &&
+      'plan/index.md' in reviews[2].form.request.documents && 'plan/tests.md' in reviews[2].form.request.documents &&
+      size(reviews[2].form.request.documents)==2 && size(reviews[4].form.request.documents)==1 &&
+      reviews[4].form.request.question=='Use work email.' && reviews[5].form.request.question=='Already supported.'
   - type: cel_true
     expr: >-
-      size(calls.filter(c,c.node_path.endsWith('/generate_tree')))==2 &&
-      calls.filter(c,c.node_path.endsWith('/bundle'))[0].artifacts['plan/index.md']=='Alert on outages.' &&
-      calls.filter(c,c.node_path.contains('/iterate_plan/'))[0].inputs.inputs.session==
-        calls.filter(c,c.node_path.endsWith('/repair/adaptive5-turn/read'))[0].outputs.session &&
-      calls.exists(c,c.node_path.contains('/iterate_plan/') &&
-        c.artifacts['plan/qa.md'].contains('Email') && c.artifacts['plan/qa.md'].contains('Work email only.') &&
-        c.artifacts['plan/qa.md'].contains('Urgent only.')) &&
-      calls.exists(c,c.node_path.contains('/iterate_plan/') &&
+      reviews[1].form.request.overview_document_id=='plan/index.md' &&
+      reviews[1].form.request.directions.map(d,d.id)==['respond','askme'] &&
+      reviews[1].form.request.documents==reviews[2].form.request.documents &&
+      reviews[3].form.request.documents==reviews[4].form.request.documents &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Only outages.') &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Urgent only.' &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.endsWith('/repair/adaptive5-turn/read'))[0].outputs.session &&
+        c.artifacts['plan/qa.md'].contains('Email') && c.artifacts['plan/qa.md'].contains('Work email only.')) &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Good.' &&
         c.artifacts['plan/qa.md'].contains('Push') && !c.artifacts['plan/qa.md'].contains('Which sender?')) &&
-      calls.exists(c,c.node_path.contains('/implement/') && c.artifacts['plan/index.md']=='Push outage alerts.' &&
-        !('plan/qa.md' in c.artifacts)) &&
-      outputs.summary.contains('Already supported.')
-  - type: cel_true
-    expr: >-
-      calls.exists(c,c.node_path.contains('/initial_plan/') &&
-        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/plan/index.md')) &&
-      calls.filter(c,c.node_path.contains('/iterate_plan/')).all(c,
-        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/plan/qa.md') &&
-        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/plan/index.md')) &&
-      calls.exists(c,c.node_path.contains('/implement/') &&
-        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_inbox_path+'/plan/') &&
-        c.inputs.inputs.prompt.contains(c.inputs.inputs.artifact_outbox_path+'/requests/'))
+      calls.exists(c,c.node_path.contains('/review/review/') && c.artifacts['plan/index.md']=='Email outage alerts.' &&
+        c.artifacts['c2/scope.json'].contains('Only outages.')) &&
+      size(calls.filter(c,c.node_path.endsWith('/generate_tree')))==2 && outputs.summary.contains('Already supported.')
 - &repair
   id: small-verify-repair
   type: integration_case
@@ -299,31 +275,30 @@ cases:
             - id: inspect
               op: command_execution
               inputs:
-                run: if grep -q done marker.txt; then printf passed; else printf failed; fi
+                run: |
+                  cp marker.txt "{{ context.environment.op.outbox }}/summary.md"
+                  if grep -q done marker.txt; then printf passed; else printf failed; fi
             outputs:
               api_version: c2.build-hook/v1
               status: ${{ sequence.inspect.outputs.stdout }}
               summary: The marker must say done.
-              artifact_refs: {}
+              artifact_refs: ${{ jq(sequence.inspect.artifacts,'with_entries(select(.key=="summary.md"))') }}
   mocks:
     includes: &landing
       root/merge_queue:
       - mode: return
         outputs: {result: {status: passed, summary: Queue confirmed.}}
     ops:
-    - &simple
-      match: *agent
-      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: simple, answer: null}}}
     - &broken
       match: *agent
       behavior:
         <<: *finished
         effects: {<<: *owner, worktree: {marker.txt: WIP}}
     - *implement
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - &repair_marker
       match: *agent
       behavior:
@@ -346,19 +321,18 @@ cases:
   mocks:
     includes: *landing
     ops:
-    - *simple
     - *broken
     - *implement
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - *repair_marker
     - *implement
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - *summary
     - *form
     - *command
@@ -378,19 +352,18 @@ cases:
     - <<: *approve
       actor: {kind: agent, id: reviewer}
     - <<: *approve
-      response: {direction: changes, feedback: Add the date to the marker., settings: {}, attachments: []}
+      response: {direction: respond, feedback: Add the date to the marker., settings: {}, attachments: []}
     - *approve
   mocks:
     includes: *landing
     ops:
-    - *simple
     - *repair_marker
     - match: *agent
       behavior: {<<: *finished, artifacts: {evidence/marker.png: Original.}}
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - match: *agent
       behavior:
         <<: *finished
@@ -418,11 +391,12 @@ cases:
       include_calls[0].inputs.report.title=='Date the marker' &&
       size(calls.filter(c,c.node_path.endsWith('/inspect')))==2 &&
       calls.filter(c,c.node_path.contains('/summarize/')).map(c,c.artifacts['evidence/marker.png'])==['Original.','Revised.'] &&
-      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Add the date to the marker.') &&
+      calls.filter(c,c.node_path.contains('/summarize/')).map(c,c.artifacts['verification/summary.md'])==['done','done today'] &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('Add the date to the marker.') &&
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session &&
         c.artifacts['result/guide.md']=='Original guide.' && c.artifacts['result/marker.png']=='Original.' &&
         !('private.md' in c.artifacts)) &&
-      outputs.summary.startsWith('Dated marker ready.') && outputs.artifact_refs==reviews[2].form.request.documents &&
+      outputs.summary.contains('Dated marker ready.') && outputs.artifact_refs==reviews[2].form.request.documents &&
       size(outputs.artifact_refs)==2 && 'result/dated.md' in outputs.artifact_refs &&
       outputs.artifact_refs['result/marker.png']!=reviews[1].form.request.documents['result/marker.png']
 - id: missing-review
@@ -430,7 +404,7 @@ cases:
   inputs: {prompt: Update the marker.}
   runtime: {<<: *runtime, responses: []}
   mocks:
-    ops: [*simple, *implement, *implement, *remember]
+    ops: [*implement, *implement, *remember, *remember]
   assertions:
   - type: cel_true
     expr: "!calls.exists(c,c.node_path.contains('/address_review/'))"
@@ -441,14 +415,14 @@ cases:
   runtime:
     <<: *runtime
     responses:
-    - node_path: adaptive5/snag/snag/adaptive5-review/show
+    - node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: submit, feedback: Use the public marker., settings: {}, attachments: []}
+      response: {direction: respond, feedback: Use the public marker., settings: {}, attachments: []}
     - *approve
     - &progress
       node_path: adaptive5/retry/retry/adaptive5-retry/ask/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: continue, feedback: Try the narrower fix., settings: {}, attachments: []}
+      response: {direction: respond, feedback: Try the narrower fix., settings: {}, attachments: []}
     - *approve
   mocks:
     includes:
@@ -458,7 +432,6 @@ cases:
       - mode: return
         outputs: {result: {status: passed, summary: Publication confirmed.}}
     ops:
-    - *simple
     - match: *agent
       behavior:
         <<: *finished
@@ -466,6 +439,7 @@ cases:
         outputs: {<<: *reply, response: {outcome: snag, ids: [], summary: "Public or private marker? I suggest public."}}
     - *implement
     - *implement
+    - *remember
     - *review
     - *address
     - match: *agent
@@ -474,7 +448,6 @@ cases:
         outputs: {<<: *reply, response: {outcome: changes, summary: Check the newline again.}}
     - *address
     - *resolve
-    - *remember
     - *implement
     - *summary
     - &report
@@ -497,20 +470,20 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==4 && reviews[0].form.request.question.contains('I suggest public.') && size(reviews[0].form.request.documents)==1 &&
+      reviews[0].form.request.directions[0].label=='Respond' && reviews[0].form.request.directions[0].feedback_mode=='required' &&
       reviews[2].form.request.question.contains('checks still fail') && size(reviews[2].form.request.documents)==1 &&
-      reviews[1].node_path.contains('/final_review/') && reviews[3].node_path.contains('/final_review/') &&
+      reviews[1].node_path.contains('/decision/') && reviews[3].node_path.contains('/decision/') &&
       reviews[1].request_id!=reviews[3].request_id &&
-      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Use the public marker.') && c.artifacts['evidence/example.png']=='Example.') &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('Use the public marker.') && c.artifacts['evidence/example.png']=='Example.') &&
       calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Check the newline again.')) &&
       calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('Conflicting upstream edit.')) &&
-      calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('combined check failed')) &&
       size(calls.filter(c,c.op=='rebase'))==3 && outputs.summary.contains('Publication confirmed.')
   - type: cel_true
     expr: >-
       calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('combined check failed') &&
         c.inputs.inputs.prompt.contains('Conflicting upstream edit.') && c.inputs.inputs.prompt.contains('Check the newline again.') &&
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session) &&
-      calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('Try the narrower fix.') &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Try the narrower fix.' && c.artifacts['result/progress.md']=='Observations.' &&
         !c.inputs.inputs.prompt.contains('The checks still fail.') &&
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session &&
         c.inputs.inputs.session!=calls.filter(t,t.node_path.contains('/report/'))[0].outputs.session) &&
@@ -525,7 +498,6 @@ cases:
       response: {direction: stop, feedback: Wait for the new design., settings: {}, attachments: []}
   mocks:
     ops:
-    - *simple
     - &again
       match: *agent
       behavior:
@@ -540,18 +512,18 @@ cases:
       size(reviews)==1 && outputs.withdrawal.status=='withdrawn' && outputs.withdrawal.source.receipt.actor.id=='Sam' &&
       outputs.summary.contains('Stopped by the requester') && outputs.summary.contains('Wait for the new design.') &&
       size(outputs.artifact_refs)==1 && outputs.merge==null && outputs.publication==null &&
-      size(calls.filter(c,c.node_path.contains('/implement/')))==1 &&
+      size(calls.filter(c,c.node_path.contains('/owner/')))==1 &&
       !calls.exists(c,c.op=='recipes.run' || c.node_path.contains('/clean/'))
-- id: repeat-review-from-original-checkpoints
+- id: progress-feedback-resumes-before-report
   type: integration_case
   inputs: {prompt: Fix the marker., retry_limit: 1}
   runtime: {<<: *runtime, responses: [*progress, *approve]}
   mocks:
     includes: *landing
     ops:
-    - *simple
     - *implement
     - *implement
+    - *remember
     - *review
     - *address
     - match: *agent
@@ -559,9 +531,12 @@ cases:
         <<: *finished
         outputs: {<<: *reply, response: {outcome: changes, summary: Missing a newline.}}
     - *report
+    - *implement
+    - *implement
+    - *remember
+    - *review
     - *address
     - *resolve
-    - *remember
     - *summary
     - *form
     - *command
@@ -570,95 +545,9 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==2 && outputs.summary.contains('Queue confirmed.') &&
-      calls.filter(c,c.node_path.contains('/address_review/'))[1].inputs.inputs.prompt.contains('Try the narrower fix.') &&
-      calls.filter(c,c.node_path.contains('/address_review/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/address_review/'))[0].outputs.session &&
-      calls.filter(c,c.node_path.contains('/resolve_review/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/resolve_review/'))[0].outputs.session
-- id: brainstorm-to-plan-with-dependency
-  type: integration_case
-  inputs: {prompt: Explore alerting.}
-  runtime:
-    <<: *planning
-    cells:
-      root:
-        files: {README.md: Example project.}
-        file_sources:
-          recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
-          recipes/review-v2.py: ../../recipes/review-v2.py
-      events: {files: {README.md: Events.}}
-    responses:
-    - <<: *ideas
-      response: {direction: actionable, feedback: Choose fast alerts., settings: {}, attachments: []}
-    - *plan_reply
-    - *approve
-  mocks:
-    includes: *landing
-    ops:
-    - *brainstorm
-    - *options
-    - *plan
-    - *aligned
-    - match: *agent
-      behavior:
-        <<: *finished
-        outputs: {<<: *reply, response: {outcome: wait, summary: Need the events feed., ids: [feed]}}
-        artifacts:
-          requests/feed.md: |
-            ---
-            id: feed
-            title: Add events feed
-            type: feature
-            need: now
-            cell: events
-            ---
-            Publish outages.
-    - match: *agent
-      behavior:
-        <<: *finished
-        outputs: {<<: *reply, response: {outcome: concerns, summary: Already available in the stream.}}
-    - match: *agent
-      behavior:
-        <<: *finished
-        outputs: {<<: *reply, response: {outcome: revise, summary: Only gaps., request: Add missing outage timestamps.}}
-    - match: *agent
-      behavior:
-        <<: *finished
-        outputs: {<<: *reply, response: {outcome: agree, summary: Valid gap.}}
-    - *implement
-    - *implement
-    - *review
-    - *address
-    - *resolve
-    - *remember
-    - *summary
-    - *form
-    - *generate
-    - *command
-    - *rebase
-    - match: {op: recipes.run}
-      behavior: {mode: return, outputs: {job_ids: [events-job]}}
-    - match: {op: recipe.await_result_soft}
-      behavior: {mode: return, outputs: {job_id: events-job, status: completed, outputs: {summary: Feed is ready.}}}
-  assertions:
-  - type: cel_true
-    expr: >-
-      calls.exists(c,c.node_path.contains('/initial_plan/') && c.artifacts['brainstorm/index.md']=='Choices.' &&
-        c.inputs.inputs.prompt.contains('Choose fast alerts.')) &&
-      calls.exists(c,c.node_path.contains('/implement/') && c.inputs.inputs.prompt.contains('Feed is ready.') &&
-        has(c.inputs.inputs.session) && c.artifacts['plan/index.md']=='Push outage alerts.') &&
-      outputs.children.feed.job=='events-job' && outputs.children.feed.status=='completed'
-  - type: cel_true
-    expr: >-
-      size(calls.filter(c,c.node_path.contains('/target/')))==2 &&
-      calls.filter(c,c.node_path.contains('/target/')).all(c,c.cell=='events' && c.job_id==calls[0].job_id) &&
-      !has(calls.filter(c,c.node_path.contains('/target/'))[0].inputs.inputs.session) &&
-      calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/target/'))[0].outputs.session &&
-      calls.filter(c,c.node_path.contains('/target/'))[1].artifacts['request.md']=='Add missing outage timestamps.' &&
-      calls.filter(c,c.node_path.contains('/respond/'))[0].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[0].outputs.session &&
-      calls.filter(c,c.node_path.contains('/implement/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/respond/'))[0].outputs.session &&
-      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt.contains('Add missing outage timestamps.') &&
-        c.inputs.recipes[0].inputs.resume.next=='initial_plan' &&
-        c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/'))[1].outputs.session &&
-        c.inputs.recipes[0].inputs.resume.session!=calls.filter(t,t.node_path.contains('/respond/'))[0].outputs.session)
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.prompt=='Try the narrower fix.' &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/address_review/'))[0].outputs.session &&
+      size(calls.filter(c,c.node_path.contains('/review/review/')))==2
 - id: direct-plan-missing-index
   type: integration_case
   inputs: {prompt: Set up search.}
@@ -667,12 +556,11 @@ cases:
     ops:
     - &choose_plan
       match: *agent
-      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: plan, answer: null}}}
-    - *remember
+      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: plan, summary: Missing plan., ids: []}}}
   assertions:
   - type: cel_true
     expr: >-
-      calls.exists(c,c.node_path.contains('/initial_plan/') && c.inputs.inputs.prompt.contains('## Set up search.')) &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Set up search.') &&
       !calls.exists(c,c.node_path.endsWith('/generate_tree')) && size(reviews)==0
   expect_error: Missing outbox/plan/index.md
 - id: reset-after-progress-review
@@ -685,15 +573,15 @@ cases:
     - <<: *progress
       response: {direction: stop, feedback: Revisit next month., settings: {}, attachments: []}
   mocks:
-    ops: [*simple, *again, *again, *report, *again, *again, *report, *form, *command]
+    ops: [*again, *again, *report, *again, *again, *report, *form, *command]
   assertions:
   - type: cel_true
     expr: >-
       size(reviews)==2 && outputs.withdrawal.status=='withdrawn' &&
-      size(calls.filter(c,c.node_path.contains('/implement/')))==4 &&
-      calls.filter(c,c.node_path.contains('/implement/'))[2].inputs.inputs.prompt.contains('Try the narrower fix.') &&
-      calls.filter(c,c.node_path.contains('/implement/'))[2].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[1].outputs.session &&
-      calls.filter(c,c.node_path.contains('/report/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/implement/'))[3].outputs.session
+      size(calls.filter(c,c.node_path.contains('/owner/')))==4 &&
+      calls.filter(c,c.node_path.contains('/owner/'))[2].inputs.inputs.prompt.contains('Try the narrower fix.') &&
+      calls.filter(c,c.node_path.contains('/owner/'))[2].inputs.inputs.session==calls.filter(c,c.node_path.contains('/owner/'))[1].outputs.session &&
+      calls.filter(c,c.node_path.contains('/report/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/owner/'))[3].outputs.session
 - id: repair-answer-before-review
   type: integration_case
   inputs: {prompt: "How do I use it?", model: fixture}
@@ -703,7 +591,7 @@ cases:
     - match: *agent
       behavior:
         <<: *finished
-        outputs: {<<: *reply, response: {outcome: answer, answer: '[Draft](result/draft.md)'}}
+        outputs: {<<: *reply, response: {outcome: answer, ids: [], summary: '[Draft](result/draft.md)'}}
         artifacts: {result/index.md: '![Example](missing.png)', result/help.md: Help., private.md: Secrets.}
     - match: *agent
       behavior:
@@ -730,14 +618,13 @@ cases:
   runtime: {<<: *planning, responses: []}
   mocks:
     ops:
-    - *choose_plan
-    - &missing
-      match: *agent
+    - match: *agent
       behavior:
         <<: *finished
-        outputs: {<<: *reply, response: {summary: See plan.}}
+        outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: See plan.}}
         artifacts: {plan/index.md: '[Instructions](install.md)'}
-    - *missing
+    - match: *agent
+      behavior: {<<: *finished, outputs: {<<: *reply, response: {summary: Instructions still missing.}}}
     - *command
   assertions:
   - type: cel_true
@@ -752,13 +639,12 @@ cases:
   runtime: {<<: *runtime, responses: []}
   mocks:
     ops:
-    - *simple
     - *implement
     - *implement
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - match: *agent
       behavior:
         <<: *finished
@@ -782,7 +668,7 @@ cases:
     - *approve
     - *approve
     - <<: *progress
-      response: {direction: continue, feedback: '', settings: {}, attachments: []}
+      response: {direction: respond, feedback: Refresh the upstream branch., settings: {}, attachments: []}
     - *approve
   mocks:
     includes:
@@ -795,17 +681,17 @@ cases:
       - mode: return
         outputs: {result: {status: passed, summary: Publication confirmed.}}
     ops:
-    - *simple
     - *repair_marker
     - *implement
+    - *remember
     - *review
     - *address
     - *resolve
-    - *remember
     - *summary
     - *summary
     - *summary
     - *report
+    - *implement
     - *summary
     - *form
     - *command
@@ -818,7 +704,9 @@ cases:
       size(calls.filter(c,c.node_path.endsWith('/inspect')))==4 &&
       !calls.exists(c,c.node_path.contains('/address_issue/')) &&
       size(reviews)==5 && reviews[3].node_path.contains('/retry/') &&
-      reviews[4].node_path.contains('/final_review/') &&
+      reviews[3].form.request.directions.map(d,d.id)==['respond','stop'] &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Refresh the upstream branch.') &&
+      reviews[4].node_path.contains('/decision/') &&
       calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('Receiver failed before merge.')) &&
       outputs.summary.contains('Publication confirmed.')
 - <<: *repair
@@ -844,7 +732,7 @@ cases:
       - *uncertain
       - mode: return
         outputs: {result: {status: passed, summary: Publication confirmed.}}
-    ops: [*simple, *repair_marker, *implement, *review, *address, *resolve, *remember, *summary, *form, *command, *rebase]
+    ops: [*repair_marker, *implement, *remember, *review, *address, *resolve, *summary, *form, *command, *rebase]
   assertions:
   - type: cel_true
     expr: >-
@@ -856,3 +744,297 @@ cases:
       include_calls.map(c,c.inputs.repair_job)==['','','replacement'] &&
       size(include_calls[0].inputs.pending)==0 && include_calls[1].inputs.pending==include_calls[2].inputs.pending &&
       include_calls[2].inputs.pending.history.receiver.job_id=='original' && include_calls[2].inputs.pending.candidate.changeid=='example'
+- id: merge-question-keeps-candidate
+  type: integration_case
+  inputs: {title: Replay, prompt: Fix replay.}
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - <<: *approve
+      response: {direction: respond, feedback: 'What does “proves ownership” mean?', settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops:
+    - *repair_marker
+    - *implement
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *summary
+    - &explain
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: answer, ids: [], summary: Only the producer can supply the record.}}
+    - *form
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[0].form.request.review_id==reviews[1].form.request.review_id &&
+      reviews[1].form.request.conversation.map(t,t.text)==['What does “proves ownership” mean?','Only the producer can supply the record.'] &&
+      reviews[1].form.request.directions.map(d,d.id)==['respond','merge'] &&
+      reviews[0].form.request.documents==reviews[1].form.request.documents &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==1 &&
+      size(calls.filter(c,c.node_path.contains('/remember/')))==1 &&
+      calls.filter(c,c.node_path.contains('/owner/')).map(c,c.inputs.inputs.prompt)==['Fix replay.','What does “proves ownership” mean?'] &&
+      size(include_calls)==1 && include_calls[0].inputs.report.title=='Alerts'
+- &recover
+  id: askme-failure-keeps-plan
+  type: integration_case
+  inputs: {prompt: Draft a plan.}
+  runtime: &fallback
+    <<: *planning
+    responses:
+    - *ask
+    - &why
+      <<: *ask
+      response: {direction: respond, feedback: 'Why this approach?', settings: {}, attachments: []}
+    - <<: *ask
+      response: {direction: respond, feedback: Proceed., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops:
+    - &plan
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: "Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md)."}}
+        effects: *owner
+        artifacts: {plan/index.md: Alert on outages., plan/tests.md: Check mail., private.txt: Hidden.}
+    - match: {selector: *question_set}
+      behavior: {mode: fail, error: {message: Invalid response after repair.}}
+    - *explain
+    - *implement
+    - *implement
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *summary
+    - *command
+    - *form
+    - *rebase
+  assertions: &restored
+  - type: cel_true
+    expr: >-
+      reviews[1].form.request.question.contains('AskMe') &&
+      reviews[1].form.request.directions.map(d,d.id)==['respond','askme'] &&
+      reviews[1].form.request.review_id==reviews[2].form.request.review_id &&
+      reviews[0].form.request.documents==reviews[2].form.request.documents &&
+      reviews[2].form.request.conversation.exists(t,t.role=='agent' && t.text=='Only the producer can supply the record.') &&
+      size(calls.filter(c,c.node_path.endsWith('/generate_tree')))==1 &&
+      calls.filter(c,c.node_path.contains('/owner/')).map(c,c.inputs.inputs.prompt)==['Draft a plan.','Why this approach?','Proceed.']
+- <<: *recover
+  id: askme-empty-keeps-plan
+  mocks:
+    includes: *landing
+    ops:
+    - *plan
+    - match: {selector: *question_set}
+      behavior: {mode: return, outputs: {packet: {<<: *packet, questions: []}}}
+    - *explain
+    - *implement
+    - *implement
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *summary
+    - *command
+    - *form
+    - *rebase
+- id: plan-without-askme-configuration
+  type: integration_case
+  inputs: {prompt: Draft a plan.}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *why
+      response: {direction: respond, feedback: 'What does AskMe do?', settings: {}, attachments: []}
+    - <<: *why
+      response: {direction: respond, feedback: Go ahead., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops: [*plan, *explain, *implement, *implement, *remember, *review, *address, *resolve, *summary, *command, *form, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      !calls.exists(c,c.node_path.endsWith('/generate_tree') || c.node_path.endsWith('/bundle')) &&
+      reviews[0].form.request.documents==reviews[1].form.request.documents &&
+      calls.filter(c,c.node_path.contains('/owner/')).map(c,c.inputs.inputs.prompt)==['Draft a plan.','What does AskMe do?','Go ahead.']
+- id: typed-askme-request
+  type: integration_case
+  inputs: {prompt: Draft a plan.}
+  runtime:
+    <<: *planning
+    responses:
+    - <<: *why
+      response: {direction: respond, feedback: Generate AskMe questions., settings: {}, attachments: []}
+    - <<: *plan_reply
+      response: {direction: send, feedback: '', settings: {q0: other, other0: 'Why email?'}, attachments: []}
+    - <<: *why
+      response: {direction: respond, feedback: Go ahead., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops:
+    - *plan
+    - match: *agent
+      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: askme, ids: [], summary: Generating.}}}
+    - *generate
+    - *explain
+    - *implement
+    - *implement
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *summary
+    - *command
+    - *form
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.endsWith('/generate_tree')))==1 &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('Why email?') &&
+        !c.inputs.inputs.prompt.contains('Which sender?')) &&
+      reviews[0].form.request.documents==reviews[1].form.request.documents &&
+      reviews[2].form.request.conversation.exists(t,t.role=='agent') &&
+      reviews[2].form.request.conversation.exists(t,t.role=='human' && t.text.contains('Why email?') && !t.text.contains('Which sender?'))
+- id: agreed-creation-uses-root-once
+  type: integration_case
+  inputs: {prompt: Plan the new operation.}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *why
+      response: {direction: respond, feedback: Send the brief to root., settings: {}, attachments: []}
+    - <<: *approve
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: Root needs to create the missing cell.}}
+        artifacts: {plan/index.md: Proposed owner., plan/cell-creation.md: Missing operation cell., plan/notes.md: Private to the planning discussion.}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: provision, ids: [], summary: Request creation.}}
+    - match: {op: recipes.run}
+      behavior: {mode: return, outputs: {job_ids: [create-operation]}}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {job_id: create-operation, status: completed, outputs: {disposition: created, created_cells: [{cell: operation, revision: abc}]}}}
+    - *explain
+    - *command
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.op=='recipes.run'))==1 &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='root' &&
+        c.inputs.recipes[0].name.contains('//create.yaml@') && size(c.inputs.recipes[0].inputs.documents)==1 &&
+        c.inputs.recipes[0].inputs.prompt=='Send the brief to root.') &&
+      calls.exists(c,c.node_path.contains('/owner/') && 'c2/creation.json' in c.artifacts &&
+        c.artifacts['c2/creation.json'].contains('create-operation') && c.artifacts['plan/index.md']=='Proposed owner.') &&
+      !calls.exists(c,c.node_path.contains('/target/'))
+- <<: *recover
+  id: askme-request-without-key
+  runtime: {<<: *fallback, secrets: {}}
+  assertions: *restored
+- id: answer-follow-up
+  type: integration_case
+  inputs: {title: 'What is this called?', prompt: '', requester_cell: storage}
+  runtime:
+    <<: *runtime
+    responses:
+    - *why
+    - <<: *why
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops: [*turn, *explain, *form, *command]
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls[0].inputs.inputs.prompt=='What is this called?' &&
+      calls[0].inputs.inputs.env.C2_SUBJECT=='' &&
+      reviews[0].form.request.review_id==reviews[1].form.request.review_id &&
+      reviews[1].form.request.conversation[0].text=='Why this approach?' &&
+      outputs.summary.contains('Only the producer can supply the record.') &&
+      !calls.exists(c,c.node_path.contains('/review/review/') || c.node_path.contains('/clean/'))
+- id: question-at-retry-keeps-report-and-can-stop
+  type: integration_case
+  inputs: {prompt: Fix the marker., retry_limit: 1}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *progress
+      response: {direction: respond, feedback: 'What failed?', settings: {}, attachments: []}
+    - <<: *why
+      response: {direction: stop, feedback: '', settings: {}, attachments: []}
+  mocks: {ops: [*again, *report, *explain, *form, *command]}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[0].form.request.review_id==reviews[1].form.request.review_id &&
+      reviews[1].form.request.documents==reviews[0].form.request.documents &&
+      reviews[1].form.request.conversation[0].text=='What failed?' &&
+      outputs.withdrawal.status=='withdrawn' && size(calls.filter(c,c.node_path.contains('/report/')))==1 &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.prompt=='What failed?' &&
+      !calls.exists(c,c.node_path.contains('/address_issue/') || c.node_path.contains('/clean/'))
+- id: brainstorm-question-then-plan-without-an-interview
+  type: integration_case
+  inputs: {title: Search, prompt: Explore options.}
+  runtime:
+    <<: *runtime
+    responses:
+    - *why
+    - <<: *why
+      response: {direction: respond, feedback: Plan the first option., settings: {}, attachments: []}
+    - <<: *why
+      response: {direction: respond, feedback: Implement it., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops: [*options, *explain, *plan, *implement, *implement, *remember, *review, *address, *resolve, *summary, *form, *command, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      reviews[0].form.request.review_id==reviews[1].form.request.review_id &&
+      reviews[0].form.request.documents==reviews[1].form.request.documents &&
+      reviews[1].form.request.review_id!=reviews[2].form.request.review_id &&
+      reviews[2].form.request.overview_document_id=='plan/index.md' &&
+      calls.filter(c,c.node_path.contains('/owner/')).map(c,c.inputs.inputs.prompt)==
+        ['Explore options.','Why this approach?','Plan the first option.','Implement it.'] &&
+      !calls.exists(c,c.node_path.endsWith('/generate_tree'))
+- id: cancel-while-generating-questions
+  type: integration_case
+  inputs: {prompt: Draft a plan.}
+  runtime:
+    <<: *planning
+    responses: [*ask]
+    controls:
+      barriers:
+      - id: generating
+        match:
+          selector: *question_set
+          node_path: adaptive5/plan_alignment/plan_alignment/adaptive5-plan/generate/adaptive5-questions/generate_tree
+          cell: root
+          occurrence: 1
+          attempt: 1
+        error: Cancel before output.
+      actions: [{on: generating.entered, do: cancel_job}]
+  mocks: {ops: [*plan, *form, *command]}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && size(calls.filter(c,c.node_path.contains('/owner/')))==1 &&
+      !calls.exists(c,c.node_path.contains('/clean/') || c.op=='recipes.run')

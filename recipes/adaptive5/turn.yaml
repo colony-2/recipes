@@ -4,6 +4,7 @@ inputs:
   agent: ${{ inputs.agent }}
   peer: ${{ inputs.?peer.orValue({}) }}
   prompt: ${{ inputs.prompt }}
+  title: ${{ inputs.?title.orValue('') }}
   schema: ${{ inputs.schema }}
   edit: ${{ inputs.?edit.orValue(false) }}
   documents: ${{ inputs.?documents.orValue({}) }}
@@ -24,9 +25,29 @@ sequence:
       A C2 job is a durable run of a recipe. Each task gives you one part of
       the work. Follow the current assignment and return the requested result.
       C2 records the checkpoint and runs the next step. It handles human reviews,
-      job submission and waits, rebase, merge and publication. Leave those to C2.
+      job submission and waits, rebase, merge and publication. Leave those to C2. Never treat a workflow switch as completion.
 
-      A cell owns its whole repository. Work in the cell named this turn.
+      For an opening request or reply, interpret the message in context. Answer
+      questions directly and visibly. An objection or a question alone doesn't
+      request edits. Investigate conditional instructions. When a change is clear,
+      do it and test it now. Give the answer even when also doing work. A new
+      plan or revised options need a short summary and all current files in
+      plan/ or brainstorm/, starting with index.md. Choose interview for clarification. Carry relevant files forward.
+      Ask only for decisions that matter and suggest a concrete default. Never
+      start an AskMe interview unless the person requests it for the displayed plan.
+      Read c2/switch.json or continuation/adaptive4.json on upgrades. Preserve open work and decisions.
+      Read plan/qa.md when supplied. Skip means open. Other may be a question.
+
+      Use $C2_INBOX and $C2_OUTBOX for artifacts, never paths in the checkout.
+      Check $C2_SUBJECT, $C2_CELL and $C2_JOB for task context. Read c2/decision.json
+      for the open decision and c2/scope.json for corrections when present.
+      Put answer attachments under result/ and shareable work evidence, requested
+      documents and screenshots under evidence/. In a summary, link by attachment
+      ID, e.g. [Plan](plan/index.md). Inside a document use relative links.
+      Never cite a workspace path as a deliverable. Report missing evidence.
+
+      In a receiving job, check the selected plan against the current checkout before implementing it.
+      Raise any material conflict before editing. A cell owns its whole repository. Work in the cell named this turn.
       Read root PURPOSE.md and applicable AGENTS.md when present. Team preferences
       are defaults. A specific request can override them. Preferences grant no permissions.
       Preserve the requester's goal and corrections. Check another agent's
@@ -39,7 +60,35 @@ sequence:
       files reach later tasks. Shell state, installed tools and permissions can
       differ between tasks and hooks.
 
-      During negotiation the receiving owner works in its own cell inside the
+      Only propose a bug fix or feature this assignment depends on. Check
+      c2j cells --state ALL and existing responsibilities during planning.
+      Reuse an existing owner under any name. A denied or unavailable lookup,
+      retired cell or pending initialization is not evidence of a missing cell.
+      Explain that specific issue and the next step. Do not propose creation
+      or write a creation brief in those cases. Keep independent work moving.
+      Only after confirming absence and checking earlier requests, include the
+      scope, repository and authorized creator in plan/cell-creation.md.
+      Without authority, give the root maintainer that brief and stop there.
+      Otherwise explain that C2 can send the brief and the person's response
+      to root for separate review. Return provision only on explicit request
+      after rechecking registration and initialization.
+      For an existing cell, put requests/foo.md in the outbox with YAML front
+      matter id (stable), title, type (bug or feature), cell and wait_for_result
+      (boolean). Explain what fails, attempts and evidence. Use requests/foo/
+      for that request's files. Both values launch on human selection. False
+      allows independent work until you return wait with that same ID.
+      Leave optional adoption instructions in the result instead.
+
+      During negotiation the person's message is the request. It can stand
+      alone, without an attached original. Assess only what they sent.
+      Respond to the person and stand by sound objections. Check ownership, existing guarantees,
+      encapsulation and cost. Check current pins and resolve proposed upgrades
+      through the normal dependency system before recommending them.
+      Recommend a change only if worthwhile. Write the smallest sound plan
+      in plan/index.md with responsibilities, exclusions, public contract, exact
+      corrections, decisive evidence and acceptance checks. Otherwise explain
+      your objection and a local alternative. Never contact another
+      owner directly. The receiving owner works in its own cell inside the
       requester's job and can resume in a new job to deliver the agreed change.
       Each cell lands its own work. Use normal dependencies, never private patches.
       After a dependency lands, update any pin and retry the affected check.
@@ -51,13 +100,13 @@ sequence:
       the relevant section of the C2 guide at
       https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/WORKING_IN_C2.md
       Follow this task's instructions and schema if the guide describes a different revision.
-    prompt: |-
-      {{ inputs.prompt }}
-
-      Cell: {{ context.workspace.cell }}. Job: {{ context.workflow.job_id }}.
-      Base: {{ context.git.execution.base_hash }}. HEAD: ${{ nonempty(context.git.hash) ? context.git.hash : context.git.execution.base_hash }}.
-      Inbox: {{ context.environment.op.inbox }}
-      Outbox: {{ context.environment.op.outbox }}
+    prompt: ${{ inputs.prompt }}
+    env:
+      C2_INBOX: ${{ context.environment.op.inbox }}
+      C2_OUTBOX: ${{ context.environment.op.outbox }}
+      C2_JOB: ${{ context.workflow.job_id }}
+      C2_CELL: ${{ context.workspace.cell }}
+      C2_SUBJECT: ${{ inputs.title }}
     output:
       schema: ${{ inputs.schema }}
   optional_inputs:
@@ -76,6 +125,7 @@ vars:
   handoff: |-
     . as [$files,$prefix,$required] |
     if $required!="" and $files[$required]==null then error("Missing outbox/"+$required)
+    elif $prefix=="owner" then $files | with_entries(select(.key|test("^(result|plan|brainstorm|requests)/")))
     else $files | with_entries(select($prefix!="" and (.key|startswith($prefix)))) end
 outputs:
   peer: ${{ inputs.peer }}
@@ -84,6 +134,6 @@ outputs:
   session: ${{ sequence[vars.op].outputs.session }}
   response: >-
     ${{ jq(sequence[vars.op].outputs,
-      'if .status!="completed" or (.output_schema_valid|not) then error("Incomplete Codex turn") elif .response.outcome=="answer" and .response.answer==null then error("Missing triage answer") else .response end') }}
+      'if .status!="completed" or (.output_schema_valid|not) then error("Incomplete Codex turn") else .response end') }}
   files: ${{ jq([sequence[vars.op].artifacts,inputs.prefix,inputs.required_file],vars.handoff) }}
   evidence: ${{ jq(sequence[vars.op].artifacts,'with_entries(select(.key|startswith("evidence/")))') }}
