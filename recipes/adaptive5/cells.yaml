@@ -36,6 +36,7 @@ state:
       inputs:
         env:
           INBOX: ${{ context.environment.op.inbox }}
+          OUTBOX: ${{ context.environment.op.outbox }}
           REQUESTER: ${{ context.workflow.cell }}
           KNOWN: ${{ json_stringify(inputs.jobs) }}
           WAIT: ${{ json_stringify(inputs.response.?ids.orValue([])) }}
@@ -74,8 +75,14 @@ state:
               if key in new:
                   raise ValueError(f'Duplicate request ID {key}')
               if key not in jobs:
+                  # Keep the proposal beside its relative links. Routing fields
+                  # belong to the job, not the human-readable document.
+                  document = 'requests/' + path.name
+                  proposal = Path(os.environ['OUTBOX']) / document
+                  proposal.parent.mkdir(exist_ok=True)
+                  proposal.write_text(body + '\n')
                   new[key] = dict(id=key, cell=r['cell'], title=r['title'], kind=r['type'],
-                                  body=body, support='requests/'+path.stem+'/')
+                                  document=document, support='requests/'+path.stem+'/')
               if blocking:
                   wait.append(key)
           if (os.environ['OUTCOME']=='wait' and not wait) or set(wait)-jobs.keys()-new.keys():
@@ -104,8 +111,9 @@ state:
         agent: ${{ inputs.agent }}
         limit: ${{ inputs.limit }}
         files: >-
-          ${{ jq([inputs.files,states.next.outputs.pending[0].support],
-          '.[1] as $prefix | .[0] | with_entries(select(.key|startswith($prefix)))') }}
+          ${{ jq([inputs.files,states.read.artifacts,states.next.outputs.pending[0]],
+          '. as [$files,$proposals,$r] | {($r.document):$proposals[$r.document]} +
+          ($files|with_entries(select(.key|startswith($r.support))))') }}
       transitions:
       - {to: submit, when: outputs.send}
       - to: next

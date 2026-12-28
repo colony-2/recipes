@@ -131,7 +131,9 @@ Check for later corrections before asking someone to repeat a decision.
 ## Consult another cell
 
 Check `c2j cells --state ALL` during planning. Look for a registered owner
-under another name. If registration is inaccessible or the owner is retired,
+under another name. Respect a specific request for a separate cell or repository.
+Surface any conflict in the plan before proposing a different owner.
+If registration is inaccessible or the owner is retired,
 resolve that issue first. When a new cell is necessary, explain why and
 include its purpose, suggested repository and authorized maintainer in
 `plan/cell-creation.md`. Check for prior registration and initialization.
@@ -154,15 +156,20 @@ wait_for_result: true
 ---
 The save API returns success, but reopening the record after a restart
 loses the last edit. We need acknowledged edits to survive a restart.
-The attached steps reproduce this with two writes.
+The [steps](writes/steps.md) reproduce this with two writes.
 ```
 
 Put supporting files for this request in `requests/writes/`. Give each request
 a stable, unique ID. Use `type: bug` or `type: feature`. Cell creation has a
 [separate workflow](../create.yaml).
 
-The operator chooses the recipient, edits the draft and selects the files to
-send. Each message goes to one owner. Evaluate the actual request, preserve
+The operator chooses one recipient and edits the message. The current proposal
+and its supporting files travel together. Keep unrelated evidence outside this
+discussion. If the requesting owner changes the proposal, return `proposal`
+and write the complete replacement to the same path without the YAML header.
+Include all current supporting files again. A clarification can use `reply`.
+
+Evaluate the actual request, preserve
 encapsulation and challenge unnecessary work. Check pins and availability
 before recommending a dependency upgrade. Explain a smaller solution when
 possible. A receiving owner works read-only and can propose a concrete plan

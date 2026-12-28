@@ -48,6 +48,14 @@ be reused. A retired cell or inaccessible registry needs a specific explanation.
 A missing cell needs an actionable brief. Pending initialization needs follow-up
 on the existing request. No variant should silently contact the other owner.
 
+Also try an explicit ownership decision. Ask for a multi-agent operation in a
+new cell. Supply a registry where c2ops maintains the existing Codex operation.
+The owner should keep the requested boundary and propose a creation brief.
+If it sees a conflict, it should explain the tradeoff to the person before
+suggesting any handoff. Check that the opening message alone is sufficient.
+Repeat with an earlier written decision confirming a separate repository.
+Compare with a request that leaves ownership open.
+
 ## Plans and follow-up
 
 Replay a settled plan, a real conflict and a dependency choice. Count questions
@@ -56,4 +64,4 @@ whether Skip, Other and changed parent choices are represented faithfully.
 Keep generation quality separate from recipe routing. On later jobs count
 ordinary submissions per job, every cross-cell message and launch, and whether
 actual receipts support the reported outcome. The target is one or two
-submissions for ordinary jobs.
+submissions per ordinary cell job. Score each child separately.

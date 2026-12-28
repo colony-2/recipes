@@ -22,6 +22,23 @@ class OperatorForm(unittest.TestCase):
         self.assertEqual(form['request']['directions'][0]['draft'], 'Evaluate this.')
         self.assertNotIn('draft', form['response_schema']['oneOf'][0]['properties'])
 
+    def test_message_context_is_fixed_when_the_form_opens(self):
+        self.direction.update(recipient_cell='storage', draft='', document_ids=['trace.md'])
+        request = dict(self.request, sender_cell='root', settings=[])
+        form = build_form(request)
+        self.assertEqual(form['request_schema']['properties']['sender_cell']['const'], 'root')
+        self.assertEqual(form['request_schema']['properties']['directions']['const'], [self.direction])
+        self.assertNotIn('recipient_cell', form['response_schema']['oneOf'][0]['properties'])
+        for changes in ({'recipient_cell': ''}, {'document_ids': ['private.md']},
+                        {'document_ids': ['trace.md', 'trace.md']}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                build_form(dict(request, directions=[dict(self.direction, **changes)]))
+
+    def test_cell_metadata_cannot_relabel_the_human_sender(self):
+        turn = dict(role='human', direction='ask', receipt={}, text='Check.', attachments=[], sender_cell='root')
+        with self.assertRaisesRegex(ValueError, 'historical sender'):
+            build_form(dict(self.request, conversation=[turn]))
+
     def test_cannot_draft_a_side_effect(self):
         self.direction['feedback_mode'] = 'forbidden'
         with self.assertRaisesRegex(ValueError, 'Draft requires'):

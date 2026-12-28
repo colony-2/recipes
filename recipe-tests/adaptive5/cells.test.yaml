@@ -81,11 +81,25 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==4 && reviews[0].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
-      reviews[0].form.request.directions[0].draft.contains('Keep acknowledged writes') &&
+      reviews[0].form.request.sender_cell=='root' && reviews[0].form.request.overview_document_id=='requests/a.md' &&
+      reviews[0].form.request.directions[0].label=='Send proposal to storage for a plan' &&
+      reviews[0].form.request.directions[0].draft=='Please evaluate the proposal and prepare a plan if you recommend proceeding.' &&
+      reviews[0].form.request.directions[0].recipient_cell=='storage' &&
+      reviews[0].form.request.directions[1].label=='Discuss with root' &&
+      reviews[0].form.request.directions[1].recipient_cell=='root' && reviews[0].form.request.directions[1].draft=='' &&
+      reviews.all(r,size(r.form.request.settings)==0) &&
+      reviews[0].form.request.directions.all(d,d.document_ids==['requests/a.md']) &&
+      reviews[2].form.request.directions.all(d,d.document_ids==['requests/b.md']) &&
+      reviews[1].form.request.sender_cell=='storage' && reviews[1].form.request.directions[0].draft=='' &&
       reviews[1].form.request.directions[2].id=='launch' &&
       reviews[1].form.request.overview_document_id=='plan/index.md' &&
       reviews[1].form.request.review_id==reviews[0].form.request.review_id &&
       reviews[1].form.request.conversation[0].text=='Check durability.' &&
+      reviews[1].form.request.conversation[0].receipt.actor.id=='Sam' &&
+      reviews[1].form.request.conversation[0].recipient_cell=='storage' &&
+      reviews[1].form.request.conversation[1].sender_cell=='storage' &&
+      calls.exists(c,c.node_path.contains('/target/') && c.cell=='storage' &&
+        c.artifacts=={'requests/a.md':'Keep acknowledged writes after a restart.\n'}) &&
       calls.filter(c,c.op=='recipes.run').map(c,c.inputs.recipes[0].cell_name)==['storage','ui'] &&
       calls.filter(c,c.op=='recipes.run').all(c,c.inputs.recipes[0].inputs.resume.next=='implement' &&
         'plan/index.md' in c.inputs.recipes[0].inputs.resume.plan &&
@@ -175,7 +189,14 @@ cases:
       match: *agent
       behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: reply, summary: Already available.}}, artifacts: {}}
     - *accept
-    - *object
+    - &replacement
+      match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: proposal, summary: I revised the request.}}
+        artifacts:
+          requests/a.md: 'Flush writes. See [evidence](a/new.md).'
+          requests/a/new.md: Updated steps.
     - *accept
     - match: *start
       behavior: {mode: return, outputs: {job_ids: [a]}}
@@ -185,6 +206,11 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==5 && size(reviews[2].form.request.directions)==3 && size(reviews[3].form.request.directions)==2 &&
+      reviews[3].form.request.directions[0].label=='Send proposal to storage for a plan' &&
+      reviews[3].form.request.directions[0].document_ids==['requests/a.md','requests/a/new.md'] &&
+      reviews[3].form.request.sender_cell=='root' && reviews[3].form.request.conversation[4].recipient_cell=='root' &&
+      reviews[3].form.request.conversation[5].sender_cell=='root' &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].artifacts=={'requests/a.md':'Flush writes. See [evidence](a/new.md).','requests/a/new.md':'Updated steps.'} &&
       calls.filter(c,c.node_path.contains('/target/')).map(c,c.inputs.inputs.prompt)==['Check durability.','Check flush instead.'] &&
       calls.filter(c,c.node_path.contains('/requester/')).map(c,c.inputs.inputs.prompt)==['Is this necessary?','Would flush solve it?'] &&
       calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/target/'))[0].outputs.session &&
@@ -197,6 +223,8 @@ cases:
     <<: *cells
     responses:
     - <<: *send
+      actor: {kind: agent, id: reviewer}
+    - <<: *send
       response: {direction: ask_requester, feedback: Handle this locally., settings: {}, attachments: []}
   inputs: *disputed
   mocks:
@@ -208,7 +236,9 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==1 && outputs.jobs['storage-fix'].status=='withdrawn' &&
+      size(reviews)==2 && reviews[1].form.request.conversation==[] &&
+      reviews[1].form.request.directions==reviews[0].form.request.directions &&
+      reviews[1].form.request.sender_cell=='root' && outputs.jobs['storage-fix'].status=='withdrawn' &&
       !calls.exists(c,c.op=='recipes.run' || c.op=='recipe.await_result_soft' || c.node_path.contains('/target/'))
 - id: reject-mixed-wait-flags
   type: integration_case
@@ -318,24 +348,46 @@ cases:
   assertions:
   - type: cel_true
     expr: size(calls)==2 && calls[1].inputs.target.job=='a' && size(reviews)==0 && outputs.jobs['storage-fix'].status=='completed'
-- id: child-cannot-use-an-unshared-parent-file
+- id: unrelated-parent-evidence-is-never-sent
   type: integration_case
-  runtime: {<<: *cells, responses: [*requester, *send, *launch]}
-  inputs: *disputed
+  runtime: {<<: *cells, responses: [*send]}
+  inputs:
+    <<: *disputed
+    evidence:
+      evidence/proof.md: {<<: *file, name: evidence/proof.md, value: Private trace.}
   mocks:
     ops:
     - *read
     - *form
     - match: *agent
-      behavior:
-        <<: *accepted
-        outputs: {<<: *reply, response: {outcome: reply, summary: Here is the trace.}}
-        artifacts: {evidence/proof.md: Private trace.}
-    - match: *agent
       behavior: {<<: *accepted, artifacts: {plan/index.md: '[Evidence](../evidence/proof.md)'}}
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==3 && !calls.exists(c,c.op=='recipes.run') &&
-      calls.exists(c,c.node_path.contains('/target/') && (!has(c.artifacts) || size(c.artifacts)==0))
+      size(reviews)==1 && !calls.exists(c,c.op=='recipes.run') &&
+      calls.exists(c,c.node_path.contains('/target/') && !('evidence/proof.md' in c.artifacts))
   expect_error: missing attachment evidence/proof.md
+- id: clarification-keeps-receiving-plan
+  type: integration_case
+  runtime: {<<: *cells, responses: [*send, *requester, *launch]}
+  inputs: *disputed
+  mocks:
+    ops:
+    - *read
+    - *form
+    - *accept
+    - *object
+    - match: *start
+      behavior: {mode: return, outputs: {job_ids: [a]}}
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: a, status: completed}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews[2].form.request.directions[2].label=='Start storage work' &&
+      reviews[2].form.request.sender_cell=='root' &&
+      reviews[2].form.request.documents==reviews[1].form.request.documents &&
+      calls.exists(c,c.node_path.contains('/requester/') && c.artifacts['plan/index.md']=='Verify recovery after restart.') &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt=='Check durability.' &&
+        c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/'))[0].outputs.session &&
+        c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[1].form.request.documents['plan/index.md'])

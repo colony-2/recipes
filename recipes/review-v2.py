@@ -180,6 +180,8 @@ def validate_document(ref):
 
 def validate_request(r):
     require(isinstance(r, dict) and text(r.get('review_id')) and text(r.get('title')) and isinstance(r.get('question'), str), 'Missing review identity, title or question')
+    if 'sender_cell' in r:
+        require(text(r['sender_cell']), 'Invalid sender cell')
     docs = r.get('documents')
     require(isinstance(docs, dict) and all(text(k) for k in docs), 'Invalid documents')
     for ref in docs.values():
@@ -213,6 +215,11 @@ def validate_request(r):
         require(d['feedback_mode'] != 'forbidden' or not d['allow_attachments'], 'Forbidden feedback cannot allow attachments')
         if 'draft' in d:
             require(d['feedback_mode'] == 'required' and isinstance(d['draft'], str), 'Draft requires a written response')
+        if 'recipient_cell' in d or 'document_ids' in d:
+            require(text(d.get('recipient_cell')) and d['feedback_mode'] == 'required', 'Invalid message recipient')
+            include = d.get('document_ids')
+            require(isinstance(include, list) and all(text(k) and k in docs for k in include)
+                    and len(include) == len(set(include)), 'Invalid message documents')
         ids.append(d['id'])
     require(unique(ids), 'Duplicate direction ID')
     settings = r.get('settings', [])
@@ -255,6 +262,10 @@ def validate_request(r):
             validate_document(ref)
         if turn['role'] == 'human':
             require(text(turn.get('direction')) and isinstance(turn.get('receipt'), dict), 'Human needs direction and receipt')
+        if 'sender_cell' in turn:
+            require(turn['role'] == 'agent' and text(turn['sender_cell']), 'Invalid historical sender cell')
+        if 'recipient_cell' in turn:
+            require(turn['role'] == 'human' and text(turn['recipient_cell']), 'Invalid historical recipient cell')
         if 'settings' in turn:
             require(turn['role'] == 'human' and isinstance(turn['settings'], dict) and all(scalar(v) for v in turn['settings'].values()), 'Invalid historical settings')
 

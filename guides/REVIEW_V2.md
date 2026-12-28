@@ -33,15 +33,27 @@ those source files explicitly. No new runtime service is required.
 An ordinary **Respond** direction continues the review. An answer appends to
 the conversation with the same review ID. A material revision starts a fresh
 decision. A direction with required feedback can carry an editable `draft`.
-Only the submitted text is sent. A boolean setting with `document_id` refers
-to a displayed file and starts false. It applies to named message directions.
-Clients keep unsent text and selected files separate by destination. Opening
-a draft never contacts a cell.
+Only the submitted text is sent. Clients keep drafts separate by destination.
+Opening a draft never contacts a cell.
+
+In an Adaptive5 cell discussion, `request.sender_cell` identifies the cell
+presenting the current proposal or reply. Each message direction declares
+`recipient_cell` and `document_ids`. Show those documents as included with
+the message. The recipe sends the current discussion files automatically.
+Older forms may offer individual file settings with `document_id`.
+
+History records `sender_cell` on agent turns and `recipient_cell` on human
+turns. The authenticated submitter stays in `receipt.actor`. Routing comes
+from the displayed direction. The response cannot override it. Historical
+attachments keep their producer keys and use per-turn names so a revision
+can reuse the original path.
 
 ## Adaptive5 plan alignment
 
-First show the summary and `plan/index.md` with **Respond** and **Generate
-AskMe questions**. Only on request does the [review helper](../recipes/adaptive5/review.yaml)
+Show the summary and `plan/index.md` with **Respond**, **Proceed to
+implementation** and **Generate AskMe questions**. Proceed takes the current
+plan straight to the owner for implementation and testing. Merge remains a
+separate decision. Only on request does the [review helper](../recipes/adaptive5/review.yaml)
 map AskMe options and dependencies to form settings on the same documents.
 Cortex recognizes the interview by a single `send` direction (labelled **Submit**)
 with optional feedback and no uploads or continuation. Each question pairs

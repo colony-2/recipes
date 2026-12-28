@@ -31,6 +31,10 @@ flowchart TD
     A -->|Respond| O
     O -->|Plan| P[Read the checked plan]
     P -->|Respond| O
+    P -->|Proceed to implementation| I[Same owner implements and tests]
+    I -->|Completed work| R
+    I -->|Dependency| N
+    I -->|Needs direction| O
     P -->|Generate AskMe questions| Q[Guided interview]
     Q -->|Submit| O
     Q -->|Empty or failed| P
@@ -109,6 +113,8 @@ Automatic tasks such as independent review have their own prompts.
 
 **Respond** can ask a question, adjust the plan or request work. The owner
 chooses the activity from the message. No separate classification turn runs.
+**Proceed to implementation** sends the displayed plan to the same owner for
+implementation and testing. It needs no comment. Merge still has its own review.
 **Generate AskMe questions** uses the [displayed plan](plan.yaml) directly.
 The owner receives the active answers in `plan/qa.md` along with the exact
 comment, or the readable Q&A alone. Skip leaves a choice open. Failed or empty
@@ -174,16 +180,21 @@ type: bug
 cell: storage
 wait_for_result: true
 ---
-After a restart the last acknowledged write disappears. See requests/writes/steps.md.
+After a restart the last acknowledged write disappears. See [steps](writes/steps.md).
 ```
 
-Place supporting files in `requests/writes/`. The person reviews the request
-before any contact. **Ask Storage** and **Ask Editor** open separate editable
-drafts in a supporting client. Each send delivers the submitted words and the
-files selected for that recipient. Each owner resumes its own session. The
-receiving owner inspects its repository read-only. Every reply returns to the
-operator. After `negotiation_limit` exchanges (default 3), an unresolved reply
-also offers guidance for ending the discussion.
+Place supporting files in `requests/writes/`. The person sees the proposal
+before any contact. **Send proposal to storage for a plan** opens a short,
+editable request to evaluate the change. **Discuss with root** opens blank
+when root is the requester. Each send delivers the submitted words and the
+current discussion documents to that owner. Other requests and private
+parent evidence stay out. Each owner resumes its own session.
+
+The receiving owner inspects its repository read-only. Every reply returns to
+the person. A clarification from the requesting owner preserves the receiving
+plan. A revised proposal replaces the earlier files and requires a fresh
+assessment. After `negotiation_limit` exchanges (default 3), an unresolved
+reply also offers guidance for ending the discussion.
 
 Only the latest feasible receiving plan enables **Start Storage work**.
 That action resumes the receiving session at implementation with the chosen

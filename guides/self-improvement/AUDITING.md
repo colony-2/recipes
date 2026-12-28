@@ -95,9 +95,11 @@ recipe/runtime versions and distinguish active work from terminal outcomes. A ne
 child on a fixed recipe can still receive a bad handoff from an older parent.
 
 Compare like requests and report denominators. Separate direct answers, small
-changes and work that needed a plan. Count human interactions per job, including
-child jobs that returned to the same person. Report the end-to-end total separately
-from the per-job count. The working target is usually one or two interactions.
+changes and work that needed a plan. The working target is one or two human
+submissions per cell job. Count a submission only in the job that collected it.
+Messages and launch decisions in a parent count there. A child’s merge decision
+counts in the child, even when the same person answers both. Report the
+end-to-end total separately for context. Apply the target to each job individually.
 Flag both an unnecessary interruption and a missed opportunity for alignment.
 
 - Count one submitted AskMe session as one interaction. Record how many questions

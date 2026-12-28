@@ -10,7 +10,7 @@ inputs:
   prefix: ${{ inputs.?prefix.orValue('') }}
   prior: ${{ inputs.?prior.orValue({}) }}
   questions: ${{ inputs.?questions.orValue([]) }}
-  settings: ${{ inputs.?settings.orValue([]) }}
+  sender_cell: ${{ inputs.?sender_cell.orValue('') }}
   upgrade: ${{ inputs.?allow_upgrade.orValue(true) }}
 vars:
   # Translate AskMe's option IDs to review/v2 choices without choosing a subset.
@@ -29,8 +29,10 @@ vars:
          applies_to:$actions,schema:{type:"string"},value:""}] else . end) |
     {title:$r.title,question:$docs.summary,revision:(($r.prior.revision//0)+1),documents:$docs.files,
      conversation:($r.prior.conversation//[]),
-     feedback:{label:"Comment"},settings:(.settings+$r.settings),
-     directions:[$r.directions[] | {feedback_mode:"optional",allow_attachments:false,continues_review:false} + .]} +
+     feedback:{label:"Comment"},settings:.settings,
+     directions:[$r.directions[] | {feedback_mode:"optional",allow_attachments:false,continues_review:false} + . +
+       (if .recipient_cell then {document_ids:($docs.files|keys)} else {} end)]} +
+    (if $r.sender_cell!="" then {sender_cell:$r.sender_cell} else {} end) +
     (if $r.prior.review_id then {review_id:$r.prior.review_id} else {} end) +
     (if $r.primary!="" then {overview_document_id:$r.primary} else {} end) +
     (if .deps=={} then {} else {question_dependencies:.deps} end)
@@ -63,7 +65,10 @@ outputs:
   # Carry only the decision and submitted exchange, never a second copy of the entire form.
   view: >-
     ${{ jq([inputs.prior,sequence.form.outputs.form.request,sequence.show.outputs],
-    '. as [$v,$r,$s] | $v + {review_id:$r.review_id,revision:$r.revision,
+    '. as [$v,$r,$s] | ($r.directions[] | select(.id==$s.response.direction)) as $d |
+    $v + {review_id:$r.review_id,revision:$r.revision,
     title:$r.title,summary:$r.question,files:$r.documents,
     conversation:($r.conversation + [{role:"human",direction:$s.response.direction,
-    text:$s.response.feedback,settings:$s.response.settings,receipt:$s.receipt,attachments:$s.response.attachments}])}') }}
+    text:$s.response.feedback,settings:$s.response.settings,receipt:$s.receipt,attachments:$s.response.attachments}
+    + (if $d.recipient_cell then {recipient_cell:$d.recipient_cell,attachments:[$d.document_ids[] as $id |
+    $r.documents[$id] | .name=("sent-"+($r.revision|tostring)+"/"+$id)]} else {} end)])}') }}

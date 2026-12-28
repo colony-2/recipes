@@ -10,25 +10,14 @@ inputs:
     ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
 vars:
   actions: |-
-    . as [$source,$r,$last] |
-    ($last.summary//$r.body) as $text |
-    [{id:"ask_target",label:("Ask "+$r.cell),feedback_mode:"required",continues_review:true,
-      draft:((if $last.speaker==$r.cell then "Could you clarify this assessment?"
-       elif $last.speaker then $source+" gave this response. Would you revise the plan?"
-       else "We received this "+(if $r.kind=="bug" then "bug report" else "feature request" end)+
-         " from "+$source+". Evaluate the request below. Is it yours to address? Is a change warranted? If so, propose a plan." end)+"\n\n"+$text)},
-     {id:"ask_requester",label:("Ask "+$source),feedback_mode:"required",continues_review:true,
-      draft:((if $last.speaker==$r.cell then $r.cell+" gave this response. Are these adjustments fair?"
-       else "Do we need this change to deliver our work? Can we solve it locally?" end)+"\n\n"+$text)}] +
-    (if $last.ready then [{id:"launch",label:("Start "+$r.cell+" work"),feedback_mode:"forbidden"}] else [] end)
-  # Sharing is opt-in. Older clients can use the standard settings editor.
-  sharing: |-
-    keys | to_entries | map({id:("share"+(.key|tostring)),label:("Send "+.value),
-      document_id:.value,control:"boolean",effect:"Include with this message",
-      applies_to:["ask_target","ask_requester"],schema:{type:"boolean"},value:false})
-  selected: |-
-    . as $form | reduce $form.request.settings[] as $s ({};
-      if $form.reply.settings[$s.id]==true then .[$s.document_id]=$form.request.documents[$s.document_id] else . end)
+    . as [$source,$target,$last] |
+    ($last.speaker!=$target and ($last.ready|not)) as $send |
+    [{id:"ask_target",recipient_cell:$target,feedback_mode:"required",continues_review:true,
+      label:(if $send then "Send proposal to "+$target+" for a plan" else "Discuss with "+$target end),
+      draft:(if $send then "Please evaluate the proposal and prepare a plan if you recommend proceeding." else "" end)},
+     {id:"ask_requester",recipient_cell:$source,feedback_mode:"required",continues_review:true,
+      label:("Discuss with "+$source),draft:""}] +
+    (if $last.ready then [{id:"launch",label:("Start "+$target+" work"),feedback_mode:"forbidden"}] else [] end)
 state:
   initial: operator
   states:
@@ -37,21 +26,24 @@ state:
       inputs:
         allow_upgrade: false
         title: "{{ inputs.source }} and {{ inputs.request.cell }} — {{ inputs.request.title }}"
-        summary: ${{ transition.payload.?summary.orValue(inputs.request.body) }}
+        sender_cell: ${{ transition.payload.?speaker.orValue(inputs.source) }}
+        summary: >-
+          ${{ transition.payload.?summary.orValue(inputs.source+' has a '+(inputs.request.kind=='bug' ? 'bug report' : 'feature request')+
+          ' for '+inputs.request.cell+'. Sending includes the proposal and its supporting files. You can start work once '+inputs.request.cell+' returns a plan.') }}
         files: ${{ transition.payload.?files.orValue(inputs.files) }}
         primary: >-
-          ${{ transition.payload.?ready.orValue(false) ? 'plan/index.md' : '' }}
+          ${{ transition.payload.?ready.orValue(false) ? 'plan/index.md' : inputs.request.document }}
         prior: ${{ transition.payload.?prior.orValue({}) }}
-        directions: ${{ jq([inputs.source,inputs.request,transition.payload],vars.actions) }}
-        settings: ${{ jq(transition.payload.?files.orValue(inputs.files),vars.sharing) }}
+        directions: ${{ jq([inputs.source,inputs.request.cell,transition.payload],vars.actions) }}
       transitions:
       - to: operator
         when: outputs.receipt.actor.kind!='human'
         payload:
           summary: ${{ outputs.request.question }}
+          speaker: ${{ outputs.request.sender_cell }}
           files: ${{ outputs.request.documents }}
-          prior: ${{ outputs.view }}
-          ready: ${{ has(outputs.request.overview_document_id) }}
+          prior: ${{ jq(outputs.view,'del(.conversation[-1])') }}
+          ready: ${{ outputs.request.overview_document_id=='plan/index.md' }}
       - to: launch
         when: outputs.reply.direction=='launch'
       - to: exchange
@@ -59,7 +51,7 @@ state:
         payload:
           target: ${{ outputs.reply.direction=='ask_target' }}
           text: ${{ outputs.reply.feedback }}
-          files: ${{ jq(outputs,vars.selected) }}
+          files: ${{ outputs.request.documents }}
     exchange:
       inputs:
         target: ${{ transition.payload.target }}
@@ -72,6 +64,7 @@ state:
         limit: ${{ inputs.limit }}
         receiver: ${{ state_output('exchange','receiver',{}) }}
         requester: ${{ state_output('exchange','requester',inputs.owner) }}
+        assessment: ${{ state_output('exchange','assessment',{}) }}
         prior: ${{ states.operator.outputs.view }}
       sequence:
       - id: target
@@ -80,6 +73,7 @@ state:
         include: ./turn.yaml
         inputs:
           agent: ${{ inputs.agent }}
+          title: "{{ inputs.source }} — {{ inputs.request.title }}"
           session: ${{ inputs.receiver }}
           documents: ${{ inputs.files }}
           prompt: ${{ inputs.text }}
@@ -99,40 +93,59 @@ state:
           session: ${{ inputs.requester }}
           prompt: ${{ inputs.text }}
           documents: ${{ inputs.files }}
+          prefix: requests/
           schema:
             type: object
             additionalProperties: false
             required: [outcome, summary]
             properties:
-              outcome: {type: string, enum: [reply, drop], description: "Answer the operator. Drop only if they chose local work or waived this dependency."}
+              outcome:
+                type: string
+                enum: [reply, proposal, drop]
+                description: >-
+                  Reply for clarification only. For any change to the proposal return proposal and replace
+                  {{ inputs.request.document }} in the outbox with the full revised Markdown, without front matter.
+                  Include all current supporting files under {{ inputs.request.support }}.
+                  Drop only if the operator chose local work or waived this dependency.
               summary: {type: string, minLength: 1}
       vars:
         op: >-
           ${{ transition.payload.target ? 'target' : 'requester' }}
         speaker: >-
           ${{ transition.payload.target ? inputs.request.cell : inputs.source }}
+        bundle: |-
+          . as [$r,$files,$turn,$target] |
+          (if $target then $files|with_entries(select(.key|startswith("plan/")|not)) else $files end) as $current |
+          if $turn.response.outcome=="proposal" then
+            if $turn.files[$r.document]==null then error("Missing revised proposal "+$r.document) end |
+            $turn.files | with_entries(select(.key==$r.document or (.key|startswith($r.support))))
+          elif $turn.response.outcome=="plan" then
+            if $turn.files["plan/index.md"]==null then error("Missing negotiated plan") end |
+            $current + $turn.files
+          else $current end + $turn.evidence
       outputs:
         turn: ${{ inputs.turn }}
         receiver: ${{ sequence.?target.outputs.session.orValue(inputs.receiver) }}
         requester: ${{ sequence.?requester.outputs.session.orValue(inputs.requester) }}
-        message: ${{ inputs.text }}
-        assessed_head: ${{ sequence[vars.op].outputs.head }}
         speaker: ${{ vars.speaker }}
         summary: >-
           ${{ vars.speaker + ': ' + sequence[vars.op].outputs.response.summary +
-          (int(inputs.turn)%int(inputs.limit)==0 && sequence[vars.op].outputs.response.outcome=='reply'
-          ? '\n\nThe dependency is still open. Ask either owner about the remaining issue or tell '+inputs.source+' to drop the request.' : '') }}
-        ready: ${{ sequence[vars.op].outputs.response.outcome=='plan' }}
+          (int(inputs.turn)%int(inputs.limit)==0 && sequence[vars.op].outputs.response.outcome=='reply' && !has(inputs.assessment.head)
+          ? '\n\nThe dependency is still open. Discuss it with either owner or tell '+inputs.source+' to drop the request.' : '') }}
+        # Only the receiving owner can offer a plan. Clarifying it with the requester
+        # preserves that offer, while replacing the proposal requires a new assessment.
+        assessment: >-
+          ${{ inputs.target ? (sequence.target.outputs.response.outcome=='plan' ?
+          {'head':sequence.target.outputs.head,'message':inputs.text,'summary':sequence.target.outputs.response.summary} : {}) :
+          (sequence.requester.outputs.response.outcome=='reply' ? inputs.assessment : {}) }}
         drop: ${{ sequence[vars.op].outputs.response.outcome=='drop' }}
-        plan: ${{ sequence[vars.op].outputs.files }}
-        evidence: ${{ jq([inputs.files,sequence[vars.op].outputs.evidence],'add|with_entries(select(.key|startswith("plan/")|not))') }}
-        files: >-
-          ${{ jq([inputs.prior.files,sequence[vars.op].outputs],
-          '(if .[1].response.outcome=="plan" then .[0]|with_entries(select(.key|startswith("plan/")|not)) else .[0] end)+.[1].evidence+.[1].files') }}
+        files: ${{ jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.target],vars.bundle) }}
         prior: >-
-          ${{ jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.turn,inputs.files],
-          '. as [$p,$speaker,$t,$turn,$sent] | $p | .conversation[-1].attachments=[$sent[]] | {review_id,revision,conversation:(.conversation +
-          [{role:"agent",text:($speaker+": "+$t.response.summary),attachments:([$t.evidence[], $t.files[]] | map(.name=("round-"+($turn|tostring)+"/"+.name)))}])}') }}
+          ${{ jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.turn,inputs.request],
+          '. as [$p,$speaker,$t,$turn,$r] | $p | {review_id,revision,conversation:(.conversation +
+          [{role:"agent",sender_cell:$speaker,text:($speaker+": "+$t.response.summary),
+          attachments:([$t.evidence[], ($t.files|to_entries[]|select(.key|startswith("plan/") or .==$r.document or startswith($r.support))|.value)] |
+          map(.name=("round-"+($turn|tostring)+"/"+.name)))}])}') }}
       transitions:
       - {to: dropped, when: outputs.drop}
       - to: operator
@@ -142,25 +155,22 @@ state:
           files: ${{ outputs.files }}
           speaker: ${{ outputs.speaker }}
           prior: ${{ outputs.prior }}
-          ready: ${{ outputs.ready }}
+          ready: ${{ has(outputs.assessment.head) }}
     launch:
-      # Validate just what will go to the child. An unshared parent file
-      # cannot satisfy a link in the selected plan.
+      # The reviewed documents are the same snapshot sent to the child.
       include: ./documents.yaml
       inputs:
         summary: ''
-        files: >-
-          ${{ jq([states.exchange.outputs.evidence,states.exchange.outputs.plan],
-          'if .[1]["plan/index.md"] then add else error("Missing negotiated plan") end') }}
+        files: ${{ states.operator.outputs.request.documents }}
     dropped:
       sequence: []
 outputs:
   requester_session: ${{ states.exchange.outputs.requester }}
   target_session: ${{ states.exchange.outputs.receiver }}
   send: ${{ state_exists('launch') }}
-  reason: ${{ states.exchange.outputs.summary }}
-  prompt: ${{ states.exchange.outputs.message }}
-  head: ${{ states.exchange.outputs.assessed_head }}
+  reason: ${{ states.exchange.outputs.assessment.?summary.orValue(states.exchange.outputs.summary) }}
+  prompt: ${{ states.exchange.outputs.assessment.?message.orValue('') }}
+  head: ${{ states.exchange.outputs.assessment.?head.orValue('') }}
   plan: ${{ jq(state_output('launch','files',{}),'with_entries(select(.key|startswith("plan/")))') }}
-  files: ${{ states.exchange.outputs.evidence }}
+  files: ${{ jq(state_output('launch','files',{}),'with_entries(select(.key|startswith("plan/")|not))') }}
   decision: ${{ states.operator.outputs.receipt }}
