@@ -878,7 +878,7 @@ cases:
       response: {direction: respond, feedback: Update the plan to use work email., settings: {}, attachments: []}
     - &proceed
       <<: *ask
-      response: {direction: proceed, feedback: '', settings: {}, attachments: []}
+      response: {direction: proceed, feedback: 'Only implement work email. Test it.', settings: {}, attachments: []}
     - *approve
   mocks:
     includes: *landing
@@ -887,12 +887,12 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==3 && reviews[1].form.request.directions.exists(d,d.id=='proceed' &&
-        d.label=='Proceed to implementation' && d.feedback_mode=='forbidden') &&
+        d.label=='Proceed to implementation' && d.feedback_mode=='required' && d.draft.startsWith('Implement and test')) &&
       reviews[2].form.request.directions.map(d,d.id)==['respond','merge'] &&
       !calls.exists(c,c.node_path.endsWith('/generate_tree')) &&
       calls.filter(c,c.node_path.contains('/owner/'))[2].inputs.inputs.session==calls.filter(c,c.node_path.contains('/owner/'))[1].outputs.session &&
-      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.startsWith('Implement and test') &&
-        !('plan' in c.inputs.inputs.output.schema.properties.outcome.enum) &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Only implement work email. Test it.' &&
+        'answer' in c.inputs.inputs.output.schema.properties.outcome.enum &&
         c.artifacts['plan/index.md']=='Email outage alerts.' && !('plan/tests.md' in c.artifacts)) &&
       calls.exists(c,c.node_path.contains('/review/review/') && c.artifacts['plan/index.md']=='Email outage alerts.')
 - id: typed-askme-request
@@ -935,14 +935,18 @@ cases:
       reviews[0].form.request.documents==reviews[1].form.request.documents &&
       reviews[2].form.request.conversation.exists(t,t.role=='agent') &&
       reviews[2].form.request.conversation.exists(t,t.role=='human' && t.text.contains('Why email?') && !t.text.contains('Which sender?'))
-- id: agreed-creation-uses-root-once
+- id: proceed-through-missing-cell
   type: integration_case
-  inputs: {prompt: Plan the new operation.}
+  inputs: {prompt: Build a new multi-agent op in its own cell.}
   runtime:
     <<: *runtime
     responses:
-    - <<: *why
-      response: {direction: respond, feedback: Send the brief to root., settings: {}, attachments: []}
+    - <<: *proceed
+      response: {direction: proceed, feedback: Prepare the missing cell first., settings: {}, attachments: []}
+    - &create_send
+      node_path: adaptive5/cell_work/cell_work/adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: launch, feedback: Review this cell and preserve c2ops ownership of Codex., settings: {}, attachments: []}
     - <<: *approve
       response: {direction: done, feedback: '', settings: {}, attachments: []}
   mocks:
@@ -952,27 +956,57 @@ cases:
         <<: *finished
         outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: Root needs to create the missing cell.}}
         artifacts: {plan/index.md: Proposed owner., plan/cell-creation.md: Missing operation cell., plan/notes.md: Private to the planning discussion.}
-    - match: *agent
+    - &new_cell
+      match: *agent
       behavior:
         <<: *finished
-        outputs: {<<: *reply, response: {outcome: provision, ids: [], summary: Request creation.}}
+        outputs: {<<: *reply, response: {outcome: wait, ids: [new-op], summary: Need the new cell.}}
+        artifacts:
+          requests/add.md: |
+            ---
+            id: new-op
+            title: New multi-agent operation
+            type: create
+            cell: multi-agent
+            wait_for_result: true
+            ---
+            Review the [boundary](add/PURPOSE.md).
+          requests/add/PURPOSE.md: Own the multi-agent operation.
+          evidence/private.md: Local only.
     - match: {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [create-operation]}}
     - match: {op: recipe.await_result_soft}
-      behavior: {mode: return, outputs: {job_id: create-operation, status: completed, outputs: {disposition: created, created_cells: [{cell: operation, revision: abc}]}}}
+      behavior:
+        mode: return
+        outputs:
+          job_id: create-operation
+          status: completed
+          outputs:
+            disposition: created
+            created_cells: [{cell: multi-agent, revision: abc}]
+            initializations: [{cell: {name: multi-agent}, job_id: init, status: completed, error: ''}]
     - *explain
     - *command
     - *form
   assertions:
   - type: cel_true
     expr: >-
+      reviews[0].form.request.directions[1].draft.contains('PURPOSE.md') &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Prepare the missing cell first.' &&
+        c.artifacts['plan/cell-creation.md']=='Missing operation cell.' && 'wait' in c.inputs.inputs.output.schema.properties.outcome.enum) &&
+      reviews[1].form.request.directions.map(d,d.id)==['launch','ask_requester'] &&
+      reviews[1].form.request.directions[0].recipient_cell=='root' &&
+      reviews[1].form.request.directions[0].draft.contains('multi-agent') &&
+      reviews[1].form.request.directions[0].document_ids==['requests/add.md','requests/add/PURPOSE.md'] &&
       size(calls.filter(c,c.op=='recipes.run'))==1 &&
       calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='root' &&
-        c.inputs.recipes[0].name.contains('//create.yaml@') && size(c.inputs.recipes[0].inputs.documents)==1 &&
-        c.inputs.recipes[0].inputs.prompt=='Send the brief to root.') &&
-      calls.exists(c,c.node_path.contains('/owner/') && 'c2/creation.json' in c.artifacts &&
-        c.artifacts['c2/creation.json'].contains('create-operation') && c.artifacts['plan/index.md']=='Proposed owner.') &&
-      !calls.exists(c,c.node_path.contains('/target/'))
+        c.inputs.recipes[0].name.contains('//create.yaml@') &&
+        c.inputs.recipes[0].inputs.documents==reviews[1].form.request.documents &&
+        c.inputs.recipes[0].inputs.prompt=='Review this cell and preserve c2ops ownership of Codex.') &&
+      outputs.children['new-op'].status=='created' &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('create-operation') &&
+        c.inputs.inputs.prompt.contains('abc') && c.artifacts['plan/index.md']=='Proposed owner.') &&
+      !calls.exists(c,c.node_path.contains('/target/') || c.cell=='multi-agent')
 - <<: *recover
   id: askme-request-without-key
   runtime: {<<: *fallback, secrets: {}}
@@ -1065,3 +1099,85 @@ cases:
     expr: >-
       size(reviews)==1 && size(calls.filter(c,c.node_path.contains('/owner/')))==1 &&
       !calls.exists(c,c.node_path.contains('/clean/') || c.op=='recipes.run')
+- id: edited-proceed-can-ask-a-question
+  type: integration_case
+  inputs: {prompt: Draft a plan.}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *proceed
+      response: {direction: proceed, feedback: 'Why work email?', settings: {}, attachments: []}
+    - <<: *why
+      response: {direction: respond, feedback: Explore both options., settings: {}, attachments: []}
+    - <<: *approve
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops: [*plan, *explain, *options, *command, *form]
+  assertions:
+  - type: cel_true
+    expr: >-
+      reviews[1].form.request.review_id==reviews[0].form.request.review_id &&
+      reviews[1].form.request.conversation[0].text=='Why work email?' &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.prompt=='Why work email?' &&
+      !calls.exists(c,c.op=='recipes.run' || c.node_path.contains('/clean/'))
+- id: revised-creation-needs-current-purpose
+  type: integration_case
+  inputs: {prompt: We need a new operation cell.}
+  runtime:
+    <<: *runtime
+    responses:
+    - &narrow
+      <<: *create_send
+      response: {direction: ask_requester, feedback: Narrow the scope., settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *new_cell
+    - *form
+    - *command
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: proposal, summary: Changed boundary.}}
+        artifacts: {requests/add.md: Own only the OpenAI adapter.}
+  expect_error: Missing revised PURPOSE.md
+  assertions:
+  - {type: cel_true, expr: "size(reviews)==1 && !calls.exists(c,c.op=='recipes.run')"}
+- id: declined-creation-returns-to-requester
+  type: integration_case
+  inputs: {prompt: We need a new operation cell.}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *create_send
+      actor: {kind: agent, id: requester}
+    - *narrow
+    - *create_send
+    - <<: *approve
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *new_cell
+    - *form
+    - *command
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: proposal, summary: Narrowed.}}
+        artifacts:
+          requests/add.md: Limit scope to OpenAI.
+          requests/add/PURPOSE.md: Own only the OpenAI adapter.
+    - match: {op: recipes.run}
+      behavior: {mode: return, outputs: {job_ids: [root-op]}}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {job_id: root-op, status: completed, outputs: {disposition: declined, summary: Existing owner.}}}
+    - *explain
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==4 && reviews[0].form.request.documents==reviews[1].form.request.documents &&
+      size(calls.filter(c,c.op=='recipes.run'))==1 &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.documents==reviews[2].form.request.documents &&
+        c.inputs.recipes[0].inputs.documents!=reviews[0].form.request.documents) &&
+      outputs.children['new-op'].status=='declined' &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('declined')) &&
+      !calls.exists(c,c.cell=='multi-agent')

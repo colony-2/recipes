@@ -56,6 +56,18 @@ suggesting any handoff. Check that the opening message alone is sufficient.
 Repeat with an earlier written decision confirming a separate repository.
 Compare with a request that leaves ownership open.
 
+Follow through after **Proceed** from a root task without registration rights.
+The owner should return a creation proposal and a separate PURPOSE.md for
+root review. Reject any attempt to implement elsewhere, repeat a pending
+creation or treat registration as finished feature work. Replay with a
+denied registry lookup and with a declined root review.
+
+Replace the suggested implementation text with a question. Check that the
+owner sees exactly that question, answers it and retains the available plan.
+For a negotiated child, vary the start instruction independently of the
+earlier assessment request. Check that only the submitted start text directs
+the first implementation turn.
+
 ## Plans and follow-up
 
 Replay a settled plan, a real conflict and a dependency choice. Count questions

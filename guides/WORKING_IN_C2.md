@@ -137,8 +137,9 @@ If registration is inaccessible or the owner is retired,
 resolve that issue first. When a new cell is necessary, explain why and
 include its purpose, suggested repository and authorized maintainer in
 `plan/cell-creation.md`. Check for prior registration and initialization.
-Use `provision` only after the person requests creation and you are authorized.
-Otherwise supply the brief to a maintainer.
+During work, prepare a creation request for root review even if your own
+workspace lacks registration permissions. C2 handles submission and root
+obtains the separate human decision on the repository and its exact purpose.
 
 Check the existing public interface. Request a change only when the assignment
 depends on it. Leave optional adoption instructions in the result.
@@ -160,8 +161,15 @@ The [steps](writes/steps.md) reproduce this with two writes.
 ```
 
 Put supporting files for this request in `requests/writes/`. Give each request
-a stable, unique ID. Use `type: bug` or `type: feature`. Cell creation has a
-[separate workflow](../create.yaml).
+a stable, unique ID. For an existing owner use `type: bug` or `type: feature`.
+
+For a confirmed missing owner use `type: create`, set `cell` to the proposed
+name and put the proposed purpose in `requests/<file-stem>/PURPOSE.md`.
+Explain the repository and why an existing owner cannot take the work in
+the proposal. Return `wait` with the request ID when blocked. A human send
+routes these files to [root](../create.yaml). Check the published revision
+and registration before writing a separate feature request for the new cell.
+See the [creation example](../recipes/adaptive5/README.md#proposing-a-new-cell).
 
 The operator chooses one recipient and edits the message. The current proposal
 and its supporting files travel together. Keep unrelated evidence outside this
@@ -177,7 +185,7 @@ in `plan/index.md`. Include the public behavior, exclusions, corrections,
 evidence and acceptance checks.
 
 Only the operator can start the child job. Its receiving owner resumes at
-implementation with that selected plan. Check the current checkout for
+implementation with the selected plan and the operator’s edited launch message. Check the current checkout for
 material conflicts before editing. Raise any new scope decision with the person.
 
 | During a work task | What to return |

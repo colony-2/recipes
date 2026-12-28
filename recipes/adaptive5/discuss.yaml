@@ -10,14 +10,22 @@ inputs:
     ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
 vars:
   actions: |-
-    . as [$source,$target,$last] |
-    ($last.speaker!=$target and ($last.ready|not)) as $send |
-    [{id:"ask_target",recipient_cell:$target,feedback_mode:"required",continues_review:true,
-      label:(if $send then "Send proposal to "+$target+" for a plan" else "Discuss with "+$target end),
-      draft:(if $send then "Please evaluate the proposal and prepare a plan if you recommend proceeding." else "" end)},
-     {id:"ask_requester",recipient_cell:$source,feedback_mode:"required",continues_review:true,
-      label:("Discuss with "+$source),draft:""}] +
-    (if $last.ready then [{id:"launch",label:("Start "+$target+" work"),feedback_mode:"forbidden"}] else [] end)
+    . as [$source,$request,$last,$head] | $request.cell as $target |
+    {id:"ask_requester",recipient_cell:$source,feedback_mode:"required",continues_review:true,
+      label:("Discuss with "+$source),draft:""} as $discuss |
+    if $request.kind=="create" then
+      [{id:"launch",recipient_cell:"root",feedback_mode:"required",label:"Send to root for creation review",
+        draft:("Please review the proposed "+$target+" cell, repository and PURPOSE.md. Check for existing owners and bring the exact purpose back for review before registration.")},$discuss]
+    else
+      ($last.speaker!=$target and ($last.ready|not)) as $send |
+      [{id:"ask_target",recipient_cell:$target,feedback_mode:"required",continues_review:true,
+        label:(if $send then "Send proposal to "+$target+" for a plan" else "Discuss with "+$target end),
+        draft:(if $send then "Please evaluate the proposal and prepare a plan if you recommend proceeding." else "" end)},$discuss] +
+      (if $last.ready then [{id:"launch",recipient_cell:$target,label:("Start "+$target+" work"),feedback_mode:"required",
+        draft:("Check the selected plan against the current checkout."+
+          (if ($head//"")!="" then " The assessment used "+$head+"." else "" end)+
+          " Raise material conflicts before editing. Otherwise implement and test the plan.")}] else [] end)
+    end
 state:
   initial: operator
   states:
@@ -25,16 +33,21 @@ state:
       include: ./review.yaml
       inputs:
         allow_upgrade: false
-        title: "{{ inputs.source }} and {{ inputs.request.cell }} — {{ inputs.request.title }}"
+        title: >-
+          ${{ inputs.request.kind=='create' ? 'Proposed cell — '+inputs.request.cell : inputs.source+' and '+inputs.request.cell+' — '+inputs.request.title }}
         sender_cell: ${{ transition.payload.?speaker.orValue(inputs.source) }}
         summary: >-
-          ${{ transition.payload.?summary.orValue(inputs.source+' has a '+(inputs.request.kind=='bug' ? 'bug report' : 'feature request')+
+          ${{ transition.payload.?summary.orValue(inputs.request.kind=='create' ?
+          inputs.source+' proposes a new '+inputs.request.cell+' cell. Root will review the proposal and purpose. Registration requires a separate decision.' :
+          inputs.source+' has a '+(inputs.request.kind=='bug' ? 'bug report' : 'feature request')+
           ' for '+inputs.request.cell+'. Sending includes the proposal and its supporting files. You can start work once '+inputs.request.cell+' returns a plan.') }}
         files: ${{ transition.payload.?files.orValue(inputs.files) }}
         primary: >-
           ${{ transition.payload.?ready.orValue(false) ? 'plan/index.md' : inputs.request.document }}
         prior: ${{ transition.payload.?prior.orValue({}) }}
-        directions: ${{ jq([inputs.source,inputs.request.cell,transition.payload],vars.actions) }}
+        directions: >-
+          ${{ jq([inputs.source,inputs.request,transition.payload,
+          state_output('exchange','assessment',{}).?head.orValue('')],vars.actions) }}
       transitions:
       - to: operator
         when: outputs.receipt.actor.kind!='human'
@@ -117,7 +130,8 @@ state:
           . as [$r,$files,$turn,$target] |
           (if $target then $files|with_entries(select(.key|startswith("plan/")|not)) else $files end) as $current |
           if $turn.response.outcome=="proposal" then
-            if $turn.files[$r.document]==null then error("Missing revised proposal "+$r.document) end |
+            if $turn.files[$r.document]==null then error("Missing revised proposal "+$r.document)
+            elif $r.kind=="create" and $turn.files[$r.support+"PURPOSE.md"]==null then error("Missing revised PURPOSE.md") end |
             $turn.files | with_entries(select(.key==$r.document or (.key|startswith($r.support))))
           elif $turn.response.outcome=="plan" then
             if $turn.files["plan/index.md"]==null then error("Missing negotiated plan") end |
@@ -136,7 +150,7 @@ state:
         # preserves that offer, while replacing the proposal requires a new assessment.
         assessment: >-
           ${{ inputs.target ? (sequence.target.outputs.response.outcome=='plan' ?
-          {'head':sequence.target.outputs.head,'message':inputs.text,'summary':sequence.target.outputs.response.summary} : {}) :
+          {'head':sequence.target.outputs.head,'summary':sequence.target.outputs.response.summary} : {}) :
           (sequence.requester.outputs.response.outcome=='reply' ? inputs.assessment : {}) }}
         drop: ${{ sequence[vars.op].outputs.response.outcome=='drop' }}
         files: ${{ jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.target],vars.bundle) }}
@@ -165,12 +179,12 @@ state:
     dropped:
       sequence: []
 outputs:
-  requester_session: ${{ states.exchange.outputs.requester }}
-  target_session: ${{ states.exchange.outputs.receiver }}
+  requester_session: ${{ state_output('exchange','requester',inputs.owner) }}
+  target_session: ${{ state_output('exchange','receiver',{}) }}
   send: ${{ state_exists('launch') }}
-  reason: ${{ states.exchange.outputs.assessment.?summary.orValue(states.exchange.outputs.summary) }}
-  prompt: ${{ states.exchange.outputs.assessment.?message.orValue('') }}
-  head: ${{ states.exchange.outputs.assessment.?head.orValue('') }}
+  reason: ${{ state_output('exchange','assessment',{}).?summary.orValue(state_output('exchange','summary',inputs.request.title)) }}
+  prompt: ${{ states.operator.outputs.reply.feedback }}
+  head: ${{ state_output('exchange','assessment',{}).?head.orValue('') }}
   plan: ${{ jq(state_output('launch','files',{}),'with_entries(select(.key|startswith("plan/")))') }}
   files: ${{ jq(state_output('launch','files',{}),'with_entries(select(.key|startswith("plan/")|not))') }}
   decision: ${{ states.operator.outputs.receipt }}

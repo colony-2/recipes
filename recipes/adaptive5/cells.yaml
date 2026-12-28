@@ -47,6 +47,7 @@ state:
           from pathlib import Path
           jobs, wait = json.loads(os.environ['KNOWN']), json.loads(os.environ['WAIT'])
           new = {}
+          proposed = {job['creation'] for job in jobs.values() if job.get('creation')}
           folder = Path(os.environ['INBOX']) / 'requests'
           for path in sorted(folder.glob('*')):
               if path.is_dir():
@@ -69,9 +70,16 @@ state:
               blocking = r.get('wait_for_result', r.get('need') == 'now')
               if type(blocking) is not bool:
                   raise ValueError(f'wait_for_result must be a boolean in {path.name}')
-              if r['type'] not in ('feature','bug'):
-                  raise ValueError(f'{path.name} must be a bug or feature request')
               key = r['id']
+              if r['type'] == 'create':
+                  purpose = folder / path.stem / 'PURPOSE.md'
+                  if not purpose.is_file() or not purpose.read_text().strip():
+                      raise ValueError(f'{path.name} needs a nonempty {path.stem}/PURPOSE.md')
+                  if r['cell'] == 'root' or (r['cell'] in proposed and key not in jobs):
+                      raise ValueError(f'Already requested or reserved cell in {path.name}')
+                  proposed.add(r['cell'])
+              elif r['type'] not in ('feature','bug'):
+                  raise ValueError(f'{path.name} must be a bug, feature or create request')
               if key in new:
                   raise ValueError(f'Duplicate request ID {key}')
               if key not in jobs:
@@ -87,6 +95,10 @@ state:
                   wait.append(key)
           if (os.environ['OUTCOME']=='wait' and not wait) or set(wait)-jobs.keys()-new.keys():
               raise ValueError('Wait requires known request IDs')
+          for request in new.values():
+              if request['kind'] != 'create' and request['cell'] in proposed and not any(
+                      j.get('creation') == request['cell'] and j.get('status') == 'created' for j in jobs.values()):
+                  raise ValueError(f"Wait for {request['cell']} initialization before requesting work")
           print(json.dumps(dict(new=list(new.values()), wait=list(dict.fromkeys(wait)))))
           PY
       transitions:
@@ -115,6 +127,7 @@ state:
           '. as [$files,$proposals,$r] | {($r.document):$proposals[$r.document]} +
           ($files|with_entries(select(.key|startswith($r.support))))') }}
       transitions:
+      - {to: create, when: "outputs.send && states.next.outputs.pending[0].kind=='create'"}
       - {to: submit, when: outputs.send}
       - to: next
         when: 'true'
@@ -122,6 +135,27 @@ state:
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.reason],
             '.[0] + {(.[1]):{status:"withdrawn",summary:.[2]} }') }}
+    # A proposed cell has no workspace yet. Root's creation recipe owns
+    # independent review, approval, registration and initialization.
+    create:
+      op: recipes.run
+      workspace: {cell: root}
+      inputs:
+        git_ref: main
+        recipes:
+        - cell_name: root
+          name: ${{ inputs.source + '//create.yaml@' + inputs.ref }}
+          title: ${{ states.next.outputs.pending[0].title }}
+          inputs:
+            prompt: ${{ states.discuss.outputs.prompt }}
+            documents: ${{ states.discuss.outputs.files }}
+      transitions:
+      - to: next
+        when: 'true'
+        payload:
+          jobs: >-
+            ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0],outputs.job_ids[0],states.discuss.outputs.decision],
+            '.[0]+{(.[1].id):{job:.[2],creation:.[1].cell,decision:.[3]}}') }}
     submit:
       op: recipes.run
       workspace:
@@ -164,8 +198,18 @@ state:
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.wait[0],
             outputs.?outputs.orValue({}).?withdrawal.orValue(null)!=null ? 'withdrawn' : outputs.status,
-            outputs.?outputs.orValue({}).?summary.orValue(outputs.?failure_message.orValue('')), outputs.?outputs.orValue({}).?merge.orValue(null)],
-            '. as [$jobs,$id,$status,$summary,$merge] | $jobs | .[$id]+={status:$status,summary:$summary,merge:$merge}') }}
+            outputs.?outputs.orValue({}).?summary.orValue(outputs.?failure_message.orValue('')), outputs.?outputs.orValue({})],
+            '. as [$jobs,$id,$status,$summary,$result] | $jobs |
+            .[$id] += (if .[$id].creation then
+            .[$id].creation as $cell |
+            {status:(if $status!="completed" then $status
+            elif $result.disposition=="created" and
+            ((any($result.created_cells[]?; .cell==$cell and (.revision//"")!="") and
+            any($result.initializations[]?; .cell.name==$cell and .status=="completed" and .error==""))|not)
+            then "unconfirmed"
+            else ($result.disposition // "unconfirmed") end),
+            summary:$summary,created_cells:$result.created_cells,initializations:$result.initializations}
+            else {status:$status,summary:$summary,merge:$result.merge} end)') }}
 outputs:
   evidence: ${{ inputs.evidence }}
   session: ${{ state_output('discuss','requester_session',inputs.session) }}
@@ -173,4 +217,4 @@ outputs:
   jobs: ${{ states.next.outputs.jobs }}
   feedback: |-
     Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. Do not reissue known requests.
-    ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|={job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch})')) }}
+    ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|=if .creation then {job,status,creation,created_cells,initializations} else {job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch} end)')) }}

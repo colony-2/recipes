@@ -38,8 +38,8 @@ flowchart TD
     P -->|Generate AskMe questions| Q[Guided interview]
     Q -->|Submit| O
     Q -->|Empty or failed| P
-    O -->|Creation brief agreed| Root[Root creation review]
-    Root --> O
+    N -->|Send creation proposal| Root[Root reviews repository and purpose]
+    Root -->|Creation and initialization receipt| O
     O -->|Dependency| N[Operator reviews draft]
     N -->|Send| E[Selected cell answers]
     E --> N
@@ -107,14 +107,22 @@ Automatic tasks such as independent review have their own prompts.
 | `brainstorm` | Present the index and supporting documents. Respond to discuss or request work, or finish with **Done**. |
 | `plan` | Show the checked `plan/index.md` and its supporting documents. |
 | `askme` | Generate questions only on an explicit request about the displayed plan. |
-| `provision` | Send a previously displayed creation brief and the person's instruction to root for review. |
 | `continue` or `wait` | Continue unfinished work or wait for named dependencies. |
 | `complete` | Check the work and prepare a candidate for the human merge decision. |
 
 **Respond** can ask a question, adjust the plan or request work. The owner
 chooses the activity from the message. No separate classification turn runs.
-**Proceed to implementation** sends the displayed plan to the same owner for
-implementation and testing. It needs no comment. Merge still has its own review.
+**Proceed to implementation** opens an editable request to implement and test
+the displayed plan. If the plan includes a creation brief, the draft proposes
+preparing that dependency first. The owner gets the submitted text verbatim.
+Editing it into a question lets the owner answer in the same review. Merge
+still requires its own decision.
+
+Every action that sends a message to an owner has an editor. The draft belongs
+to that action and the operator can replace it. Framework actions such as
+**Done**, **Approve merge** and **Generate AskMe questions** need no message.
+Autonomous checks and repairs still have their own instructions.
+
 **Generate AskMe questions** uses the [displayed plan](plan.yaml) directly.
 The owner receives the active answers in `plan/qa.md` along with the exact
 comment, or the readable Q&A alone. Skip leaves a choice open. Failed or empty
@@ -162,13 +170,11 @@ review without rewriting the discussion.
 ## Requests to other cells
 
 Check `c2j cells --state ALL` and existing responsibilities as soon as the
-plan needs another cell. If a new owner is necessary, put its name, purpose,
-repository and responsible maintainer in `plan/cell-creation.md`. An authorized
-request can go to [root](../../create.yaml) after discussion. Check existing
-creation and registration first. Resolve unavailable lookups and retired or
-initializing cells before proposing work there.
+plan needs another cell. Check existing creation and registration first.
+Resolve unavailable lookups and retired or initializing cells before proposing
+work there.
 
-Request only a bug fix or feature that this assignment needs. Put optional
+For an existing cell, request only a bug fix or feature that this assignment needs. Put optional
 downstream adoption advice in the result. Use one Markdown file per request in the
 `requests/` folder. Here is an example for `requests/writes.md`.
 
@@ -197,9 +203,9 @@ assessment. After `negotiation_limit` exchanges (default 3), an unresolved
 reply also offers guidance for ending the discussion.
 
 Only the latest feasible receiving plan enables **Start Storage work**.
-That action resumes the receiving session at implementation with the chosen
-`plan/index.md` and evidence. The child checks for material conflicts before
-editing and gets its own final review. To keep work local, tell the requesting
+The editable draft asks the receiver to check for conflicts and implement
+the selected plan. The child resumes that session with the submitted message,
+`plan/index.md` and evidence. It gets its own final review. To keep work local, tell the requesting
 owner. A dropped dependency creates no child.
 
 Each selected job starts immediately. After submitting the batch, C2 waits
@@ -207,6 +213,37 @@ for requests marked `wait_for_result: true` and any named in `ids`. Use
 `false` for independent work and return `wait` with that ID when needed.
 Resumed owners can still use `need: now` or `need: later`. Supply only one
 spelling per request.
+
+### Proposing a new cell
+
+During planning, explain the missing boundary in `plan/cell-creation.md`.
+During work, use the same outbound directory. For example, put this proposal
+in `requests/search.md` and the proposed initial contents of the new repository
+in `requests/search/PURPOSE.md`.
+
+```md
+---
+id: create-search
+title: Create a search cell
+type: create
+cell: search
+wait_for_result: true
+---
+Review the [proposed purpose](search/PURPOSE.md) for github.com/example/search.
+The catalog owns product records. Search would own indexing and ranking.
+```
+
+**Send to root for creation review** opens an editable message. The
+[creation workflow](../create/README.md) runs in root even when root is the
+requester. It receives the current proposal and supporting directory. Root
+checks ownership and presents the exact repository and purpose for a separate
+human decision. The requesting owner needs no registration permission.
+
+Wait for successful initialization before proposing product work in the new
+cell. The owner gets the creation job ID, disposition, published revision and
+initialization records. A rejected proposal, failed publication or missing
+revision leaves the dependency unresolved. Reuse the creation ID to check it.
+Use a separate feature request for the implementation.
 
 ## Implementation and delivery
 

@@ -10,7 +10,7 @@ cases:
       response: {direction: ask_target, feedback: Check durability., settings: {}, attachments: []}
     - &launch
       <<: *send
-      response: {direction: launch, feedback: '', settings: {}, attachments: []}
+      response: {direction: launch, feedback: 'Implement only the agreed change.', settings: {}, attachments: []}
     - *send
     - *launch
     backend: sqlite
@@ -92,6 +92,10 @@ cases:
       reviews[2].form.request.directions.all(d,d.document_ids==['requests/b.md']) &&
       reviews[1].form.request.sender_cell=='storage' && reviews[1].form.request.directions[0].draft=='' &&
       reviews[1].form.request.directions[2].id=='launch' &&
+      reviews[1].form.request.directions[2].feedback_mode=='required' &&
+      reviews[1].form.request.directions[2].recipient_cell=='storage' &&
+      reviews[1].form.request.directions[2].draft.contains('implement and test') &&
+      reviews[1].form.request.directions[2].document_ids==['plan/index.md','requests/a.md'] &&
       reviews[1].form.request.overview_document_id=='plan/index.md' &&
       reviews[1].form.request.review_id==reviews[0].form.request.review_id &&
       reviews[1].form.request.conversation[0].text=='Check durability.' &&
@@ -103,7 +107,7 @@ cases:
       calls.filter(c,c.op=='recipes.run').map(c,c.inputs.recipes[0].cell_name)==['storage','ui'] &&
       calls.filter(c,c.op=='recipes.run').all(c,c.inputs.recipes[0].inputs.resume.next=='implement' &&
         'plan/index.md' in c.inputs.recipes[0].inputs.resume.plan &&
-        c.inputs.recipes[0].inputs.requester_cell=='root' && c.inputs.recipes[0].inputs.prompt=='Check durability.' &&
+        c.inputs.recipes[0].inputs.requester_cell=='root' && c.inputs.recipes[0].inputs.prompt=='Implement only the agreed change.' &&
         c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/') && t.cell==c.inputs.recipes[0].cell_name)[0].outputs.session) &&
       calls.filter(c,c.node_path.contains('/target/')).all(c,!has(c.inputs.inputs.session) && c.inputs.inputs.prompt=='Check durability.') &&
       calls.filter(c,c.op=='recipe.await_result_soft').map(c,c.inputs.target.job)==['a'] &&
@@ -140,7 +144,7 @@ cases:
   - type: cel_true
     expr: "!calls.exists(c,c.op=='recipes.run')"
   expect_error: needs Markdown with YAML front matter
-- id: reject-creation-before-launch
+- id: reject-creation-without-purpose
   type: integration_case
   runtime: {<<: *cells, responses: []}
   inputs:
@@ -160,7 +164,7 @@ cases:
           ---
           Create an analytics cell.
   mocks: {ops: [*read]}
-  expect_error: must be a bug or feature request
+  expect_error: needs a nonempty b/PURPOSE.md
   assertions:
   - {type: cel_true, expr: "size(calls)==1"}
 - id: operator-can-challenge-either-cell
@@ -388,6 +392,79 @@ cases:
       reviews[2].form.request.sender_cell=='root' &&
       reviews[2].form.request.documents==reviews[1].form.request.documents &&
       calls.exists(c,c.node_path.contains('/requester/') && c.artifacts['plan/index.md']=='Verify recovery after restart.') &&
-      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt=='Check durability.' &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt=='Implement only the agreed change.' &&
         c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/'))[0].outputs.session &&
         c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[1].form.request.documents['plan/index.md'])
+- id: reject-blank-purpose
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    jobs: {}
+    response: {outcome: wait, ids: [create-search], summary: Need the search cell.}
+    files:
+      requests/search.md: &create
+        <<: *file
+        name: requests/search.md
+        value: |
+          ---
+          id: create-search
+          title: Propose search
+          cell: search
+          type: create
+          wait_for_result: true
+          ---
+          Review [purpose](search/PURPOSE.md).
+      requests/search/PURPOSE.md: {<<: *file, name: requests/search/PURPOSE.md, value: "  \n"}
+  mocks: {ops: [*read]}
+  expect_error: needs a nonempty search/PURPOSE.md
+  assertions:
+  - {type: cel_true, expr: "size(calls)==1 && size(reviews)==0"}
+- id: creation-wait-reuses-job-after-failure
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    response: {outcome: wait, ids: [create-search], summary: Recheck the new cell.}
+    files:
+      requests/search.md: *create
+      requests/search/PURPOSE.md: {<<: *file, name: requests/search/PURPOSE.md, value: Own search.}
+    jobs: {create-search: {job: root-search, creation: search}}
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: root-search, status: failed, failure_message: Initialization failed.}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls)==2 && calls[1].inputs.target.job=='root-search' &&
+      outputs.jobs['create-search'].status=='failed' && outputs.feedback.contains('failed')
+- id: registration-is-not-initialization
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    response: {outcome: wait, ids: [create-search], summary: Check the repository.}
+    jobs: {create-search: {job: root-search, creation: search}}
+    files: {}
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior:
+        mode: return
+        outputs:
+          job_id: root-search
+          status: completed
+          outputs: {disposition: created, created_cells: [{cell: search, revision: abc}], initializations: []}
+  assertions:
+  - type: cel_true
+    expr: size(calls)==2 && outputs.jobs['create-search'].status=='unconfirmed' && outputs.feedback.contains('unconfirmed')
+- id: no-contact-before-creation
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    <<: *disputed
+    jobs: {create-storage: {job: root-storage, creation: storage, status: publication_failed}}
+  mocks: {ops: [*read]}
+  expect_error: Wait for storage initialization
+  assertions:
+  - {type: cel_true, expr: "size(calls)==1 && size(reviews)==0"}

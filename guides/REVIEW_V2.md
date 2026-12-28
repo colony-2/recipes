@@ -33,8 +33,15 @@ those source files explicitly. No new runtime service is required.
 An ordinary **Respond** direction continues the review. An answer appends to
 the conversation with the same review ID. A material revision starts a fresh
 decision. A direction with required feedback can carry an editable `draft`.
-Only the submitted text is sent. Clients keep drafts separate by destination.
-Opening a draft never contacts a cell.
+Only the submitted text is sent. Keep edits separate by direction ID, even
+when two actions address the same cell. An intentionally emptied draft stays
+empty. Opening an editor never contacts a cell.
+
+Adaptive5 uses editable drafts for **Proceed to implementation**, **Send
+proposal**, **Start work** and **Send to root for creation review**. Discussions
+open blank. Each draft is a suggestion. A missing or empty required reply
+cannot silently select the suggestion. Actions that only direct the framework
+can forbid feedback.
 
 In an Adaptive5 cell discussion, `request.sender_cell` identifies the cell
 presenting the current proposal or reply. Each message direction declares
