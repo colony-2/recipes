@@ -11,7 +11,6 @@ cases:
         file_sources:
           recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
           recipes/review-v2.py: ../../recipes/review-v2.py
-          recipes/adaptive4/merge-queue: ../../recipes/adaptive4/merge-queue
     responses:
     - node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
@@ -117,10 +116,10 @@ cases:
     - *ask
     - <<: *plan_reply
       response: {direction: send, feedback: Good., attachments: [], settings: {q0: '0', q1: '1'}}
-    - &approve
+    - &accept
       node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: merge, feedback: '', settings: {}, attachments: []}
+      response: {direction: accept, feedback: '', settings: {}, attachments: []}
   mocks:
     ops:
     - match: *agent
@@ -187,10 +186,6 @@ cases:
       match: {op: rebase}
       repeat: true
       behavior: {mode: passthrough}
-    - &queue
-      match: {selector: ./recipes/adaptive4/merge-queue}
-      repeat: true
-      behavior: {mode: passthrough}
     - &generate
       match: {selector: *question_set}
       repeat: true
@@ -240,7 +235,8 @@ cases:
       reviews[2].form.request.question=='Outage alerts. See the [plan](plan/index.md) and [checks](plan/tests.md).' &&
       'plan/index.md' in reviews[2].form.request.documents && 'plan/tests.md' in reviews[2].form.request.documents &&
       size(reviews[2].form.request.documents)==2 && size(reviews[4].form.request.documents)==1 &&
-      reviews[4].form.request.question=='Use work email.' && reviews[5].form.request.question=='Already supported.'
+      reviews[4].form.request.question=='Use work email.' && reviews[5].form.request.question=='Already supported.' &&
+      reviews[5].form.request.directions.map(d,d.label)==['Respond','Accept Completion (no changes)']
   - type: cel_true
     expr: >-
       reviews[1].form.request.overview_document_id=='plan/index.md' &&
@@ -262,13 +258,16 @@ cases:
   inputs: {prompt: Repair the marker., title: Fix marker}
   runtime: &repair_runtime
     backend: sqlite
-    responses: [*approve]
+    responses:
+    - &approve
+      <<: *accept
+      response: {direction: merge, feedback: '', settings: {}, attachments: []}
     cells:
-      root:
+      root: &marker_cell
         file_sources:
           recipes/review-v2/op.yaml: ../../recipes/review-v2/op.yaml
           recipes/review-v2.py: ../../recipes/review-v2.py
-        files:
+        files: &marker_files
           README.md: Example project.
           .c2/recipes/hooks/build/verify.yaml: |
             id: verify
@@ -400,6 +399,95 @@ cases:
       outputs.summary.contains('Dated marker ready.') && outputs.artifact_refs==reviews[2].form.request.documents &&
       size(outputs.artifact_refs)==2 && 'result/dated.md' in outputs.artifact_refs &&
       outputs.artifact_refs['result/marker.png']!=reviews[1].form.request.documents['result/marker.png']
+- id: completion-without-local-changes
+  type: integration_case
+  inputs:
+    prompt: Check whether alerts are supported.
+    require_verification: true
+    resume: {jobs: {proposal: {status: withdrawn, summary: Already supported.}}}
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - <<: *accept
+      actor: {kind: agent, id: reviewer}
+    - <<: *accept
+      response: {direction: respond, feedback: 'Which alerts?', settings: {}, attachments: []}
+    - *accept
+  mocks:
+    ops:
+    - *implement
+    - *implement
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {summary: Already supported., title: Alerts, description: No edits needed.}}
+        artifacts: {result/guide.md: Existing alert settings.}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: answer, ids: [], summary: Outages.}}
+    - *form
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews.all(r,r.form.request.title=='Alerts' &&
+        r.form.request.directions.map(d,d.label)==['Respond','Accept Completion (no changes)'] &&
+        r.form.request.directions[1].feedback_mode=='forbidden') &&
+      calls.exists(c,c.node_path.contains('/summarize/') && c.inputs.inputs.prompt.contains('no local changes') &&
+        !c.inputs.inputs.prompt.contains('commit title')) &&
+      !calls.exists(c,c.node_path.contains('/verify/') || c.node_path.contains('/merge_queue/') || c.op=='recipes.run') &&
+      outputs.merge==null && outputs.publication==null && outputs.work_kind=='implementation' &&
+      outputs.summary=='Already supported.\n\nOutages.' && outputs.artifact_refs==reviews[2].form.request.documents &&
+      outputs.result.documents.map(d,d.document_id)==['result/guide.md']
+- id: completion-revised-into-merge
+  type: integration_case
+  inputs: {prompt: Check the marker., require_verification: true}
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - <<: *accept
+      response: {direction: respond, feedback: Add the marker after all., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops: [*implement, *implement, *remember, *review, *address, *resolve, *summary,
+          *repair_marker, *summary, *command, *form, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      reviews.map(r,r.form.request.directions[1].label)==['Accept Completion (no changes)','Approve merge'] &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==1 &&
+      size(include_calls)==1 && include_calls[0].node_path=='root/merge_queue'
+- id: reverted-work-needs-no-merge
+  type: integration_case
+  inputs: {prompt: Update the marker., require_verification: true}
+  runtime:
+    <<: *repair_runtime
+    cells:
+      root:
+        <<: *marker_cell
+        files: {<<: *marker_files, marker.txt: WIP}
+    responses:
+    - <<: *approve
+      response: {direction: respond, feedback: Restore the original marker., settings: {}, attachments: []}
+    - *accept
+  mocks:
+    ops: [*repair_marker, *implement, *remember, *review, *address, *resolve, *summary,
+          *broken, *summary, *command, *form, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      reviews.map(r,r.form.request.directions[1].label)==['Approve merge','Accept Completion (no changes)'] &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==1 &&
+      calls.filter(c,c.node_path.contains('/summarize/')).map(c,
+        has(c.artifacts) && 'verification/summary.md' in c.artifacts)==[true,false] &&
+      !calls.exists(c,c.node_path.contains('/merge_queue/')) && outputs.merge==null && outputs.publication==null
 - id: missing-review
   type: integration_case
   inputs: {prompt: Update the marker.}
@@ -438,7 +526,7 @@ cases:
         <<: *finished
         artifacts: {evidence/example.png: Example., internal.log: Logs.}
         outputs: {<<: *reply, response: {outcome: snag, ids: [], summary: "Public or private marker? I suggest public."}}
-    - *implement
+    - *repair_marker
     - *implement
     - *remember
     - *review
@@ -522,7 +610,7 @@ cases:
   mocks:
     includes: *landing
     ops:
-    - *implement
+    - *repair_marker
     - *implement
     - *remember
     - *review
@@ -640,7 +728,7 @@ cases:
   runtime: {<<: *runtime, responses: []}
   mocks:
     ops:
-    - *implement
+    - *repair_marker
     - *implement
     - *remember
     - *review
@@ -810,7 +898,7 @@ cases:
     - match: {selector: *question_set}
       behavior: {mode: fail, error: {message: Invalid response after repair.}}
     - *explain
-    - *implement
+    - *repair_marker
     - *implement
     - *remember
     - *review
@@ -839,7 +927,7 @@ cases:
     - match: {selector: *question_set}
       behavior: {mode: return, outputs: {packet: {<<: *packet, questions: []}}}
     - *explain
-    - *implement
+    - *repair_marker
     - *implement
     - *remember
     - *review
@@ -862,7 +950,7 @@ cases:
     - *approve
   mocks:
     includes: *landing
-    ops: [*plan, *explain, *implement, *implement, *remember, *review, *address, *resolve, *summary, *command, *form, *rebase]
+    ops: [*plan, *explain, *repair_marker, *implement, *remember, *review, *address, *resolve, *summary, *command, *form, *rebase]
   assertions:
   - type: cel_true
     expr: >-
@@ -883,7 +971,7 @@ cases:
     - *approve
   mocks:
     includes: *landing
-    ops: [*plan, *revise, *implement, *implement, *remember, *review, *address, *resolve, *summary, *command, *form, *rebase]
+    ops: [*plan, *revise, *repair_marker, *implement, *remember, *review, *address, *resolve, *summary, *command, *form, *rebase]
   assertions:
   - type: cel_true
     expr: >-
@@ -917,7 +1005,7 @@ cases:
       behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: askme, ids: [], summary: Generating.}}}
     - *generate
     - *explain
-    - *implement
+    - *repair_marker
     - *implement
     - *remember
     - *review
@@ -1085,7 +1173,7 @@ cases:
     - *approve
   mocks:
     includes: *landing
-    ops: [*options, *explain, *plan, *implement, *implement, *remember, *review, *address, *resolve, *summary, *form, *command, *rebase]
+    ops: [*options, *explain, *plan, *repair_marker, *implement, *remember, *review, *address, *resolve, *summary, *form, *command, *rebase]
   assertions:
   - type: cel_true
     expr: >-

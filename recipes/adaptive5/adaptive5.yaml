@@ -122,6 +122,8 @@ state:
           ${{ jq(transition.payload.view,
           '. as $view | .kind | [{id:"respond",label:"Respond",feedback_mode:"required",continues_review:true}] +
           (if .=="final" then [{id:"merge",label:"Approve merge",feedback_mode:"forbidden"}]
+          elif .=="completion" then [{id:"accept",feedback_mode:"forbidden",
+          label:(if $view.has_children then "Accept Completion" else "Accept Completion (no changes)" end)}]
           elif .=="plan" then [{id:"proceed",label:"Proceed to implementation",feedback_mode:"required",
           draft:(if $view.files["plan/cell-creation.md"] then
           "Prepare the new cell request and its proposed PURPOSE.md for root review first. After initialization, continue the displayed plan in the agreed cell."
@@ -137,14 +139,17 @@ state:
       - to: plan_alignment
         when: outputs.reply.direction=='askme'
         payload: *display
+      - to: clean
+        when: outputs.reply.direction in ['merge','accept'] && outputs.view.head!=context.git.hash
+        payload: {session: "${{ outputs.session }}"}
       - to: done
-        when: outputs.reply.direction=='done'
+        when: outputs.reply.direction in ['done','accept']
         payload:
           summary: >-
             ${{ jq(outputs.request,'[.question, (.conversation[]|select(.role=="agent")|.text)] | join("\n\n")') }}
           files: >-
             ${{ jq(outputs.request,'.documents + ([.conversation[]|select(.role=="agent")|.attachments[]|{key:.name,value:.}]|from_entries)') }}
-          kind: "${{ outputs.view.kind=='brainstorm' ? 'research' : 'explanation' }}"
+          kind: "${{ outputs.view.kind=='completion' ? 'implementation' : outputs.view.kind=='brainstorm' ? 'research' : 'explanation' }}"
       - to: done
         when: outputs.reply.direction=='stop'
         payload:
@@ -152,11 +157,8 @@ state:
           files: ${{ outputs.request.documents }}
           withdrawal: {status: withdrawn, source: {receipt: "${{ outputs.receipt }}", response: "${{ outputs.reply }}"}}
       - to: merge_queue
-        when: outputs.reply.direction=='merge' && outputs.view.head==context.git.hash
-        payload: {pending: {}, repair_job: ''}
-      - to: clean
         when: outputs.reply.direction=='merge'
-        payload: {session: "${{ outputs.session }}"}
+        payload: {pending: {}, repair_job: ''}
       - to: checkpoint
         when: 'true'
         payload:
@@ -397,6 +399,30 @@ state:
             For a restored conflict, use the diagnostics to replay the local work onto that target, resolve conflicts and leave a clean history.
           evidence: ${{ failure.?attrs.orValue({}).?rebase.orValue({}).?diagnostics.orValue({}) }}
       transitions:
+      - to: check_diff
+        when: 'true'
+
+    # Compare trees after rebase. Reverted edits can leave distinct commits with identical content.
+    check_diff:
+      op: command_execution
+      const: true
+      inputs:
+        env:
+          BASE: ${{ context.git.execution.base_hash }}
+        run: |
+          set -eu
+          base=$(git rev-parse --verify "$BASE^{tree}")
+          head=$(git rev-parse --verify 'HEAD^{tree}')
+          if [ "$base" = "$head" ]; then printf unchanged; else printf changed; fi
+      transitions:
+      - to: summarize
+        when: outputs.stdout=='unchanged'
+        payload:
+          session: ${{ states.upstream.outputs.session }}
+          instructions: |-
+            There are no local changes to merge. Explain why and what was accomplished.
+            Report any child jobs separately, distinguishing delivered work from pending or failed work.
+            Local verification was skipped. Supply a short result title and description.
       - to: verify
         when: 'true'
 
@@ -424,7 +450,14 @@ state:
       transitions:
       - to: summarize
         when: outputs.status=='passed' || (outputs.status=='skipped' && !inputs.required)
-        payload: {session: "${{ states.upstream.outputs.session }}"}
+        payload:
+          session: ${{ states.upstream.outputs.session }}
+          verification: ${{ outputs.?artifact_refs.orValue({}) }}
+          instructions: |-
+            Verification: {{ outputs.summary }}
+            Read verification/ for the current hook evidence. Select useful reports and omit raw logs.
+            Quantify core code, test framework and test changes separately.
+            Supply a one-line commit title and description covering the whole change. Omit delivery status. C2 reports that from receipts.
       - to: retry
         when: 'true'
         payload:
@@ -497,22 +530,19 @@ state:
           ${{ jq([inputs.documents,states.owner.outputs.plan,
           states.clean.outputs.evidence,states.address_review.outputs.evidence,state_output('address_issue','evidence',{}),
           state_output('categorize','evidence',{}),
-          jq(states.verify.outputs.?artifact_refs.orValue({}),
+          jq(transition.payload.?verification.orValue({}),
           'if length==0 then {} else {"verification/references.json":{kind:"value",name:"verification/references.json",format:"json",value:.}}+
           (with_entries(select(.key|endswith(".md")) | .key="verification/"+.key | .value.name=.key)) end')],'add') }}
         prefix: result/
         prompt: |-
-          Verification: {{ states.verify.outputs.summary }}
-          Write the final job summary in plain, concise English. Lead with what changed for the requester.
+          Write the final job summary in plain, concise English. Lead with the outcome for the requester.
+          {{ transition.payload.instructions }}
           Briefly explain the problem and what you verified. Answer outstanding questions. Keep detail in the attachments.
-          Read verification/ for the current hook evidence. Select useful reports and omit raw logs.
-          Quantify core code, test framework and test changes separately.
           Explain surprising scope, omissions and anything the requester might not expect.
           Put requested documents and useful supporting evidence in {{ context.environment.op.outbox }}/result/ with readable filenames.
           For visible changes include current screenshots of the affected screens and relevant desktop or mobile views.
           Check files in {{ context.environment.op.inbox }}/evidence/ against the final work. Copy only current, shareable files.
           State any missing evidence. Keep private notes, secrets and raw logs out of the result.
-          Supply a one-line commit title and description covering the whole change. Omit delivery status. C2 reports that from receipts.
         schema:
           type: object
           additionalProperties: false
@@ -527,8 +557,11 @@ state:
         payload:
           session: ${{ outputs.session }}
           view:
-            kind: final
-            title: "Ready to merge? {{ outputs.response.title }}"
+            kind: "${{ states.check_diff.outputs.stdout=='unchanged' ? 'completion' : 'final' }}"
+            has_children: >-
+              ${{ jq(state_output('cell_work','jobs',inputs.resume.?jobs.orValue({})), 'any(.[]; (.job // "") != "")') }}
+            title: >-
+              ${{ states.check_diff.outputs.stdout=='unchanged' ? outputs.response.title : 'Ready to merge? '+outputs.response.title }}
             summary: ${{ outputs.response.summary }}
             report: ${{ outputs.response }}
             head: ${{ context.git.hash }}

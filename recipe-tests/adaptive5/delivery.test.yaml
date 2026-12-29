@@ -194,7 +194,7 @@ cases:
         c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/clean/clean/'))[0].outputs.session)
 - id: negotiate-and-send-supporting-files
   type: integration_case
-  runtime:
+  runtime: &two_cells
     backend: sqlite
     cells:
       root: *root
@@ -204,14 +204,16 @@ cases:
       node_path: build/workflow/adaptive5/cell_work/cell_work/adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
       actor: {kind: human, id: Sam}
       response: {direction: launch, feedback: 'Implement the restart guarantee. No new flags.', settings: {}, attachments: []}
-    - <<: *approve
+    - &approve_storage
+      <<: *approve
       node_path: adaptive5/decision/decision/adaptive5-review/show
     - *approve
   inputs:
     build_inputs: {type: build, title: Release Go artifacts, prompt: Update our write marker., model: fixture, reasoning_effort: high}
   mocks:
     ops:
-    - match: *agent
+    - &request_storage
+      match: *agent
       behavior:
         mode: return
         outputs: {<<: *complete, response: {outcome: wait, summary: Need a storage fix., ids: [writes]}}
@@ -228,13 +230,15 @@ cases:
             Preserve writes on restart. See [steps](save/steps.md).
           requests/save/steps.md: Reproduce with two writes.
           evidence/local.md: Parent only.
-    - match: *agent
+    - &storage_plan
+      match: *agent
       behavior:
         mode: return
         outputs: {<<: *complete, response: {outcome: plan, summary: This is a storage problem.}}
         effects: *reviewer
         artifacts: {plan/index.md: Verify acknowledged writes survive restart., evidence/notes.md: Look at sync.}
-    - match: *agent
+    - &agree
+      match: *agent
       behavior:
         mode: return
         outputs: {<<: *complete, response: {outcome: agree, summary: The plan covers the original failure.}}
@@ -245,7 +249,8 @@ cases:
     - *review
     - *address
     - *resolve
-    - match: *agent
+    - &storage_summary
+      match: *agent
       behavior:
         mode: return
         outputs: {<<: *complete, response: {summary: Writes now survive restart., title: Keep writes, description: Flush before acknowledging.}}
@@ -292,6 +297,68 @@ cases:
         c.inputs.inputs.session==calls.filter(t,t.cell=='root' && t.node_path.contains('/requester/'))[0].outputs.session) &&
       calls.exists(c,c.cell=='root' && c.node_path.endsWith('/publish_marker') && c.inputs.env.ORIGINAL=='Update our write marker.') &&
       outputs.publication.status=='passed' && repositories.storage.files['marker.txt']=='done\n'
+- id: only-child-has-changes
+  type: integration_case
+  inputs:
+    build_inputs: {type: build, prompt: Keep writes across restarts., require_verification: true}
+  runtime:
+    <<: *two_cells
+    responses:
+    - *relay
+    - *approve_storage
+    - <<: *approve
+      response: {direction: accept, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *request_storage
+    - *storage_plan
+    - *agree
+    - *implement
+    - *clean
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *storage_summary
+    - &unchanged
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *complete, response: {outcome: complete, ids: [], summary: Storage fixed it.}}
+        effects: *owner
+    - *unchanged
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *report, response: {title: Writes survive restart, summary: Storage delivered the fix., description: No local edits.}}
+        effects: *owner
+        artifacts: {result/notes.md: Storage fixed the issue.}
+    - *form
+    - *command
+    - *squash
+    - *merge
+    - *rebase
+    - *queue
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews[1].job_id==outputs.children.writes.job &&
+      reviews[1].form.request.directions.map(d,d.label)==['Respond','Approve merge'] &&
+      reviews[2].form.request.directions.map(d,d.label)==['Respond','Accept Completion'] &&
+      reviews[2].form.request.title=='Writes survive restart' &&
+      outputs.summary=='Storage delivered the fix.' && outputs.artifact_refs==reviews[2].form.request.documents &&
+      outputs.merge==null && outputs.publication==null && outputs.children.writes.status=='completed' &&
+      outputs.children.writes.merge.merged_hash!='' && repositories.storage.files['marker.txt']=='done\n'
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.cell=='storage' && c.node_path.endsWith('/verify_marker')) &&
+      !calls.exists(c,c.cell=='root' && (c.node_path.endsWith('/verify_marker') ||
+        c.node_path.contains('/merge_queue/') || c.node_path.endsWith('/publish_marker'))) &&
+      calls.filter(c,c.op=='merge').map(c,c.cell)==['storage']
 - &publish_retry
   id: retry-publication-at-the-merged-commit
   type: integration_case

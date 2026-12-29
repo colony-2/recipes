@@ -52,14 +52,18 @@ flowchart TD
     H -->|Start agreed work| C[Child implements selected plan]
     C -->|Dependency result| O
     O -->|Completed work| R[Clean, remember and review]
-    R --> V[Rebase and verify]
+    R --> T{Local changes after rebase?}
+    T -->|No| U[Review completion summary and documents]
+    U -->|Respond| O
+    U -->|Accept Completion| D
+    T -->|Yes| V[Verify]
     V -->|Repair| O
     V --> F[Review verified candidate]
     F -->|Respond| O
     F -->|Approve merge| M[Queue and publish]
-    M -->|Confirmed unmerged| V
-    M -->|Uncertain| I[Inspect receiver]
-    I --> M
+    M -->|Confirmed unmerged| T
+    M -->|Uncertain| Inspect[Inspect receiver]
+    Inspect --> M
     M -->|Delivered| D
 ```
 
@@ -113,7 +117,7 @@ Automatic tasks such as independent review have their own prompts.
 | `plan` | Show the checked `plan/index.md` and its supporting documents. |
 | `askme` | Generate questions only on an explicit request about the displayed plan. |
 | `continue` or `wait` | Continue unfinished work or wait for named dependencies. |
-| `complete` | Check the work and prepare a candidate for the human merge decision. |
+| `complete` | Check the work and present the result for completion or merge. |
 
 **Respond** can ask a question, adjust the plan or request work. The owner
 chooses the activity from the message. No separate classification turn runs.
@@ -125,7 +129,7 @@ still requires its own decision.
 
 Every action that sends a message to an owner has an editor. The draft belongs
 to that action and the operator can replace it. Framework actions such as
-**Done**, **Approve merge** and **Generate AskMe questions** need no message.
+**Done**, **Accept Completion**, **Approve merge** and **Generate AskMe questions** need no message.
 Autonomous checks and repairs still have their own instructions.
 
 **Generate AskMe questions** uses the [displayed plan](plan.yaml) directly.
@@ -289,19 +293,29 @@ the same reviewer checks it. After a repair, C2 compares the work with
 the last reviewed commit. More than `review_threshold` added and removed lines
 (default 20), a binary change or a missing baseline triggers another review cycle.
 
-C2 rebases, runs the cell's verification hook and asks the owner for a summary
-and commit message. The owner writes in plain, concise English, leading with
-the outcome and calling out gaps. The summary receives the current Markdown reports and
-a reference list under `verification/`. Set `require_verification` to require a passing hook.
-The final review presents that summary and the checked result documents and
-screenshots. Each implementing cell gets its own review, including child jobs.
+C2 rebases and compares the resulting Git tree with the base. Each cell gets
+its own final review with a plain English summary, checked documents and
+screenshots. Only a human can accept completion or approve a merge.
 
-- **Approve merge** sends the reviewed work to the queue. Only a human reply
-  can do this. The result identifies the actual merged revision, branch and
-  publication status from the queue receipts.
-- **Respond** sends your words to the same owner. A question leaves the
-  merge decision open. Revised work goes through verification and a new
-  final review, even for a small correction.
+| Local changes | Child jobs started | Final action |
+| --- | --- | --- |
+| None | No | **Accept Completion (no changes)** |
+| None | Yes | **Accept Completion** |
+| Yes | Either | **Approve merge** |
+
+With no local changes, C2 skips the cell's verification hook, merge queue and
+publication. Accepting delivers the summary and files. The owner explains why
+no local edits were needed and reports any child outcomes separately. A proposal
+withdrawn before dispatch does not count as a child job.
+
+For local changes, C2 runs the verification hook. Set `require_verification` to
+require a passing hook for these changes. The owner gets current reports under
+`verification/` and prepares the summary and commit message. **Approve merge**
+sends the reviewed work to the queue. Receipts identify the merged revision,
+branch and publication status.
+
+**Respond** sends your words to the same owner. A question leaves the decision
+open. Revised work gets a fresh comparison and review, even for a small correction.
 
 ### When the merge queue fails
 

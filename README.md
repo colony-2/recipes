@@ -8,9 +8,10 @@ describes this cell's responsibilities.
 
 [`build.yaml`](build.yaml) starts [Adaptive5](recipes/adaptive5/README.md) for new
 builds. One owner answers questions, explores options, plans with the requester
-and implements changes. A separate reviewer checks the work. After verification,
-the requester reviews the summary and supporting files, then approves submission
-to the merge queue or responds with a question or request for changes.
+and implements changes. A separate reviewer checks the work. The requester
+reviews the summary and files and can ask questions or request changes.
+Local changes go through verification and merge approval. With no local changes,
+the requester can accept completion without running the hook or merge queue.
 
 ```sh
 c2j submit --advanced-recipe-file ./build.yaml --title "Project layout" \

@@ -7,10 +7,14 @@ explains resolution, permissions and how to limit credentials to a hook.
 
 | Hook | When it runs | If absent |
 | --- | --- | --- |
-| `verify.yaml` | After the [owner rebases](../recipes/adaptive5/adaptive5.yaml) and when the [queue checks candidates](../recipes/adaptive4/processes/verify-candidate.yaml) | Skipped. With `require_verification: true` a skip cannot satisfy verification. |
+| `verify.yaml` | For local changes after [rebase](../recipes/adaptive5/adaptive5.yaml) and when the [queue checks candidates](../recipes/adaptive4/processes/verify-candidate.yaml) | Skipped. With `require_verification: true` a skip cannot satisfy verification. |
 | `publish.yaml` | The [merge queue](../recipes/adaptive4/processes/merge-queue-batch.yaml) publishes a landed batch using its exact merge receipt. | No publication step is required. |
 
 ## Verify a candidate
+
+If the rebased Git tree matches its base, there is no candidate. Adaptive5
+skips both hooks even with `require_verification: true`. Each child job checks
+its own changes independently.
 
 Start with [the script example](../examples/build-hooks/verify.yaml) or
 [the GitHub Actions example](../examples/build-hooks/verify-gha.yaml). Change

@@ -40,7 +40,7 @@ adding a setup script.
 | Write the plan, explain tradeoffs and apply feedback. | Show the checked plan and generate an AskMe tree on request. |
 | Edit the managed checkout when writable and run focused tests. | Save the candidate, route independent review and invoke configured hooks. |
 | Describe an external dependency and check the result in your cell. | Show drafts to the person, deliver their messages and run selected jobs. |
-| Explain what changed, which checks ran and what remains. | Rebase, verify, present the result for human review and queue the change after approval. |
+| Explain what changed, which checks ran and what remains. | Rebase and present the result for review. Verify and queue only local changes, with human approval before queuing. |
 
 ## Workspaces and saved work
 
@@ -246,10 +246,10 @@ as inline code or use a shareable repository URL.
 - For a snag, explain what you tried, the remaining obstacle and your recommended
   next step. Put shareable evidence in `evidence/`. The requester sees it.
 - Write the final summary in plain, concise English. Lead with the outcome
-  for the requester. Check the candidate and verification result. Put the
-  final documents and useful screenshots under `result/`. State any gaps.
-  Describe the work independently of delivery. C2 reports actual merge and
-  publication outcomes from receipts.
+  for the requester. Put final documents and useful screenshots under `result/`.
+  State any gaps. For local changes, check the candidate and verification
+  result. C2 reports merge and publication from receipts. When there are no
+  local changes, explain why and summarize any child jobs separately.
 
 Keep private notes, secrets and raw logs out of reader-facing files.
 
