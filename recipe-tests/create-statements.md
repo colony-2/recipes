@@ -13,6 +13,7 @@ seeded repository references, scripted model/review decisions and local Git.
 | Priority | Kind / dependencies | Source → test file | Expected outcome |
 | --- | --- | --- | --- |
 | P0 | Integration / Native | `recipes/create/review.yaml`, `recipes/create/helpers/agent-turn.yaml`, `create.test.yaml` | Untitled new creation sessions receive the submitted message verbatim. Setup and artifact guidance stay in the session instructions. |
+| P0 | Integration / Native | `recipes/create/review.yaml`, `create-handoff.test.yaml` | Resumed root consultations receive the exact human message. Creation guidance and artifact paths remain available separately. |
 | P0 | Integration / Native | `create.yaml` → `create.test.yaml` | Approved creation registers and initializes every required cell before returning created, merged true and an empty merged_hash. |
 | P0 | Integration / Native | `create.yaml` → `create-owner.test.yaml` | Foreign job ownership fails before review or side effects, even when selecting the root workspace. |
 | P0 | Integration / Native | `recipes/create/review.yaml` → `create.test.yaml` | Approval reviews names, repository destinations and exact initial purposes without requiring root-config.yaml. |

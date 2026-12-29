@@ -1,110 +1,105 @@
 id: adaptive5-discuss
-# Every arrow into an owner starts with a submitted human message.
+# One read-only negotiation in the requesting job. Only a human can launch the child.
 inputs:
   agent: ${{ inputs.agent }}
   owner: ${{ inputs.owner }}
   request: ${{ inputs.request }}
   files: ${{ inputs.files }}
   source: ${{ context.workspace.cell }}
+  target: >-
+    ${{ inputs.request.kind=='create' ? 'root' : inputs.request.cell }}
   limit: >-
     ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
 vars:
   actions: |-
-    . as [$source,$request,$last,$head] | $request.cell as $target |
-    {id:"ask_requester",recipient_cell:$source,feedback_mode:"required",continues_review:true,
-      label:("Discuss with "+$source),draft:""} as $discuss |
-    if $request.kind=="create" then
-      [{id:"launch",recipient_cell:"root",feedback_mode:"required",label:"Send to root for creation review",
-        draft:("Please review the proposed "+$target+" cell, repository and PURPOSE.md. Check for existing owners and bring the exact purpose back for review before registration.")},$discuss]
-    else
-      ($last.speaker!=$target and ($last.ready|not)) as $send |
-      [{id:"ask_target",recipient_cell:$target,feedback_mode:"required",continues_review:true,
-        label:(if $send then "Send proposal to "+$target+" for a plan" else "Discuss with "+$target end),
-        draft:(if $send then "Please evaluate the proposal and prepare a plan if you recommend proceeding." else "" end)},$discuss] +
-      (if $last.ready then [{id:"launch",recipient_cell:$target,label:("Start "+$target+" work"),feedback_mode:"required",
+    . as [$source,$target,$request,$ready,$head] |
+    [{id:"ask_target",recipient_cell:$target,feedback_mode:"required",continues_review:true,
+      label:("Discuss with "+$target+(if $source==$target then " as reviewer" else "" end)),draft:""},
+     {id:"ask_requester",recipient_cell:$source,feedback_mode:"required",continues_review:true,
+      label:("Discuss with "+$source+(if $source==$target then " as requester" else "" end)),draft:""}] +
+    (if $ready then [{id:"launch",recipient_cell:$target,feedback_mode:"required"} +
+      (if $request.kind=="create" then {label:"Start root creation review",
+        draft:("Use the agreed plan for "+$request.cell+". Present the exact repository and PURPOSE.md for approval before registration.")}
+      else {label:("Start "+$target+" work"),
         draft:("Check the selected plan against the current checkout."+
-          (if ($head//"")!="" then " The assessment used "+$head+"." else "" end)+
-          " Raise material conflicts before editing. Otherwise implement and test the plan.")}] else [] end)
-    end
+          (if $head!="" then " The assessment used "+$head+"." else "" end)+
+          " Raise material conflicts before editing. Otherwise implement and test the plan.")}
+      end)] else [] end)
 state:
-  initial: operator
+  initial: exchange
   states:
-    operator:
-      include: ./review.yaml
-      inputs:
-        allow_upgrade: false
-        title: >-
-          ${{ inputs.request.kind=='create' ? 'Proposed cell — '+inputs.request.cell : inputs.source+' and '+inputs.request.cell+' — '+inputs.request.title }}
-        sender_cell: ${{ transition.payload.?speaker.orValue(inputs.source) }}
-        summary: >-
-          ${{ transition.payload.?summary.orValue(inputs.request.kind=='create' ?
-          inputs.source+' proposes a new '+inputs.request.cell+' cell. Root will review the proposal and purpose. Registration requires a separate decision.' :
-          inputs.source+' has a '+(inputs.request.kind=='bug' ? 'bug report' : 'feature request')+
-          ' for '+inputs.request.cell+'. Sending includes the proposal and its supporting files. You can start work once '+inputs.request.cell+' returns a plan.') }}
-        files: ${{ transition.payload.?files.orValue(inputs.files) }}
-        primary: >-
-          ${{ transition.payload.?ready.orValue(false) ? 'plan/index.md' : inputs.request.document }}
-        prior: ${{ transition.payload.?prior.orValue({}) }}
-        directions: >-
-          ${{ jq([inputs.source,inputs.request,transition.payload,
-          state_output('exchange','assessment',{}).?head.orValue('')],vars.actions) }}
-      transitions:
-      - to: operator
-        when: outputs.receipt.actor.kind!='human'
-        payload:
-          summary: ${{ outputs.request.question }}
-          speaker: ${{ outputs.request.sender_cell }}
-          files: ${{ outputs.request.documents }}
-          prior: ${{ jq(outputs.view,'del(.conversation[-1])') }}
-          ready: ${{ outputs.request.overview_document_id=='plan/index.md' }}
-      - to: launch
-        when: outputs.reply.direction=='launch'
-      - to: exchange
-        when: 'true'
-        payload:
-          target: ${{ outputs.reply.direction=='ask_target' }}
-          text: ${{ outputs.reply.feedback }}
-          files: ${{ outputs.request.documents }}
     exchange:
       inputs:
-        target: ${{ transition.payload.target }}
-        text: ${{ transition.payload.text }}
-        files: ${{ transition.payload.files }}
+        target: ${{ transition.payload.?target.orValue(true) }}
+        human: ${{ has(transition.payload.text) }}
+        text: ${{ transition.payload.?text.orValue('') }}
+        files: ${{ state_output('exchange','files',inputs.files) }}
         request: ${{ inputs.request }}
         source: ${{ inputs.source }}
+        recipient: ${{ inputs.target }}
         agent: ${{ inputs.agent }}
-        turn: ${{ state_output('exchange','turn',0)+1 }}
         limit: ${{ inputs.limit }}
+        round: >-
+          ${{ has(transition.payload.text) ? 0 : state_output('exchange','round',0) }}
         receiver: ${{ state_output('exchange','receiver',{}) }}
         requester: ${{ state_output('exchange','requester',inputs.owner) }}
-        assessment: ${{ state_output('exchange','assessment',{}) }}
-        prior: ${{ states.operator.outputs.view }}
+        offer: ${{ state_output('exchange','offer',{}) }}
+        last: ${{ state_output('exchange','summary','') }}
+        prior: ${{ transition.payload.?prior.orValue(state_output('exchange','prior',{})) }}
       sequence:
+      - id: check
+        when: '!inputs.human'
+        include: ./documents.yaml
+        inputs:
+          files: ${{ inputs.files }}
+          summary: ''
       - id: target
         when: inputs.target
-        workspace: {cell: "${{ inputs.request.cell }}"}
+        workspace: {cell: "${{ inputs.recipient }}"}
         include: ./turn.yaml
         inputs:
           agent: ${{ inputs.agent }}
           title: "{{ inputs.source }} — {{ inputs.request.title }}"
           session: ${{ inputs.receiver }}
           documents: ${{ inputs.files }}
-          prompt: ${{ inputs.text }}
+          prompt: >-
+            ${{ inputs.human ? inputs.text :
+            inputs.source+' requests work in '+inputs.request.document+'. '+
+            (inputs.request.kind=='create' ?
+            'As root, assess the proposed '+inputs.request.cell+' cell, repository and PURPOSE.md. Check existing owners and pending creation. Plan only registration and initialization.' :
+            'Check whether this is necessary, belongs here and improves this cell. Consider smaller alternatives.')+
+            ' Push back on unsound assumptions. Offer a concrete plan if warranted. Do not implement or dispatch.'+
+            ' Summarize the initial request, any objections or changes, alternatives considered and your conclusion in one short paragraph of plain, concise English.'+
+            (nonempty(inputs.last) ? '\n\nThe requester replied:\n'+inputs.last : '') }}
           prefix: plan/
           schema:
             type: object
             additionalProperties: false
             required: [outcome, summary]
             properties:
-              outcome: {type: string, enum: [reply, plan], description: "Return plan only with a current feasible plan/index.md and acceptance checks. Otherwise reply with your assessment."}
-              summary: {type: string, minLength: 1}
+              outcome:
+                type: string
+                enum: [reply, plan, challenge]
+                description: >-
+                  Use plan with a complete outbox plan/index.md including acceptance checks. Use challenge to
+                  challenge or retract a proposal. Use reply to clarify without changing an existing offer.
+              summary:
+                type: string
+                minLength: 1
+                description: >-
+                  Answer a direct question directly. For a plan or disagreement, write one short paragraph in
+                  plain, concise English covering the initial request, any pushback or revisions, alternatives
+                  considered and the conclusion with reasons. Mention open issues. Omit internal links and never invent debate.
       - id: requester
         when: '!inputs.target'
         include: ./turn.yaml
         inputs:
           agent: ${{ inputs.agent }}
           session: ${{ inputs.requester }}
-          prompt: ${{ inputs.text }}
+          prompt: >-
+            ${{ inputs.human ? inputs.text :
+            inputs.recipient+' assessed '+inputs.request.document+'. Check the response and any plan against what you actually need. '+
+            'Agree only if the plan solves it. Challenge gaps, revise the proposal or drop the request if you can solve it locally. Do not implement or dispatch.\n\n'+inputs.last }}
           documents: ${{ inputs.files }}
           prefix: requests/
           schema:
@@ -114,77 +109,131 @@ state:
             properties:
               outcome:
                 type: string
-                enum: [reply, proposal, drop]
+                enum: >-
+                  ${{ ['reply','proposal','drop','challenge'] + (!inputs.human && has(inputs.offer.head) ? ['agree'] : []) }}
                 description: >-
-                  Reply for clarification only. For any change to the proposal return proposal and replace
-                  {{ inputs.request.document }} in the outbox with the full revised Markdown, without front matter.
-                  Include all current supporting files under {{ inputs.request.support }}.
-                  Drop only if the operator chose local work or waived this dependency.
+                  Agree only to a plan that meets the need as written. Reply to clarify without changing an
+                  agreement. Use challenge to reopen negotiation if a problem remains.
+                  For a changed request return proposal and replace {{ inputs.request.document }} with the full
+                  revised Markdown without front matter. Include all current files under {{ inputs.request.support }}.
+                  Drop only if the dependency is unnecessary, solved locally or waived by the person.
+              summary: {type: string, minLength: 1, description: "Give your reasoning in plain, concise English. Keep internal links out of your reply."}
+      # After the last response the requester still gets to agree or withdraw.
+      # Otherwise the target reports the dispute without making another offer.
+      - id: disagreement
+        when: >-
+          !inputs.target && !inputs.human && inputs.round>=inputs.limit &&
+          !(sequence.requester.outputs.response.outcome in ['agree','drop'])
+        workspace: {cell: "${{ inputs.recipient }}"}
+        include: ./turn.yaml
+        inputs:
+          agent: ${{ inputs.agent }}
+          session: ${{ inputs.receiver }}
+          documents: ${{ jq([inputs.request,inputs.files,sequence.requester.outputs,false],vars.bundle) }}
+          prompt: |-
+            Negotiation ended without agreement. Read the current proposal and the requester's final reply below.
+            Write one short paragraph for the person in plain, concise English. Explain the original request,
+            what changed, alternatives considered, and why the owners still disagree. Represent both positions
+            fairly. End with the specific decision needed and your recommendation. Do not negotiate further.
+
+            {{ inputs.source }} replied:
+            {{ sequence.requester.outputs.response.summary }}
+          schema:
+            type: object
+            additionalProperties: false
+            required: [summary]
+            properties:
               summary: {type: string, minLength: 1}
       vars:
         op: >-
-          ${{ transition.payload.target ? 'target' : 'requester' }}
+          ${{ transition.payload.?target.orValue(true) ? 'target' : 'requester' }}
         speaker: >-
-          ${{ transition.payload.target ? inputs.request.cell : inputs.source }}
+          ${{ transition.payload.?target.orValue(true) ? inputs.target : inputs.source }}
         bundle: |-
-          . as [$r,$files,$turn,$target] |
-          (if $target then $files|with_entries(select(.key|startswith("plan/")|not)) else $files end) as $current |
-          if $turn.response.outcome=="proposal" then
+          . as [$r,$files,$turn,$human] | $turn.response.outcome as $outcome |
+          if $outcome=="proposal" then
             if $turn.files[$r.document]==null then error("Missing revised proposal "+$r.document)
             elif $r.kind=="create" and $turn.files[$r.support+"PURPOSE.md"]==null then error("Missing revised PURPOSE.md") end |
             $turn.files | with_entries(select(.key==$r.document or (.key|startswith($r.support))))
-          elif $turn.response.outcome=="plan" then
+          elif $outcome=="plan" then
             if $turn.files["plan/index.md"]==null then error("Missing negotiated plan") end |
-            $current + $turn.files
-          else $current end + $turn.evidence
+            ($files|with_entries(select(.key|startswith("requests/")))) + $turn.files
+          elif $outcome=="agree" or ($human and $outcome=="reply") then $files
+          else $files|with_entries(select(.key|startswith("plan/")|not)) end +
+          (if $outcome=="agree" then {} else $turn.evidence end)
       outputs:
-        turn: ${{ inputs.turn }}
-        receiver: ${{ sequence.?target.outputs.session.orValue(inputs.receiver) }}
+        round: >-
+          ${{ inputs.round + (inputs.target ? 1 : 0) }}
+        receiver: >-
+          ${{ sequence.?disagreement.outputs.session.orValue(sequence.?target.outputs.session.orValue(inputs.receiver)) }}
         requester: ${{ sequence.?requester.outputs.session.orValue(inputs.requester) }}
-        speaker: ${{ vars.speaker }}
+        target: ${{ inputs.target }}
+        human: ${{ inputs.human }}
+        outcome: ${{ sequence[vars.op].outputs.response.outcome }}
         summary: >-
-          ${{ vars.speaker + ': ' + sequence[vars.op].outputs.response.summary +
-          (int(inputs.turn)%int(inputs.limit)==0 && sequence[vars.op].outputs.response.outcome=='reply' && !has(inputs.assessment.head)
-          ? '\n\nThe dependency is still open. Discuss it with either owner or tell '+inputs.source+' to drop the request.' : '') }}
-        # Only the receiving owner can offer a plan. Clarifying it with the requester
-        # preserves that offer, while replacing the proposal requires a new assessment.
-        assessment: >-
-          ${{ inputs.target ? (sequence.target.outputs.response.outcome=='plan' ?
-          {'head':sequence.target.outputs.head,'summary':sequence.target.outputs.response.summary} : {}) :
-          (sequence.requester.outputs.response.outcome=='reply' ? inputs.assessment : {}) }}
-        drop: ${{ sequence[vars.op].outputs.response.outcome=='drop' }}
-        files: ${{ jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.target],vars.bundle) }}
+          ${{ sequence.?disagreement.outputs.response.summary.orValue(sequence[vars.op].outputs.response.summary) }}
+        unresolved: ${{ has(sequence.disagreement) }}
+        # An agreement or a human clarification keeps the target's proposal intact.
+        offer: >-
+          ${{ inputs.target && sequence.target.outputs.response.outcome=='plan' ?
+          {'head':sequence.target.outputs.head,'summary':sequence.target.outputs.response.summary} :
+          (sequence[vars.op].outputs.response.outcome=='agree' ||
+          (inputs.human && sequence[vars.op].outputs.response.outcome=='reply') ? inputs.offer : {}) }}
+        files: ${{ jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.human],vars.bundle) }}
         prior: >-
-          ${{ jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.turn,inputs.request],
-          '. as [$p,$speaker,$t,$turn,$r] | $p | {review_id,revision,conversation:(.conversation +
-          [{role:"agent",sender_cell:$speaker,text:($speaker+": "+$t.response.summary),
+          ${{ !inputs.human ? inputs.prior : jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.request],
+          '. as [$p,$speaker,$t,$r] | $p | {review_id,revision,summary,conversation:(.conversation +
+          [{role:"agent",sender_cell:$speaker,text:$t.response.summary,
           attachments:([$t.evidence[], ($t.files|to_entries[]|select(.key|startswith("plan/") or .==$r.document or startswith($r.support))|.value)] |
-          map(.name=("round-"+($turn|tostring)+"/"+.name)))}])}') }}
+          map(.name=("round-"+($p.revision|tostring)+"/"+.name)))}])}') }}
       transitions:
-      - {to: dropped, when: outputs.drop}
+      - {to: dropped, when: "outputs.outcome=='drop'"}
       - to: operator
+        when: outputs.outcome=='agree' || outputs.unresolved || (outputs.human && outputs.outcome=='reply')
+      - to: exchange
+        when: 'true'
+        payload: {target: "${{ !outputs.target }}"}
+    operator:
+      include: ./review.yaml
+      inputs:
+        allow_upgrade: false
+        title: >-
+          ${{ inputs.request.kind=='create' ? 'Proposed cell — '+inputs.request.cell : inputs.source+' and '+inputs.target+' — '+inputs.request.title }}
+        sender_cell: ${{ inputs.target }}
+        summary: >-
+          ${{ states.exchange.outputs.offer.?summary.orValue(
+          states.exchange.outputs.human ? states.exchange.outputs.prior.summary : states.exchange.outputs.summary) }}
+        files: ${{ states.exchange.outputs.files }}
+        primary: >-
+          ${{ has(states.exchange.outputs.offer.head) ? 'plan/index.md' : inputs.request.document }}
+        prior: ${{ transition.payload.?prior.orValue(states.exchange.outputs.prior) }}
+        directions: >-
+          ${{ jq([inputs.source,inputs.target,inputs.request,has(states.exchange.outputs.offer.head),
+          states.exchange.outputs.offer.?head.orValue('')],vars.actions) }}
+      transitions:
+      - to: operator
+        when: outputs.receipt.actor.kind!='human'
+        payload:
+          prior: ${{ jq(outputs.view,'del(.conversation[-1])') }}
+      - to: launch
+        when: outputs.reply.direction=='launch' && has(states.exchange.outputs.offer.head)
+      - to: exchange
         when: 'true'
         payload:
-          summary: ${{ outputs.summary }}
-          files: ${{ outputs.files }}
-          speaker: ${{ outputs.speaker }}
-          prior: ${{ outputs.prior }}
-          ready: ${{ has(outputs.assessment.head) }}
+          target: ${{ outputs.reply.direction=='ask_target' }}
+          text: ${{ outputs.reply.feedback }}
+          prior: ${{ outputs.view }}
     launch:
-      # The reviewed documents are the same snapshot sent to the child.
-      include: ./documents.yaml
-      inputs:
-        summary: ''
-        files: ${{ states.operator.outputs.request.documents }}
+      sequence: []
     dropped:
       sequence: []
 outputs:
-  requester_session: ${{ state_output('exchange','requester',inputs.owner) }}
-  target_session: ${{ state_output('exchange','receiver',{}) }}
+  requester_session: ${{ states.exchange.outputs.requester }}
+  target_session: ${{ states.exchange.outputs.receiver }}
   send: ${{ state_exists('launch') }}
-  reason: ${{ state_output('exchange','assessment',{}).?summary.orValue(state_output('exchange','summary',inputs.request.title)) }}
-  prompt: ${{ states.operator.outputs.reply.feedback }}
-  head: ${{ state_output('exchange','assessment',{}).?head.orValue('') }}
-  plan: ${{ jq(state_output('launch','files',{}),'with_entries(select(.key|startswith("plan/")))') }}
-  files: ${{ jq(state_output('launch','files',{}),'with_entries(select(.key|startswith("plan/")|not))') }}
-  decision: ${{ states.operator.outputs.receipt }}
+  reason: ${{ states.exchange.outputs.offer.?summary.orValue(states.exchange.outputs.summary) }}
+  prompt: ${{ state_output('operator','reply',{}).?feedback.orValue('') }}
+  head: ${{ states.exchange.outputs.offer.?head.orValue('') }}
+  plan: ${{ jq(states.exchange.outputs.files,'with_entries(select(.key|startswith("plan/")))') }}
+  files: ${{ jq(states.exchange.outputs.files,'with_entries(select(.key|startswith("plan/")|not))') }}
+  decision: ${{ state_output('operator','receipt',{}) }}

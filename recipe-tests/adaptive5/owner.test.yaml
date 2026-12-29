@@ -50,6 +50,7 @@ cases:
     expr: >-
       calls[0].inputs.inputs.instructions.contains('https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/WORKING_IN_C2.md') &&
       calls[0].inputs.inputs.instructions.contains('PURPOSE.md') &&
+      calls[0].inputs.inputs.output.schema.properties.summary.description.contains('plain, concise English') &&
       calls[0].inputs.inputs.instructions.contains('c2j self --json') &&
       calls[0].inputs.inputs.instructions.contains('c2j job result JOB --field /summary --output -') &&
       !calls[0].inputs.inputs.prompt.contains('WORKING_IN_C2.md') &&
@@ -973,6 +974,20 @@ cases:
             Review the [boundary](add/PURPOSE.md).
           requests/add/PURPOSE.md: Own the multi-agent operation.
           evidence/private.md: Local only.
+    - &root_plan
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: plan, summary: A separate operation keeps the existing Codex interface stable.}}
+        artifacts: {plan/index.md: Review the repository and purpose before registration.}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Root reviewer}}
+    - &accept_plan
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: agree, summary: This preserves the requested boundary.}}
     - match: {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [create-operation]}}
     - match: {op: recipe.await_result_soft}
@@ -994,19 +1009,24 @@ cases:
       reviews[0].form.request.directions[1].draft.contains('PURPOSE.md') &&
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Prepare the missing cell first.' &&
         c.artifacts['plan/cell-creation.md']=='Missing operation cell.' && 'wait' in c.inputs.inputs.output.schema.properties.outcome.enum) &&
-      reviews[1].form.request.directions.map(d,d.id)==['launch','ask_requester'] &&
-      reviews[1].form.request.directions[0].recipient_cell=='root' &&
-      reviews[1].form.request.directions[0].draft.contains('multi-agent') &&
-      reviews[1].form.request.directions[0].document_ids==['requests/add.md','requests/add/PURPOSE.md'] &&
+      reviews[1].form.request.directions.map(d,d.label)==['Discuss with root as reviewer','Discuss with root as requester','Start root creation review'] &&
+      reviews[1].form.request.directions[2].recipient_cell=='root' &&
+      reviews[1].form.request.directions[2].draft.contains('multi-agent') &&
+      reviews[1].form.request.directions[2].document_ids==['plan/index.md','requests/add.md','requests/add/PURPOSE.md'] &&
+      reviews[1].form.request.overview_document_id=='plan/index.md' &&
+      calls.exists(c,c.node_path.contains('/target/') && c.cell=='root' && !has(c.inputs.inputs.session) &&
+        c.inputs.inputs.prompt.contains('As root') && size(c.artifacts)==2) &&
+      calls.exists(c,c.node_path.contains('/requester/') && c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/owner/'))[1].outputs.session) &&
       size(calls.filter(c,c.op=='recipes.run'))==1 &&
       calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='root' &&
         c.inputs.recipes[0].name.contains('//create.yaml@') &&
+        c.inputs.recipes[0].inputs.session==calls.filter(t,t.node_path.contains('/target/'))[0].outputs.session &&
         c.inputs.recipes[0].inputs.documents==reviews[1].form.request.documents &&
         c.inputs.recipes[0].inputs.prompt=='Review this cell and preserve c2ops ownership of Codex.') &&
       outputs.children['new-op'].status=='created' &&
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('create-operation') &&
         c.inputs.inputs.prompt.contains('abc') && c.artifacts['plan/index.md']=='Proposed owner.') &&
-      !calls.exists(c,c.node_path.contains('/target/') || c.cell=='multi-agent')
+      !calls.exists(c,c.cell=='multi-agent')
 - <<: *recover
   id: askme-request-without-key
   runtime: {<<: *fallback, secrets: {}}
@@ -1132,6 +1152,8 @@ cases:
   mocks:
     ops:
     - *new_cell
+    - *root_plan
+    - *accept_plan
     - *form
     - *command
     - match: *agent
@@ -1157,6 +1179,8 @@ cases:
   mocks:
     ops:
     - *new_cell
+    - *root_plan
+    - *accept_plan
     - *form
     - *command
     - match: *agent
@@ -1166,6 +1190,8 @@ cases:
         artifacts:
           requests/add.md: Limit scope to OpenAI.
           requests/add/PURPOSE.md: Own only the OpenAI adapter.
+    - *root_plan
+    - *accept_plan
     - match: {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [root-op]}}
     - match: {op: recipe.await_result_soft}

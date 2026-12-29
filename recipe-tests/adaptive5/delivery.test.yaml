@@ -203,8 +203,6 @@ cases:
     - &relay
       node_path: build/workflow/adaptive5/cell_work/cell_work/adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: ask_target, feedback: Check the restart guarantee., settings: {}, attachments: []}
-    - <<: *relay
       response: {direction: launch, feedback: 'Implement the restart guarantee. No new flags.', settings: {}, attachments: []}
     - <<: *approve
       node_path: adaptive5/decision/decision/adaptive5-review/show
@@ -236,6 +234,11 @@ cases:
         outputs: {<<: *complete, response: {outcome: plan, summary: This is a storage problem.}}
         effects: *reviewer
         artifacts: {plan/index.md: Verify acknowledged writes survive restart., evidence/notes.md: Look at sync.}
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *complete, response: {outcome: agree, summary: The plan covers the original failure.}}
+        effects: *owner
     - *implement
     - *clean
     - *remember
@@ -263,14 +266,16 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==4 && size(reviews[1].form.request.conversation[0].attachments)==2 &&
-      reviews[0].form.request.directions[0].document_ids==['requests/save.md','requests/save/steps.md'] &&
-      reviews[0].form.request.settings==[] && !reviews[0].form.request.question.contains('save/steps.md') &&
-      reviews[1].form.request.conversation[0].text=='Check the restart guarantee.' && reviews[2].job_id==outputs.children.writes.job &&
-      reviews[2].form.request.question=='Writes now survive restart.' && reviews[3].form.request.question=='Marker tested.' &&
+      size(reviews)==3 && reviews[0].form.request.conversation==[] &&
+      reviews[0].form.request.directions[0].document_ids==['evidence/notes.md','plan/index.md','requests/save.md','requests/save/steps.md'] &&
+      reviews[0].form.request.overview_document_id=='plan/index.md' &&
+      reviews[0].form.request.settings==[] && reviews[0].form.request.question=='This is a storage problem.' &&
+      reviews[1].job_id==outputs.children.writes.job && reviews[1].form.request.question=='Writes now survive restart.' &&
+      reviews[2].form.request.question=='Marker tested.' &&
+      calls.filter(c,c.node_path.contains('/summarize/')).all(c,c.inputs.inputs.prompt.contains('plain, concise English')) &&
       outputs.children.writes.status=='completed' && outputs.children.writes.summary.contains('Writes now survive restart.') &&
       calls.exists(c,c.cell=='storage' && c.node_path.contains('/target/') && c.job_id!=outputs.children.writes.job &&
-        c.inputs.inputs.prompt=='Check the restart guarantee.' && c.inputs.inputs.env.C2_CELL=='storage' &&
+        c.inputs.inputs.prompt.contains('root requests work in requests/save.md') && c.inputs.inputs.env.C2_CELL=='storage' &&
         c.artifacts['requests/save.md']=='Preserve writes on restart. See [steps](save/steps.md).\n' &&
         c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' && !('evidence/local.md' in c.artifacts)) &&
       !calls.exists(c,c.job_id==outputs.children.writes.job && c.node_path.contains('/plan_alignment/')) &&
@@ -284,7 +289,7 @@ cases:
         c.artifacts['requests/save/steps.md']=='Reproduce with two writes.' &&
         c.artifacts['evidence/notes.md']=='Look at sync.' && !('evidence/local.md' in c.artifacts)) &&
       calls.exists(c,c.cell=='root' && c.node_path.contains('/owner/') && !c.inputs.inputs.prompt.contains('Writes now survive restart.') &&
-        c.inputs.inputs.session==calls.filter(t,t.cell=='root' && t.node_path.contains('/owner/'))[0].outputs.session) &&
+        c.inputs.inputs.session==calls.filter(t,t.cell=='root' && t.node_path.contains('/requester/'))[0].outputs.session) &&
       calls.exists(c,c.cell=='root' && c.node_path.endsWith('/publish_marker') && c.inputs.env.ORIGINAL=='Update our write marker.') &&
       outputs.publication.status=='passed' && repositories.storage.files['marker.txt']=='done\n'
 - &publish_retry

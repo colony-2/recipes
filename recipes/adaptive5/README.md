@@ -38,13 +38,18 @@ flowchart TD
     P -->|Generate AskMe questions| Q[Guided interview]
     Q -->|Submit| O
     Q -->|Empty or failed| P
-    N -->|Send creation proposal| Root[Root reviews repository and purpose]
-    Root -->|Creation and initialization receipt| O
-    O -->|Dependency| N[Operator reviews draft]
-    N -->|Send| E[Selected cell answers]
-    E --> N
-    N -->|Local solution| O
-    N -->|Start agreed work| C[Child implements selected plan]
+    O -->|Dependency| N[Target evaluates request]
+    N -->|Plan or objection| E[Requester checks the response]
+    E -->|Clarify or revise| N
+    E -->|Local solution| O
+    E -->|Agreement| H[Human reviews summary and plan]
+    E -->|Still divided at the limit| S[Target summarizes the disagreement]
+    S --> B[Human resolves disagreement]
+    B -->|Discuss with either owner| N
+    H -->|Reopen scope| N
+    H -->|Start root creation review| Root[Root confirms repository and purpose with human]
+    Root -->|Decision and initialization receipt| O
+    H -->|Start agreed work| C[Child implements selected plan]
     C -->|Dependency result| O
     O -->|Completed work| R[Clean, remember and review]
     R --> V[Rebase and verify]
@@ -189,24 +194,46 @@ wait_for_result: true
 After a restart the last acknowledged write disappears. See [steps](writes/steps.md).
 ```
 
-Place supporting files in `requests/writes/`. The person sees the proposal
-before any contact. **Send proposal to storage for a plan** opens a short,
-editable request to evaluate the change. **Discuss with root** opens blank
-when root is the requester. Each send delivers the submitted words and the
-current discussion documents to that owner. Other requests and private
-parent evidence stay out. Each owner resumes its own session.
+Place supporting files in `requests/writes/`. C2 gives the receiving owner
+only this request and its supporting files. Each owner works read-only in its
+own session and workspace inside the requesting job.
 
-The receiving owner inspects its repository read-only. Every reply returns to
-the person. A clarification from the requesting owner preserves the receiving
-plan. A revised proposal replaces the earlier files and requires a fresh
-assessment. After `negotiation_limit` exchanges (default 3), an unresolved
-reply also offers guidance for ending the discussion.
+1. The receiving owner checks whether the change belongs in its cell and
+   whether a smaller solution would work. It can challenge the proposal or
+   write a plan in `plan/index.md`.
+2. The requester checks the response against its need. It can agree to that
+   plan, clarify the need, replace the proposal or drop an unnecessary
+   dependency. A local solution returns to work without a human interruption.
+3. Once both owners agree, the person sees the receiving owner's short
+   explanation of the original request, pushback, alternatives and conclusion.
+   The plan is the primary attachment. The request and evidence remain available.
 
-Only the latest feasible receiving plan enables **Start Storage work**.
-The editable draft asks the receiver to check for conflicts and implement
-the selected plan. The child resumes that session with the submitted message,
-`plan/index.md` and evidence. It gets its own final review. To keep work local, tell the requesting
-owner. A dropped dependency creates no child.
+For example, a storage owner might write the following.
+
+> The editor needs saved changes to survive a restart. We considered letting
+> it read Storage's private journal. That would tie the editor to a file
+> format we may change. Instead, Storage will flush each write before
+> confirming it and test recovery after a restart.
+
+**Discuss with storage** and **Discuss with root** open blank editors when
+root is the requester. Each owner receives the exact question with the current
+documents. Clarifications preserve the agreed plan. A challenge or revision
+reopens negotiation. Only the current agreed plan can launch work.
+
+Each round pairs a request with the target's response. The original
+request starts round one. The default `negotiation_limit` of 3 allows three
+requests and three responses. The requester can accept the last response
+or withdraw the dependency.
+
+If disagreement remains, the target reads the final requester feedback and
+current files. It writes a short summary of both positions, alternatives,
+its recommendation and the decision needed. This adds no negotiation round.
+The person can question either owner or ask the requester to drop the
+dependency. Launch stays unavailable until the owners agree.
+
+**Start storage work** opens an editable implementation message. The child
+resumes the receiving session with that message and the reviewed documents.
+It checks for conflicts before editing and gets its own final review.
 
 Each selected job starts immediately. After submitting the batch, C2 waits
 for requests marked `wait_for_result: true` and any named in `ids`. Use
@@ -233,11 +260,16 @@ Review the [proposed purpose](search/PURPOSE.md) for github.com/example/search.
 The catalog owns product records. Search would own indexing and ranking.
 ```
 
-**Send to root for creation review** opens an editable message. The
-[creation workflow](../create/README.md) runs in root even when root is the
-requester. It receives the current proposal and supporting directory. Root
-checks ownership and presents the exact repository and purpose for a separate
-human decision. The requesting owner needs no registration permission.
+Root evaluates the proposed boundary in the same negotiation. If root
+also requested the change, **Discuss with root as requester** and **Discuss
+with root as reviewer** reach separate sessions.
+
+**Start root creation review** opens an editable message. The
+[creation workflow](../create/README.md) resumes the reviewing session in a
+root-owned job with the agreed plan, proposal and purpose. Root rechecks
+ownership and presents the exact repository and initial purpose for human
+approval before registration. The requesting owner needs no registration
+permission. The proposed cell needs no workspace during negotiation.
 
 Wait for successful initialization before proposing product work in the new
 cell. The owner gets the creation job ID, disposition, published revision and
@@ -258,7 +290,8 @@ the last reviewed commit. More than `review_threshold` added and removed lines
 (default 20), a binary change or a missing baseline triggers another review cycle.
 
 C2 rebases, runs the cell's verification hook and asks the owner for a summary
-and commit message. The summary receives the current Markdown reports and
+and commit message. The owner writes in plain, concise English, leading with
+the outcome and calling out gaps. The summary receives the current Markdown reports and
 a reference list under `verification/`. Set `require_verification` to require a passing hook.
 The final review presents that summary and the checked result documents and
 screenshots. Each implementing cell gets its own review, including child jobs.

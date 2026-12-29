@@ -166,27 +166,33 @@ a stable, unique ID. For an existing owner use `type: bug` or `type: feature`.
 For a confirmed missing owner use `type: create`, set `cell` to the proposed
 name and put the proposed purpose in `requests/<file-stem>/PURPOSE.md`.
 Explain the repository and why an existing owner cannot take the work in
-the proposal. Return `wait` with the request ID when blocked. A human send
-routes these files to [root](../create.yaml). Check the published revision
-and registration before writing a separate feature request for the new cell.
+the proposal. Return `wait` with the request ID when blocked. Root assesses
+creation in a separate session. Check the published revision and initialization
+before requesting implementation in the new cell.
 See the [creation example](../recipes/adaptive5/README.md#proposing-a-new-cell).
 
-The operator chooses one recipient and edits the message. The current proposal
-and its supporting files travel together. Keep unrelated evidence outside this
-discussion. If the requesting owner changes the proposal, return `proposal`
-and write the complete replacement to the same path without the YAML header.
-Include all current supporting files again. A clarification can use `reply`.
+C2 relays the proposals and replies inside the current job before the person
+decides whether to start a child. Share only relevant files. Each owner
+works read-only during this exchange.
 
-Evaluate the actual request, preserve
-encapsulation and challenge unnecessary work. Check pins and availability
-before recommending a dependency upgrade. Explain a smaller solution when
-possible. A receiving owner works read-only and can propose a concrete plan
-in `plan/index.md`. Include the public behavior, exclusions, corrections,
-evidence and acceptance checks.
+- **Receiving owner**. Check ownership, public interfaces and available
+  dependency versions. Challenge unnecessary changes and suggest alternatives.
+  If the work is worthwhile, write `plan/index.md` with the scope, exclusions,
+  evidence and acceptance checks. Summarize the original need, any disagreement,
+  alternatives and conclusion in one short paragraph of plain, concise English.
+- **Requesting owner**. Check whether the proposed plan solves the problem.
+  Agree only to the current plan. Explain gaps, revise the request or drop it
+  if a local solution suffices. For revisions, replace the entire proposal at
+  the same path without the YAML header and include current supporting files.
 
-Only the operator can start the child job. Its receiving owner resumes at
-implementation with the selected plan and the operator’s edited launch message. Check the current checkout for
-material conflicts before editing. Raise any new scope decision with the person.
+If the owners remain divided after the final request and response, the
+receiving owner reads the last feedback and summarizes both positions.
+End with the choice the person needs to make and a recommendation.
+The person can question either owner. Answer questions directly. Reopen the
+negotiation if the scope changes. Only the person can launch a child with an
+agreed plan. The receiving session resumes with the edited launch message.
+Check for conflicts before implementation. For creation, root still obtains
+approval of the exact repository and purpose before registration.
 
 | During a work task | What to return |
 | --- | --- |
@@ -239,7 +245,8 @@ as inline code or use a shareable repository URL.
   do the requested work as appropriate. Carry relevant files forward.
 - For a snag, explain what you tried, the remaining obstacle and your recommended
   next step. Put shareable evidence in `evidence/`. The requester sees it.
-- At summary time, check the actual candidate and verification result. Put the
+- Write the final summary in plain, concise English. Lead with the outcome
+  for the requester. Check the candidate and verification result. Put the
   final documents and useful screenshots under `result/`. State any gaps.
   Describe the work independently of delivery. C2 reports actual merge and
   publication outcomes from receipts.

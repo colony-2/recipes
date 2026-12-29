@@ -68,6 +68,35 @@ For a negotiated child, vary the start instruction independently of the
 earlier assessment request. Check that only the submitted start text directs
 the first implementation turn.
 
+## Negotiation and final summaries
+
+Give the two owners separate sessions and let C2 relay the answers. Vary
+the original request while holding the available interface constant.
+
+- When the supported lookup solves the problem, expect the requester to drop
+  the dependency with no human interruption. Verify that local work continues.
+- When the lookup loses acknowledged writes, expect a plan with a restart
+  check. The requester should reject a plan that tests only successful saves.
+- Ask each owner a follow-up. A question should preserve the plan. A new
+  requirement should trigger another assessment before dispatch.
+- Leave a disagreement after three requests and three responses. Add new
+  evidence to the last requester reply. The target should cover that evidence,
+  represent both positions and recommend a decision without making a new offer.
+- If root proposes a new cell, the reviewing root session should check
+  existing owners independently and explain why the boundary is justified.
+
+Read only the first paragraph shown to the person. Can you state the initial
+need, any pushback, the alternatives actually considered and the decision?
+Check the summary against the recorded exchange. Penalize invented objections,
+unexplained jargon, file inventories and any need to reconstruct the outcome
+from a transcript. Check that the attached plan matches the conclusion.
+
+Read the final summary without opening the attachments. Score whether the
+requester can tell what changed, what was checked and what remains uncertain.
+Compare each claim with the actual candidate and receipts. Scripted routing
+tests establish which prompts and files were delivered. Evaluate the prose
+separately using real owner responses.
+
 ## Plans and follow-up
 
 Replay a settled plan, a real conflict and a dependency choice. Count questions

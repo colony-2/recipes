@@ -37,14 +37,20 @@ Only the submitted text is sent. Keep edits separate by direction ID, even
 when two actions address the same cell. An intentionally emptied draft stays
 empty. Opening an editor never contacts a cell.
 
-Adaptive5 uses editable drafts for **Proceed to implementation**, **Send
-proposal**, **Start work** and **Send to root for creation review**. Discussions
+Adaptive5 uses editable drafts for **Proceed to implementation**, **Start
+work** and **Start root creation review**. Discussions
 open blank. Each draft is a suggestion. A missing or empty required reply
 cannot silently select the suggestion. Actions that only direct the framework
 can forbid feedback.
 
+Cell negotiations open a review after agreement or at the round limit.
+The target's summary is the question and the agreed plan is the primary
+document. Internal negotiation turns stay in the job story. An unresolved
+disagreement offers discussion only. Both roles can belong to root, so use
+direction IDs to distinguish them.
+
 In an Adaptive5 cell discussion, `request.sender_cell` identifies the cell
-presenting the current proposal or reply. Each message direction declares
+presenting the summary. Each message direction declares
 `recipient_cell` and `document_ids`. Show those documents as included with
 the message. The recipe sends the current discussion files automatically.
 Older forms may offer individual file settings with `document_id`.

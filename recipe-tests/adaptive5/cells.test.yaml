@@ -4,14 +4,10 @@ cases:
   type: integration_case
   runtime: &cells
     responses:
-    - &send
+    - &launch
       node_path: adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: ask_target, feedback: Check durability., settings: {}, attachments: []}
-    - &launch
-      <<: *send
       response: {direction: launch, feedback: 'Implement only the agreed change.', settings: {}, attachments: []}
-    - *send
     - *launch
     backend: sqlite
     cells:
@@ -65,12 +61,22 @@ cases:
       match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
       behavior: &accepted
         mode: return
-        outputs: &reply {status: completed, output_schema_valid: true, response: {outcome: plan, summary: Valid.}}
+        outputs: &reply {status: completed, output_schema_valid: true, response: {outcome: plan, summary: Root needs writes to survive a restart. Flushing before acknowledgement avoids a new API.}}
         artifacts: {plan/index.md: Verify recovery after restart.}
         effects:
           objects:
             session: {type: c2ops.codex.session/v1, metadata: {label: Target}}
+    - &agree
+      match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: agree, summary: The plan covers the failure.}}
+        artifacts: {}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Requester}}
     - *accept
+    - *agree
     - match: &start {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [a]}}
     - match: *start
@@ -80,28 +86,18 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==4 && reviews[0].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
-      reviews[0].form.request.sender_cell=='root' && reviews[0].form.request.overview_document_id=='requests/a.md' &&
-      reviews[0].form.request.directions[0].label=='Send proposal to storage for a plan' &&
-      reviews[0].form.request.directions[0].draft=='Please evaluate the proposal and prepare a plan if you recommend proceeding.' &&
-      reviews[0].form.request.directions[0].recipient_cell=='storage' &&
-      reviews[0].form.request.directions[1].label=='Discuss with root' &&
-      reviews[0].form.request.directions[1].recipient_cell=='root' && reviews[0].form.request.directions[1].draft=='' &&
-      reviews.all(r,size(r.form.request.settings)==0) &&
-      reviews[0].form.request.directions.all(d,d.document_ids==['requests/a.md']) &&
-      reviews[2].form.request.directions.all(d,d.document_ids==['requests/b.md']) &&
-      reviews[1].form.request.sender_cell=='storage' && reviews[1].form.request.directions[0].draft=='' &&
-      reviews[1].form.request.directions[2].id=='launch' &&
-      reviews[1].form.request.directions[2].feedback_mode=='required' &&
-      reviews[1].form.request.directions[2].recipient_cell=='storage' &&
-      reviews[1].form.request.directions[2].draft.contains('implement and test') &&
-      reviews[1].form.request.directions[2].document_ids==['plan/index.md','requests/a.md'] &&
-      reviews[1].form.request.overview_document_id=='plan/index.md' &&
-      reviews[1].form.request.review_id==reviews[0].form.request.review_id &&
-      reviews[1].form.request.conversation[0].text=='Check durability.' &&
-      reviews[1].form.request.conversation[0].receipt.actor.id=='Sam' &&
-      reviews[1].form.request.conversation[0].recipient_cell=='storage' &&
-      reviews[1].form.request.conversation[1].sender_cell=='storage' &&
+      size(reviews)==2 && reviews.all(r,r.form.request.conversation==[] && size(r.form.request.settings)==0 &&
+        r.form.request.overview_document_id=='plan/index.md' &&
+        r.form.request.directions.map(d,d.id)==['ask_target','ask_requester','launch'] &&
+        r.form.request.directions[0].draft=='' && r.form.request.directions[1].draft=='' &&
+        r.form.request.directions[2].feedback_mode=='required' && r.form.request.directions[2].draft.contains('implement and test')) &&
+      reviews[0].form.request.question=='Root needs writes to survive a restart. Flushing before acknowledgement avoids a new API.' &&
+      reviews[0].form.request.sender_cell=='storage' && reviews[1].form.request.sender_cell=='ui' &&
+      reviews[0].form.request.directions.map(d,d.recipient_cell)==['storage','root','storage'] &&
+      reviews[0].form.request.directions.all(d,d.document_ids==['plan/index.md','requests/a.md']) &&
+      reviews[1].form.request.directions.all(d,d.document_ids==['plan/index.md','requests/b.md']) &&
+      calls.filter(c,c.node_path.contains('/target/') || c.node_path.contains('/requester/')).map(c,c.cell)==['storage','root','ui','root'] &&
+      calls.filter(c,c.node_path.contains('/requester/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/requester/'))[0].outputs.session &&
       calls.exists(c,c.node_path.contains('/target/') && c.cell=='storage' &&
         c.artifacts=={'requests/a.md':'Keep acknowledged writes after a restart.\n'}) &&
       calls.filter(c,c.op=='recipes.run').map(c,c.inputs.recipes[0].cell_name)==['storage','ui'] &&
@@ -109,7 +105,8 @@ cases:
         'plan/index.md' in c.inputs.recipes[0].inputs.resume.plan &&
         c.inputs.recipes[0].inputs.requester_cell=='root' && c.inputs.recipes[0].inputs.prompt=='Implement only the agreed change.' &&
         c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/') && t.cell==c.inputs.recipes[0].cell_name)[0].outputs.session) &&
-      calls.filter(c,c.node_path.contains('/target/')).all(c,!has(c.inputs.inputs.session) && c.inputs.inputs.prompt=='Check durability.') &&
+      calls.filter(c,c.node_path.contains('/target/')).all(c,!has(c.inputs.inputs.session) && c.inputs.inputs.prompt.contains('Check whether this is necessary') &&
+        c.inputs.inputs.output.schema.properties.summary.description.contains('plain, concise English')) &&
       calls.filter(c,c.op=='recipe.await_result_soft').map(c,c.inputs.target.job)==['a'] &&
       outputs.jobs.display.job=='b' && outputs.jobs['storage-fix'].summary=='Restored.' && !outputs.feedback.contains('Restored.')
 - id: wait-for-known-later
@@ -167,20 +164,9 @@ cases:
   expect_error: needs a nonempty b/PURPOSE.md
   assertions:
   - {type: cel_true, expr: "size(calls)==1"}
-- id: operator-can-challenge-either-cell
+- id: negotiate-before-review
   type: integration_case
-  runtime:
-    <<: *cells
-    responses:
-    - &requester
-      <<: *send
-      response: {direction: ask_requester, feedback: 'Is this necessary?', settings: {}, attachments: []}
-    - *send
-    - <<: *requester
-      response: {direction: ask_requester, feedback: 'Would flush solve it?', settings: {}, attachments: []}
-    - <<: *send
-      response: {direction: ask_target, feedback: Check flush instead., settings: {}, attachments: []}
-    - *launch
+  runtime: {<<: *cells, responses: [*launch]}
   inputs: &disputed
     <<: *batch
     limit: 2
@@ -191,8 +177,7 @@ cases:
     - *form
     - &object
       match: *agent
-      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: reply, summary: Already available.}}, artifacts: {}}
-    - *accept
+      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: challenge, summary: Use the public API instead.}}, artifacts: {}}
     - &replacement
       match: *agent
       behavior:
@@ -202,48 +187,94 @@ cases:
           requests/a.md: 'Flush writes. See [evidence](a/new.md).'
           requests/a/new.md: Updated steps.
     - *accept
-    - match: *start
+    - *agree
+    - &start_a
+      match: *start
       behavior: {mode: return, outputs: {job_ids: [a]}}
-    - match: *wait
+    - &wait_a
+      match: *wait
       behavior: {mode: return, outputs: {job_id: a, status: completed}}
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==5 && size(reviews[2].form.request.directions)==3 && size(reviews[3].form.request.directions)==2 &&
-      reviews[3].form.request.directions[0].label=='Send proposal to storage for a plan' &&
-      reviews[3].form.request.directions[0].document_ids==['requests/a.md','requests/a/new.md'] &&
-      reviews[3].form.request.sender_cell=='root' && reviews[3].form.request.conversation[4].recipient_cell=='root' &&
-      reviews[3].form.request.conversation[5].sender_cell=='root' &&
+      size(reviews)==1 && reviews[0].form.request.conversation==[] &&
+      reviews[0].form.request.directions[2].document_ids==['plan/index.md','requests/a.md','requests/a/new.md'] &&
+      calls.filter(c,c.node_path.contains('/requester/'))[0].inputs.inputs.prompt.contains('Use the public API instead.') &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.prompt.contains('I revised the request.') &&
       calls.filter(c,c.node_path.contains('/target/'))[1].artifacts=={'requests/a.md':'Flush writes. See [evidence](a/new.md).','requests/a/new.md':'Updated steps.'} &&
-      calls.filter(c,c.node_path.contains('/target/')).map(c,c.inputs.inputs.prompt)==['Check durability.','Check flush instead.'] &&
-      calls.filter(c,c.node_path.contains('/requester/')).map(c,c.inputs.inputs.prompt)==['Is this necessary?','Would flush solve it?'] &&
       calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/target/'))[0].outputs.session &&
       calls.filter(c,c.node_path.contains('/requester/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/requester/'))[0].outputs.session &&
       calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].inputs.resume.session==calls.filter(c,c.node_path.contains('/target/'))[1].outputs.session &&
       outputs.session==calls.filter(c,c.node_path.contains('/requester/'))[1].outputs.session
-- id: drop-before-contact
+- id: local-alternative-needs-no-human
   type: integration_case
-  runtime:
-    <<: *cells
-    responses:
-    - <<: *send
-      actor: {kind: agent, id: reviewer}
-    - <<: *send
-      response: {direction: ask_requester, feedback: Handle this locally., settings: {}, attachments: []}
+  runtime: {<<: *cells, responses: []}
   inputs: *disputed
   mocks:
     ops:
     - *read
-    - *form
-    - match: *agent
+    - *object
+    - &drop
+      match: *agent
       behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: drop, summary: Using existing API.}}, artifacts: {}}
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==2 && reviews[1].form.request.conversation==[] &&
-      reviews[1].form.request.directions==reviews[0].form.request.directions &&
-      reviews[1].form.request.sender_cell=='root' && outputs.jobs['storage-fix'].status=='withdrawn' &&
-      !calls.exists(c,c.op=='recipes.run' || c.op=='recipe.await_result_soft' || c.node_path.contains('/target/'))
+      size(reviews)==0 && outputs.jobs['storage-fix'].status=='withdrawn' &&
+      !calls.exists(c,c.op=='recipes.run' || c.op=='recipe.await_result_soft') &&
+      calls.exists(c,c.node_path.contains('/requester/') && !('agree' in c.inputs.inputs.output.schema.properties.outcome.enum)) &&
+      outputs.session==calls.filter(c,c.node_path.contains('/requester/'))[0].outputs.session
+- id: disagreement-reaches-limit
+  type: integration_case
+  runtime:
+    <<: *cells
+    responses:
+    - &requester
+      <<: *launch
+      response: {direction: ask_requester, feedback: Handle this locally., settings: {}, attachments: []}
+  inputs:
+    <<: *batch
+    files: {requests/a.md: *file}
+  mocks:
+    ops:
+    - *read
+    - *form
+    - *accept
+    - &reply_only
+      match: *agent
+      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: reply, summary: The guarantee is incomplete.}}, artifacts: {}}
+    - *object
+    - *reply_only
+    - *object
+    - *replacement
+    - &unresolved
+      match: *agent
+      behavior:
+        <<: *accepted
+        outputs:
+          <<: *reply
+          response:
+            summary: Root needs durable writes. Storage recommends the existing API, but root wants an explicit flush. Should writes survive a power failure?
+        artifacts: {}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Target after summary}}
+    - *drop
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
+      reviews[0].form.request.sender_cell=='storage' && reviews[0].form.request.conversation==[] &&
+      reviews[0].form.request.question=='Root needs durable writes. Storage recommends the existing API, but root wants an explicit flush. Should writes survive a power failure?' &&
+      !('plan/index.md' in reviews[0].form.request.documents) &&
+      calls.filter(c,c.node_path.endsWith('/adaptive5-turn/read')).map(c,c.cell)==['storage','root','storage','root','storage','root','storage','root'] &&
+      size(calls.filter(c,c.node_path.contains('/target/')))==3 &&
+      calls.exists(c,c.node_path.contains('/disagreement/') && c.cell=='storage' &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/target/'))[2].outputs.session &&
+        c.inputs.inputs.prompt.contains('I revised the request.') && c.inputs.inputs.prompt.contains('plain, concise English') &&
+        c.artifacts['requests/a/new.md']=='Updated steps.' && !('plan/index.md' in c.artifacts) &&
+        c.inputs.inputs.output.schema.required==['summary']) &&
+      !calls.exists(c,c.op=='recipes.run' || c.op=='recipe.await_result_soft')
 - id: reject-mixed-wait-flags
   type: integration_case
   runtime: {<<: *cells, responses: []}
@@ -354,7 +385,7 @@ cases:
     expr: size(calls)==2 && calls[1].inputs.target.job=='a' && size(reviews)==0 && outputs.jobs['storage-fix'].status=='completed'
 - id: unrelated-parent-evidence-is-never-sent
   type: integration_case
-  runtime: {<<: *cells, responses: [*send]}
+  runtime: {<<: *cells, responses: []}
   inputs:
     <<: *disputed
     evidence:
@@ -362,39 +393,46 @@ cases:
   mocks:
     ops:
     - *read
-    - *form
     - match: *agent
       behavior: {<<: *accepted, artifacts: {plan/index.md: '[Evidence](../evidence/proof.md)'}}
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==1 && !calls.exists(c,c.op=='recipes.run') &&
+      size(reviews)==0 && !calls.exists(c,c.op=='recipes.run') &&
       calls.exists(c,c.node_path.contains('/target/') && !('evidence/proof.md' in c.artifacts))
   expect_error: missing attachment evidence/proof.md
-- id: clarification-keeps-receiving-plan
+- id: operator-can-challenge-either-cell
   type: integration_case
-  runtime: {<<: *cells, responses: [*send, *requester, *launch]}
+  runtime:
+    <<: *cells
+    responses:
+    - <<: *launch
+      actor: {kind: agent, id: reviewer}
+    - <<: *requester
+      response: {direction: ask_requester, feedback: 'Is this necessary?', settings: {}, attachments: []}
+    - <<: *launch
+      response: {direction: ask_target, feedback: 'What about flush?', settings: {}, attachments: []}
+    - *launch
   inputs: *disputed
   mocks:
-    ops:
-    - *read
-    - *form
-    - *accept
-    - *object
-    - match: *start
-      behavior: {mode: return, outputs: {job_ids: [a]}}
-    - match: *wait
-      behavior: {mode: return, outputs: {job_id: a, status: completed}}
+    ops: [*read, *form, *accept, *agree, *reply_only, *reply_only, *start_a, *wait_a]
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==3 && reviews[2].form.request.directions[2].label=='Start storage work' &&
-      reviews[2].form.request.sender_cell=='root' &&
-      reviews[2].form.request.documents==reviews[1].form.request.documents &&
+      size(reviews)==4 && reviews.all(r,r.form.request.directions[2].label=='Start storage work' &&
+        r.form.request.review_id==reviews[0].form.request.review_id && r.form.request.documents==reviews[0].form.request.documents) &&
+      reviews[1].form.request.conversation==[] &&
+      reviews[3].form.request.conversation[0].recipient_cell=='root' &&
+      reviews[3].form.request.conversation[0].receipt.actor.id=='Sam' &&
+      reviews[3].form.request.conversation[1].sender_cell=='root' &&
+      reviews[3].form.request.conversation[2].recipient_cell=='storage' &&
+      reviews[3].form.request.conversation[3].sender_cell=='storage' &&
+      calls.filter(c,c.node_path.contains('/requester/'))[1].inputs.inputs.prompt=='Is this necessary?' &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.prompt=='What about flush?' &&
       calls.exists(c,c.node_path.contains('/requester/') && c.artifacts['plan/index.md']=='Verify recovery after restart.') &&
       calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt=='Implement only the agreed change.' &&
-        c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/'))[0].outputs.session &&
-        c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[1].form.request.documents['plan/index.md'])
+        c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/'))[1].outputs.session &&
+        c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[0].form.request.documents['plan/index.md'])
 - id: reject-blank-purpose
   type: integration_case
   runtime: {<<: *cells, responses: []}
@@ -468,3 +506,56 @@ cases:
   expect_error: Wait for storage initialization
   assertions:
   - {type: cel_true, expr: "size(calls)==1 && size(reviews)==0"}
+- id: reopen-a-disputed-plan
+  type: integration_case
+  runtime:
+    <<: *cells
+    responses:
+    - <<: *launch
+      response: {direction: ask_target, feedback: 'Does this cover partial writes?', settings: {}, attachments: []}
+    - <<: *launch
+      response: {direction: ask_target, feedback: Cover partial writes too., settings: {}, attachments: []}
+    - *launch
+  inputs: {<<: *disputed, limit: 1}
+  mocks:
+    ops:
+    - *read
+    - *form
+    - *accept
+    - *agree
+    - *object
+    - *reply_only
+    - *unresolved
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: plan, summary: A restart could lose partial writes. We will test both cases.}}
+        artifacts: {plan/index.md: Include partial writes.}
+    - *agree
+    - *start_a
+    - *wait_a
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews[0].form.request.overview_document_id=='plan/index.md' &&
+      reviews[1].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
+      !('plan/index.md' in reviews[1].form.request.documents) &&
+      reviews[1].form.request.question==calls.filter(c,c.node_path.contains('/disagreement/'))[0].outputs.response.summary &&
+      calls.filter(c,c.node_path.contains('/target/'))[2].inputs.inputs.session==calls.filter(t,t.node_path.contains('/disagreement/'))[0].outputs.session &&
+      reviews[2].form.request.question.contains('partial writes') &&
+      reviews[2].form.request.documents['plan/index.md']!=reviews[0].form.request.documents['plan/index.md'] &&
+      size(calls.filter(c,c.node_path.contains('/requester/')))==3 &&
+      size(calls.filter(c,c.op=='recipes.run'))==1 &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[2].form.request.documents['plan/index.md'])
+- id: no-plan-no-dispatch
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs: *disputed
+  mocks:
+    ops:
+    - *read
+    - match: *agent
+      behavior: {<<: *accepted, artifacts: {}}
+  expect_error: Missing negotiated plan
+  assertions:
+  - {type: cel_true, expr: "size(reviews)==0 && !calls.exists(c,c.op=='recipes.run' || c.node_path.contains('/requester/'))"}
