@@ -107,9 +107,11 @@ state:
       inputs:
         requests: ${{ json_parse(states.read.outputs.stdout) }}
         jobs: ${{ transition.payload.?jobs.orValue(inputs.jobs) }}
+        scope: ${{ state_output('next','scope',[]) + transition.payload.?discussion.orValue([]) }}
       sequence: []
       outputs:
         jobs: ${{ inputs.jobs }}
+        scope: ${{ inputs.scope }}
         pending: ${{ inputs.requests.new.filter(r,!(r.id in inputs.jobs)) }}
         wait: ${{ inputs.requests.wait.filter(id,!(id in inputs.jobs) || !has(inputs.jobs[id].status)) }}
       transitions:
@@ -145,6 +147,7 @@ state:
       - to: next
         when: 'true'
         payload:
+          discussion: ${{ states.discuss.outputs.scope }}
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.reason],
             '.[0] + {(.[1]):{status:"withdrawn",summary:.[2]} }') }}
@@ -163,11 +166,14 @@ state:
           inputs:
             prompt: ${{ states.discuss.outputs.prompt }}
             session: ${{ states.discuss.outputs.target_session }}
-            documents: ${{ jq([states.discuss.outputs.files,states.discuss.outputs.plan],'add') }}
+            documents: >-
+              ${{ jq([states.discuss.outputs.files,states.discuss.outputs.plan,states.discuss.outputs.scope],
+              '.[0]+.[1]+(if (.[2]|length)<2 then {} else {"c2/scope.json":{kind:"value",name:"c2/scope.json",format:"json",value:.[2]}} end)') }}
       transitions:
       - to: next
         when: 'true'
         payload:
+          discussion: ${{ states.discuss.outputs.scope }}
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0],outputs.job_ids[0],states.discuss.outputs.decision],
             '.[0]+{(.[1].id):{job:.[2],creation:.[1].cell,decision:.[3]}}') }}
@@ -193,11 +199,13 @@ state:
               next: implement
               assessed_head: ${{ states.discuss.outputs.head }}
               plan: ${{ states.discuss.outputs.plan }}
+              scope: ${{ states.discuss.outputs.scope }}
               session: ${{ states.discuss.outputs.target_session }}
       transitions:
       - to: next
         when: 'true'
         payload:
+          discussion: ${{ states.discuss.outputs.scope }}
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.job_ids[0],states.discuss.outputs.decision,states.discuss.outputs.plan],
             '.[0] + {(.[1]):{job:.[2],decision:.[3],plan:.[4]}}') }}
@@ -228,6 +236,7 @@ state:
             summary:$summary,created_cells:$result.created_cells,initializations:$result.initializations}
             else {status:$status,summary:$summary,merge:$result.merge} end)') }}
 outputs:
+  scope: ${{ states.next.outputs.scope }}
   evidence: ${{ inputs.evidence }}
   session: ${{ state_output('discuss','requester_session',inputs.session) }}
   response: ${{ inputs.response }}

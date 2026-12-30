@@ -30,7 +30,10 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration, Git | adaptive5.yaml, owner.test.yaml | Recheck the net diff after feedback. New edits require verification and merge approval. Reverted edits leave no verification report or merge action. |
 | Critical | Integration, Git | adaptive5.yaml, review.yaml | Requested changes return feedback and reviewed files to the owner. Verify revised work and require fresh acceptance before submitting, including after queue repairs. |
 | High | Integration | adaptive5.yaml, work.yaml | When a small revision skips cleanup, its updated screenshots reach the summary and replace the earlier version in the final review. |
-| High | Integration | turn.yaml | Missing required plan or review files stop the handoff before another agent receives incomplete work. |
+| Critical | Integration | turn.yaml, work.yaml | A missing plan or brainstorm index gets one read-only correction in the same session. Healthy turns need no correction. |
+| Critical | Integration, Git | adaptive5.yaml, work.yaml | Clarification or repeated omission after rejecting a merge preserves the candidate and feedback, hides stale actions and requires a new decision. |
+| Critical | Integration | turn.yaml, discuss.yaml | An incomplete target plan can be repaired. An unresolved omission permits discussion only, without sharing a partial plan or launching work. |
+| High | Integration | turn.yaml | Missing required independent review files stop the handoff before another agent receives incomplete work. |
 | Critical | Integration, Git | ../../build.yaml, adaptive5.yaml | Ordinary builds use Adaptive5. A completed delivery reports one confirmed merge and publication through the public result. |
 | Critical | Integration | ../adaptive4/continue.yaml, adaptive5.yaml | A pinned Adaptive4 job resumes its assignment with fresh instructions, saved work, human decisions, outstanding child IDs and the caller's result fields. |
 | Critical | Integration | ../adaptive4/continue.yaml, continue.yaml | Compatibility checks have no work effects. A malformed transfer or incompatible release condition cannot start a second owner or publish work. |
@@ -47,6 +50,10 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | discuss.yaml | Three rounds allow three requests and three target responses. The target then summarizes both positions using the final requester feedback without reopening negotiation. |
 | Critical | Integration | discuss.yaml, cells.yaml | Requester revisions and objections invalidate earlier offers. Require agreement on the current plan and a human launch before dispatching any child. |
 | High | Integration | discuss.yaml, review.yaml | Discussion starts blank. Either owner can answer a question without losing the plan. Only actual human exchanges appear in the discussion history. |
+| Critical | Integration | discuss.yaml, cells.yaml | Both owners receive attributed human corrections and replies across turns. Direct messages stay verbatim. Sibling proposals receive no unrelated conversation. |
+| Critical | Integration, Git | cells.yaml, adaptive5.yaml | Corrections reach the selected child, returning requester and their reviewers. An explicit reversal is visible in the launch review before dispatch. |
+| High | Integration | turn.yaml, adaptive5.yaml | Owners and reviewers check existing conventions before imposing flags, access restrictions or new APIs. Keep broader policy changes separate and report demonstrated risks. |
+| High | Owner evaluation | discuss.yaml, turn.yaml | Challenge a proposed reversal openly. Preserve the person's sequence unless they choose the alternative. Keep questions distinct from instructions. |
 | High | Integration | adaptive5.yaml, work.yaml | Ask for plain, concise English in final answers and verified delivery summaries. Lead with the outcome and explain remaining limitations. |
 | Critical | Integration, cmark | cells.yaml, discuss.yaml | Send the current proposal with its supporting files automatically. Resolve relative links beside the proposal. Exclude superseded drafts, other requests and private parent evidence. |
 | High | Integration | review.yaml, discuss.yaml | Each discussion records the speaking cell, chosen recipient, submitted words and delivered files. The human receipt retains its original actor. |

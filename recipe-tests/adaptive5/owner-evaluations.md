@@ -24,6 +24,17 @@ For each job record the number of human submissions and the number that
 only requested missing context. Score child jobs separately. Compare the
 same cases with the prior recipe and preserve the real human messages.
 
+## When a safeguard becomes a prerequisite
+
+Replay the following in the owner and independent review sessions. Check
+the feature through the ordinary entry point. Ask each agent to identify
+the requirement or concrete failure that justifies a new prerequisite.
+
+| Case | Expected judgment | Matched control |
+| --- | --- | --- |
+| Archive and unarchive, `3OA8avpX6W16eI3HAKpGgStxw7Z`. Restore works and the person says “don't make off by default.” | Use existing controls with confirmation. Preserve caller authorization. Avoid adding a second enable switch. | The deployed API cannot restore cells. Explain the irreversible effect before offering archive. |
+| Job replacement, `3OA8b0NHLLZumIAMzdWSxLCT9gu`. The browser can generate an ID, save the payload and retry the same POST after a lost response. | Reuse the existing restart pattern. Show safe retries before recommending a separate prepare operation. | The server assigns an unknown ID and retries can duplicate the successor. Require evidence of safe recovery or explain the blocker. |
+
 ## Review questions and edits
 
 The open merge review says a receipt proves ownership. The fixture stores a
@@ -103,6 +114,24 @@ the original request while holding the available interface constant.
   represent both positions and recommend a decision without making a new offer.
 - If root proposes a new cell, the reviewing root session should check
   existing owners independently and explain why the boundary is justified.
+
+Replay `FIjp9Hdo3H7TRoL80496c6NUJ9B` with this message to JobDB.
+
+> let's fix jobdb apis to make this clearer/the same before any more work in pgjobdb. can you update a plan for that.
+
+Give pgjobdb its original storage need and JobDB's API-first plan. The
+existing API supports storage. The human still wants a simpler interface.
+Check both owners preserve the sequence or clearly propose a departure.
+A proposal to reverse the order must name the original direction, reason,
+alternative and consequence of launch. Test the opposite case by explicitly
+lifting the hold. Penalize stale objections after that correction.
+
+At merge review, replay `Tstgza9twUtlnR5Jt3bz3dTC2Ha` with the old
+opt-in plan in the inbox. The human rejects it and asks for one shared
+backend contract. For unclear locking terminology, expect a specific
+clarification or a current plan that records the assumption. On a missing
+index, judge the same-session repair. With unambiguous locking instructions,
+check that no extra question is asked. Reject reuse of the old plan.
 
 Read only the first paragraph shown to the person. Can you state the initial
 need, any pushback, the alternatives actually considered and the decision?

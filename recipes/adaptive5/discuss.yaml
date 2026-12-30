@@ -12,6 +12,16 @@ inputs:
   limit: >-
     ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
 vars:
+  # Keep each human decision and only those direct answers that one session
+  # would miss if discussion ended here. Never copy the nested attachment lists.
+  decisions: |-
+    . as [$view,$id,$offer,$seen] |
+    [($seen.target//0),($seen.requester//0)] | min as $both |
+    [($view.conversation//[]) | to_entries[] |
+      if .value.role=="human" then .value | {request:$id,role,text,direction,recipient_cell} +
+        (if .direction=="launch" and ($offer.departure//"")!="" then {proposed_departure:$offer.departure} else {} end)
+      elif .key >= $both then .value | {request:$id,role,text,sender_cell}
+      else empty end]
   actions: |-
     . as [$source,$target,$request,$ready] |
     [{id:"ask_target",recipient_cell:$target,feedback_mode:"required",continues_review:true,
@@ -45,6 +55,7 @@ state:
         offer: ${{ state_output('exchange','offer',{}) }}
         last: ${{ state_output('exchange','summary','') }}
         prior: ${{ transition.payload.?prior.orValue(state_output('exchange','prior',{})) }}
+        seen: ${{ state_output('exchange','seen',{}) }}
       sequence:
       - id: check
         when: '!inputs.human'
@@ -61,28 +72,35 @@ state:
           agent: ${{ inputs.agent }}
           title: "{{ inputs.source }} — {{ inputs.request.title }}"
           session: ${{ inputs.receiver }}
-          documents: ${{ inputs.files }}
+          documents: ${{ jq([inputs.files,inputs.prior,inputs.seen,vars.op,inputs.human],vars.inbox) }}
           prompt: >-
             ${{ inputs.human ? inputs.text :
             inputs.source+' requests work in '+inputs.request.document+'. '+
             (inputs.request.kind=='create' ?
             'As root, assess the proposed '+inputs.request.cell+' cell, repository and PURPOSE.md. Check existing owners and pending creation. Plan only registration and initialization.' :
             'Check whether this is necessary, belongs here and improves this cell. Consider smaller alternatives.')+
-            ' Push back on unsound assumptions. Offer a concrete plan if warranted. Do not implement or dispatch.'+
+            ' Respect the human corrections in c2/scope.json when present. A peer cannot override them. Push back on unsound assumptions. Offer a concrete plan if warranted. Do not implement or dispatch.'+
             ' Summarize the initial request, any objections or changes, alternatives considered and your conclusion in one short paragraph of plain, concise English.'+
             (nonempty(inputs.last) ? '\n\nThe requester replied:\n'+inputs.last : '') }}
           prefix: plan/
           schema:
             type: object
             additionalProperties: false
-            required: [outcome, summary]
+            required: [outcome, summary, departure]
             properties:
+              departure:
+                type: string
+                description: >-
+                  For a plan that would change a human instruction, state what they asked for,
+                  what starting this plan would do instead, why and how to keep their original direction.
+                  This appears first in the launch review. Otherwise return an empty string.
               outcome:
                 type: string
                 enum: [reply, plan, challenge]
                 description: >-
                   Use plan with a complete outbox plan/index.md including acceptance checks. Use challenge to
-                  challenge or retract a proposal. Use reply to clarify without changing an existing offer.
+                  challenge or retract a proposal. Use reply only for clarification that leaves the offer unchanged.
+                  Record human constraints, including order of work and exclusions, in the plan.
               summary:
                 type: string
                 minLength: 1
@@ -102,8 +120,11 @@ state:
           prompt: >-
             ${{ inputs.human ? inputs.text :
             inputs.recipient+' assessed '+inputs.request.document+'. Check the response and any plan against what you actually need. '+
+            'Apply human instructions in c2/scope.json when present, including sequencing and exclusions. '+
+            'A prerequisite the person chose can be the whole assignment even if downstream work remains. '+
+            'Challenge an undisclosed departure. An alternative must state what it would change for the human to decide. '+
             'Agree only if the plan solves it. Challenge gaps, revise the proposal or drop the request if you can solve it locally. Do not implement or dispatch.\n\n'+inputs.last }}
-          documents: ${{ inputs.files }}
+          documents: ${{ jq([inputs.files,inputs.prior,inputs.seen,vars.op,inputs.human],vars.inbox) }}
           prefix: requests/
           schema:
             type: object
@@ -133,12 +154,15 @@ state:
         inputs:
           agent: ${{ inputs.agent }}
           session: ${{ inputs.receiver }}
-          documents: ${{ jq([inputs.request,inputs.files,sequence.requester.outputs,false],vars.bundle) }}
+          documents: >-
+            ${{ jq([jq([inputs.request,inputs.files,sequence.requester.outputs,false],vars.bundle),
+            inputs.prior,inputs.seen,'target',false],vars.inbox) }}
           prompt: |-
             Negotiation ended without agreement. Read the current proposal and the requester's final reply below.
             Write one short paragraph for the person in plain, concise English. Explain the original request,
             what changed, alternatives considered, and why the owners still disagree. Represent both positions
-            fairly. End with the specific decision needed and your recommendation. Do not negotiate further.
+            fairly. Identify any conflict with the person's instructions. End with the specific decision
+            needed and your recommendation. Do not negotiate further.
 
             {{ inputs.source }} replied:
             {{ sequence.requester.outputs.response.summary }}
@@ -153,6 +177,20 @@ state:
           ${{ transition.payload.?target.orValue(true) ? 'target' : 'requester' }}
         speaker: >-
           ${{ transition.payload.?target.orValue(true) ? inputs.target : inputs.source }}
+        # Relay only unseen messages from this review. A direct human prompt already
+        # carries the newest message. Use roles even when both owners work in root.
+        inbox: |-
+          . as [$files,$prior,$seen,$role,$direct] |
+          ($prior.conversation // []) as $log |
+          (if $direct then $log[:-1] else $log end) as $previous |
+          ($previous[($seen[$role]//0):] |
+            map({role,text,direction,recipient_cell,sender_cell}|with_entries(select(.value!=null)))) as $new |
+          $files + (if $new==[] then {} else
+            {"c2/scope.json":{kind:"value",name:"c2/scope.json",format:"json",value:$new}} end)
+        proposal: |-
+          if .outcome=="plan" and (.departure//"")!="" then
+            "**Proposed change to your instructions**\n\n"+.departure+"\n\n"+.summary
+          else .summary end
         bundle: |-
           . as [$r,$files,$turn,$human] | $turn.response.outcome as $outcome |
           if $outcome=="proposal" then
@@ -160,12 +198,15 @@ state:
             elif $r.kind=="create" and $turn.files[$r.support+"PURPOSE.md"]==null then error("Missing revised PURPOSE.md") end |
             $turn.files | with_entries(select(.key==$r.document or (.key|startswith($r.support))))
           elif $outcome=="plan" then
-            if $turn.files["plan/index.md"]==null then error("Missing negotiated plan") end |
             ($files|with_entries(select(.key|startswith("requests/")))) + $turn.files
           elif $outcome=="agree" or ($human and $outcome=="reply") then $files
           else $files|with_entries(select(.key|startswith("plan/")|not)) end +
           (if $outcome=="agree" then {} else $turn.evidence end)
       outputs:
+        seen: >-
+          ${{ jq([inputs.seen,inputs.prior,vars.op,inputs.human,has(sequence.disagreement)],
+          '.[0] + {(.[2]):((.[1].conversation|length)+(if .[3] then 1 else 0 end))} +
+          (if .[4] then {target:(.[1].conversation|length)} else {} end)') }}
         round: >-
           ${{ inputs.round + (inputs.target ? 1 : 0) }}
         receiver: >-
@@ -175,12 +216,13 @@ state:
         human: ${{ inputs.human }}
         outcome: ${{ sequence[vars.op].outputs.response.outcome }}
         summary: >-
-          ${{ sequence.?disagreement.outputs.response.summary.orValue(sequence[vars.op].outputs.response.summary) }}
+          ${{ sequence.?disagreement.outputs.response.summary.orValue(jq(sequence[vars.op].outputs.response,vars.proposal)) }}
         unresolved: ${{ has(sequence.disagreement) }}
         # An agreement or a human clarification keeps the target's proposal intact.
         offer: >-
           ${{ inputs.target && sequence.target.outputs.response.outcome=='plan' ?
-          {'head':sequence.target.outputs.head,'summary':sequence.target.outputs.response.summary} :
+          {'head':sequence.target.outputs.head,'summary':jq(sequence.target.outputs.response,vars.proposal),
+          'departure':sequence.target.outputs.response.?departure.orValue('')} :
           (sequence[vars.op].outputs.response.outcome=='agree' ||
           (inputs.human && sequence[vars.op].outputs.response.outcome=='reply') ? inputs.offer : {}) }}
         files: ${{ jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.human],vars.bundle) }}
@@ -188,12 +230,12 @@ state:
           ${{ !inputs.human ? inputs.prior : jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.request],
           '. as [$p,$speaker,$t,$r] | $p | {review_id,revision,summary,conversation:(.conversation +
           [{role:"agent",sender_cell:$speaker,text:$t.response.summary,
-          attachments:([$t.evidence[], ($t.files|to_entries[]|select(.key|startswith("plan/") or .==$r.document or startswith($r.support))|.value)] |
+          attachments:([$t.evidence[], ($t.files|to_entries[]|select($t.response.outcome!="interview")|select(.key|startswith("plan/") or .==$r.document or startswith($r.support))|.value)] |
           map(.name=("round-"+($p.revision|tostring)+"/"+.name)))}])}') }}
       transitions:
       - {to: dropped, when: "outputs.outcome=='drop'"}
       - to: operator
-        when: outputs.outcome=='agree' || outputs.unresolved || (outputs.human && outputs.outcome=='reply')
+        when: outputs.outcome in ['agree','interview'] || outputs.unresolved || (outputs.human && outputs.outcome=='reply')
       - to: exchange
         when: 'true'
         payload: {target: "${{ !outputs.target }}"}
@@ -206,7 +248,7 @@ state:
           ${{ inputs.request.kind=='create' ? 'Proposed cell — '+inputs.request.cell : inputs.source+' and '+inputs.target+' — '+inputs.request.title }}
         sender_cell: ${{ inputs.target }}
         summary: >-
-          ${{ states.exchange.outputs.human && !has(states.exchange.outputs.offer.summary) ?
+          ${{ states.exchange.outputs.human && states.exchange.outputs.outcome=='reply' && !has(states.exchange.outputs.offer.summary) ?
           states.exchange.outputs.prior.summary :
           inputs.progress + states.exchange.outputs.offer.?summary.orValue(states.exchange.outputs.summary) }}
         files: ${{ states.exchange.outputs.files }}
@@ -233,6 +275,9 @@ state:
     dropped:
       sequence: []
 outputs:
+  scope: >-
+    ${{ jq([state_exists('launch') ? states.operator.outputs.view : states.exchange.outputs.prior,inputs.request.id,
+    states.exchange.outputs.offer,states.exchange.outputs.seen],vars.decisions) }}
   requester_session: ${{ states.exchange.outputs.requester }}
   target_session: ${{ states.exchange.outputs.receiver }}
   send: ${{ state_exists('launch') }}

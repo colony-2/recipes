@@ -49,7 +49,7 @@ state:
         plan: &plan ${{ state_output('owner','plan',inputs.resume.?plan.orValue({})) }}
         scope: >-
           ${{ jq([state_output('owner','scope',inputs.resume.?scope.orValue([])),transition.payload],
-          '.[0]+(if .[1].message then [.[1].message] else [] end)') }}
+          '.[0]+(.[1].discussion//[])+(if .[1].message then [.[1].message] else [] end)') }}
         documents: >-
           ${{ jq([inputs.documents,transition.payload.?documents.orValue({}),transition.payload.?evidence.orValue({})],'add') }}
         prompt: ${{ transition.payload.?prompt.orValue(inputs.request) }}
@@ -103,11 +103,12 @@ state:
         when: outputs.response.outcome=='snag'
         payload:
           session: ${{ outputs.session }}
-          view: {kind: snag, summary: "${{ outputs.response.summary }}", prefix: evidence/, files: "${{ outputs.evidence }}"}
+          view: {kind: snag, summary: "${{ outputs.response.summary }}", prefix: evidence/, files: "${{ outputs.evidence }}", discussion: "${{ outputs.scope }}"}
       - to: retry
         when: 'true'
         payload:
           stage: dependencies
+          discussion: ${{ outputs.scope }}
           progressed: ${{ outputs.progressed }}
           next: implement
           session: ${{ outputs.session }}
@@ -222,7 +223,8 @@ state:
         when: 'true'
         payload:
           session: ${{ outputs.point.session }}
-          view: ${{ outputs.point.?view.orValue({}) }}
+          view: ${{ jq(outputs.point.?view.orValue({}),'del(.discussion)') }}
+          discussion: ${{ outputs.point.?view.?discussion.orValue([]) }}
           evidence: ${{ outputs.point.?evidence.orValue({}) }}
           documents: >-
             ${{ jq(outputs.point,'(.documents//{}) + (if .creation then
@@ -294,7 +296,9 @@ state:
           with file, start_line, end_line, level (goal, plan or quality) and comment. Use an empty list if there are no findings.
           Check requested deliverables and visual evidence where applicable. Trace the real entry point with its normal defaults.
           Compare similar operations. Separate demonstrated defects and risks from optional improvements.
-          Explain why any proposed new requirement is necessary for this goal. Summarize your assessment.
+          Before requiring a flag, permission check, extra API or setup step, identify an applicable requirement or demonstrate a specific risk.
+          Check whether the existing pattern already handles it and whether the proposed fix disables the requested default.
+          Preserve required safeguards. Report broader policy proposals separately. Summarize your assessment.
         schema: *summary
       transitions:
       - to: address_review
@@ -319,6 +323,8 @@ state:
           {{ transition.payload.feedback }}
           Assess each suggestion against the request, existing conventions and real behavior. Push back with evidence
           if a proposed fix would defeat the goal or introduce an unrelated prerequisite.
+          Check the shipped path against comparable features before accepting new flags, restrictions or APIs.
+          Keep required protections. Separate broader policy changes from this assignment.
           Address warranted concerns and run relevant tests. Document your response, including any disagreements, in {{ context.environment.op.outbox }}/review/response.md.
           Refresh any affected screenshots and documents in {{ context.environment.op.outbox }}/evidence/.
         schema: *summary
@@ -487,7 +493,7 @@ state:
           instructions: |-
             Verification: {{ outputs.summary }}
             Read verification/ for the current hook evidence. Select useful reports and omit raw logs.
-            Quantify core code, test framework and test changes separately.
+            Put separate counts for core code, test framework and test changes in a supporting document. Explain surprising scale in the summary.
             Supply a one-line commit title and description covering the whole change. Omit delivery status. C2 reports that from receipts.
       - to: retry
         when: 'true'
@@ -517,12 +523,17 @@ state:
         payload:
           session: ${{ outputs.resume.session }}
           prompt: ${{ outputs.guidance }}
+          discussion: ${{ outputs.resume.?discussion.orValue([]) }}
           message: {text: "${{ outputs.guidance }}"}
           view: ${{ outputs.view }}
           evidence: ${{ outputs.resume.?evidence.orValue({}) }}
       - to: owner
         when: outputs.resume.?next.orValue('')=='implement'
-        payload: {session: "${{ outputs.resume.session }}", prompt: "${{ outputs.issue }}", evidence: "${{ outputs.resume.evidence }}"}
+        payload:
+          session: ${{ outputs.resume.session }}
+          prompt: ${{ outputs.issue }}
+          evidence: ${{ outputs.resume.evidence }}
+          discussion: ${{ outputs.resume.?discussion.orValue([]) }}
       - to: address_review
         when: outputs.resume.?next.orValue('')=='address_review'
         payload:
@@ -574,7 +585,7 @@ state:
           {{ transition.payload.instructions }}
           Briefly explain the problem, what changed since the last interaction and what you verified in normal use.
           Distinguish proposals from actual changes, child outcomes and work still pending. Say what accepting would do.
-          Answer outstanding questions. Keep detail in the attachments.
+          Aim for one short paragraph. Answer outstanding questions. Keep counts, file lists and routine checks in the attachments.
           Explain surprising scope, omissions and anything the requester might not expect.
           Put requested documents and useful supporting evidence in {{ context.environment.op.outbox }}/result/ with readable filenames.
           For visible changes include current screenshots of the affected screens and relevant desktop or mobile views.

@@ -52,6 +52,8 @@ cases:
       calls[0].inputs.inputs.instructions.contains('since their last input') &&
       calls[0].inputs.inputs.instructions.contains('independent') &&
       calls[0].inputs.inputs.instructions.contains('actual deployed path') &&
+      calls[0].inputs.inputs.instructions.contains('Before adding a flag') &&
+      calls[0].inputs.inputs.instructions.contains('Preserve required protections') &&
       calls[0].inputs.inputs.output.schema.properties.summary.description.contains('specific choice') &&
       calls[0].inputs.inputs.output.schema.properties.summary.description.contains('plain, concise English') &&
       calls[0].inputs.inputs.instructions.contains('c2j self --json') &&
@@ -562,8 +564,10 @@ cases:
       !calls.exists(c,c.node_path.contains('/report/')) &&
       calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('combined check failed')) &&
       calls.exists(c,c.node_path.contains('/review/review/') && c.inputs.inputs.prompt.contains('normal defaults') &&
-        c.inputs.inputs.prompt.contains('optional improvements') && c.artifacts['c2/scope.json'].contains('Use the public marker.')) &&
-      calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Push back with evidence')) &&
+        c.inputs.inputs.prompt.contains('optional improvements') && c.inputs.inputs.prompt.contains('disables the requested default') &&
+        c.inputs.inputs.prompt.contains('demonstrate a specific risk') && c.artifacts['c2/scope.json'].contains('Use the public marker.')) &&
+      calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Push back with evidence') &&
+        c.inputs.inputs.prompt.contains('comparable features')) &&
       calls.exists(c,c.node_path.contains('/resolve_review/') && c.inputs.inputs.prompt.contains('concrete remaining defect')) &&
       size(outputs.artifact_refs)==0 && outputs.withdrawal==null
 - id: stop-before-another-attempt
@@ -711,18 +715,121 @@ cases:
 - id: direct-plan-missing-index
   type: integration_case
   inputs: {prompt: Set up search.}
-  runtime: {<<: *planning, responses: []}
+  runtime:
+    <<: *planning
+    responses:
+    - <<: *ideas
+      response: {direction: respond, feedback: Explain the scope., settings: {}, attachments: []}
+    - <<: *ideas
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
   mocks:
     ops:
     - &choose_plan
       match: *agent
-      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: plan, summary: Missing plan., ids: []}}}
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: plan, summary: Missing plan., ids: []}}
+        artifacts: {plan/tests.md: Test it., private.md: Private.}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: plan, summary: Repaired.}}
+        artifacts: {plan/index.md: 'See [tests](tests.md).'}
+    - *options
+    - *command
+    - *form
   assertions:
   - type: cel_true
     expr: >-
-      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Set up search.') &&
-      !calls.exists(c,c.node_path.endsWith('/generate_tree')) && size(reviews)==0
-  expect_error: Missing outbox/plan/index.md
+      calls[0].inputs.inputs.prompt=='Set up search.' &&
+      calls[1].node_path.endsWith('/repair_index') && calls[1].inputs.inputs.session==calls[0].outputs.session &&
+      calls[1].artifacts=={'plan/tests.md':'Test it.'} &&
+      calls[1].inputs.inputs.output.schema.properties.outcome.enum==['plan','interview'] &&
+      calls.exists(c,c.node_path.endsWith('/edit') && c.inputs.inputs.prompt=='Explain the scope.' && c.inputs.inputs.session==calls[1].outputs.session) &&
+      !calls.exists(c,c.node_path.endsWith('/generate_tree')) &&
+      size(reviews)==2 && reviews[0].form.request.question=='Repaired.' &&
+      reviews[0].form.request.overview_document_id=='plan/index.md' && size(reviews[0].form.request.documents)==2
+- id: rejected-merge-needs-clarification
+  type: integration_case
+  inputs: {prompt: Support comments., resume: {plan: {plan/index.md: {kind: value, name: plan/index.md, format: text, value: Old layout.}}}}
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - <<: *ideas
+      response: {direction: respond, feedback: One contract for all backends. No opt-in., settings: {}, attachments: []}
+    - <<: *ideas
+      response: {direction: respond, feedback: Lock the existing tables., settings: {}, attachments: []}
+    - <<: *ideas
+      response: {direction: proceed, feedback: Implement the new contract., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops:
+    - *repair_marker
+    - *implement
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *summary
+    - *choose_plan
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: interview, summary: 'Which tables should we lock?'}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: One shared contract.}}
+        artifacts: {plan/index.md: Lock existing tables through one required contract.}
+    - *implement
+    - *summary
+    - *form
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==4 && reviews[0].form.request.directions[1].id=='merge' &&
+      reviews[1].form.request.directions.map(d,d.id)==['respond'] &&
+      reviews[1].form.request.question=='Which tables should we lock?' && size(reviews[1].form.request.documents)==0 &&
+      reviews[2].form.request.directions[1].id=='proceed' && reviews[3].form.request.directions[1].id=='merge' &&
+      reviews[3].form.request.review_id!=reviews[0].form.request.review_id &&
+      calls.exists(c,c.node_path.endsWith('/repair_index') && !('plan/index.md' in c.artifacts) &&
+        c.artifacts['c2/scope.json'].contains('No opt-in.')) &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Lock the existing tables.' &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.endsWith('/repair_index'))[0].outputs.session &&
+        !('plan/index.md' in c.artifacts)) &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==2 && size(include_calls)==1
+- id: incomplete-brainstorm-pauses-once
+  type: integration_case
+  inputs: {prompt: Compare approaches.}
+  runtime:
+    <<: *runtime
+    responses:
+    - *ideas
+    - <<: *ideas
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - &missing_options
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: brainstorm, summary: '[Old](brainstorm/index.md)', ids: []}}
+        artifacts: {brainstorm/partial.md: Partial.}
+    - *missing_options
+    - *options
+    - *command
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.endsWith('/repair_index')))==1 &&
+      size(reviews)==2 && reviews[0].form.request.directions.map(d,d.id)==['respond'] &&
+      reviews[0].form.request.question.contains('brainstorm') && size(reviews[0].form.request.documents)==0 &&
+      !calls.exists(c,c.op=='recipes.run' || c.node_path.contains('/merge_queue/')) &&
+      reviews[1].form.request.overview_document_id=='brainstorm/index.md'
 - id: reset-after-progress-review
   type: integration_case
   inputs: {prompt: Try another approach., retry_limit: 2}
@@ -1119,7 +1226,7 @@ cases:
         artifacts: {plan/index.md: Proposed owner., plan/cell-creation.md: Missing operation cell., plan/notes.md: Private to the planning discussion.}
     - &new_cell
       match: *agent
-      behavior:
+      behavior: &creation_proposal
         <<: *finished
         outputs: {<<: *reply, response: {outcome: wait, ids: [new-op], summary: Need the new cell.}}
         artifacts:
@@ -1138,7 +1245,7 @@ cases:
       match: *agent
       behavior:
         <<: *finished
-        outputs: {<<: *reply, response: {outcome: plan, summary: A separate operation keeps the existing Codex interface stable.}}
+        outputs: {<<: *reply, response: {outcome: plan, departure: '', summary: A separate operation keeps the existing Codex interface stable.}}
         artifacts: {plan/index.md: Review the repository and purpose before registration.}
         effects:
           objects:
@@ -1362,8 +1469,43 @@ cases:
     expr: >-
       size(reviews)==4 && reviews[0].form.request.documents==reviews[1].form.request.documents &&
       size(calls.filter(c,c.op=='recipes.run'))==1 &&
-      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.documents==reviews[2].form.request.documents &&
-        c.inputs.recipes[0].inputs.documents!=reviews[0].form.request.documents) &&
+      calls.exists(c,c.op=='recipes.run' &&
+        size(c.inputs.recipes[0].inputs.documents)==size(reviews[2].form.request.documents)+1 &&
+        reviews[2].form.request.documents.all(k,c.inputs.recipes[0].inputs.documents[k]==reviews[2].form.request.documents[k]) &&
+        c.inputs.recipes[0].inputs.documents['c2/scope.json'].value[0].text=='Narrow the scope.' &&
+        c.inputs.recipes[0].inputs.documents['requests/add.md']!=reviews[0].form.request.documents['requests/add.md']) &&
       outputs.children['new-op'].status=='declined' &&
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('declined')) &&
       !calls.exists(c,c.cell=='multi-agent')
+- id: preserve-discussion-through-dependency-snag
+  type: integration_case
+  inputs: {prompt: Plan a separate operation.}
+  runtime:
+    <<: *runtime
+    responses:
+    - *create_send
+    - *ideas
+    - <<: *ideas
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - match: *agent
+      behavior:
+        <<: *creation_proposal
+        outputs: {<<: *reply, response: {outcome: snag, ids: [new-op], summary: 'Which constraints should we prioritize?'}}
+    - *root_plan
+    - *accept_plan
+    - match: {op: recipes.run}
+      behavior: {mode: return, outputs: {job_ids: [root-op]}}
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: return, outputs: {job_id: root-op, status: completed, outputs: {disposition: declined, summary: Existing owner.}}}
+    - *options
+    - *command
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews[1].form.request.directions.map(d,d.id)==['respond'] &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Consider latency.' &&
+        c.artifacts['c2/scope.json'].contains('preserve c2ops ownership') &&
+        c.artifacts['c2/scope.json'].contains('Consider latency.'))

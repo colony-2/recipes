@@ -125,6 +125,13 @@ The recipe's `desc` fields name the activities. They do not send messages.
 | `continue` or `wait` | Continue unfinished work or wait for named dependencies. |
 | `complete` | Check the work and present the result for completion or merge. |
 
+A plan or brainstorm needs its own current index. If it is missing, C2 gives
+the same owner one read-only turn to supply it or ask the actual question.
+Only files from this attempt and its correction can make up the new document.
+An unanswered question or a second omission leaves **Respond** available.
+The working changes and feedback survive. The previous merge or plan decision
+cannot be accepted from this review. A healthy turn takes no extra step.
+
 **Respond** can ask a question, adjust the plan or request work. The owner
 chooses the activity from the message. No separate classification turn runs.
 **Proceed to implementation** opens an editable request to implement and test
@@ -204,7 +211,9 @@ wait_for_result: true
 After a restart the last acknowledged write disappears. See [steps](writes/steps.md).
 ```
 
-Place supporting files in `requests/writes/`. C2 gives the receiving owner
+Include the person's applicable constraints in the request, especially the
+order of work and exclusions. Place supporting files in `requests/writes/`.
+C2 gives the receiving owner
 only this request and its supporting files. Each owner works read-only in its
 own session and workspace inside the requesting job.
 
@@ -229,6 +238,21 @@ For example, a storage owner might write the following.
 root is the requester. Each owner receives the exact question with the current
 documents. Clarifications preserve the agreed plan. A challenge or revision
 reopens negotiation. Only the current agreed plan can launch work.
+
+During discussion, each owner receives the human messages and replies it
+has missed in `c2/scope.json`. The file identifies the speaker and recipient.
+The current direct message stays verbatim in the prompt. Each owner can
+challenge a human instruction. If the target recommends a different course,
+it records the difference in `departure`. C2 highlights it in the launch
+review. The requester should challenge a reversal that the target hasn't
+disclosed. Neither owner's agreement can authorize a launch.
+
+The child and returning requester keep the human decisions, including the
+edited launch message, for implementation and independent review. Each
+child gets only its own discussion. Historical attachments, receipts and
+other cells’ proposals stay out of this context. If a target cannot supply
+its plan index after one correction, the review offers discussion with
+either owner and withholds launch.
 
 Each round pairs a request with the target's response. The original
 request starts round one. The default `negotiation_limit` of 3 allows three
@@ -302,13 +326,19 @@ the assignment, plan and corrections. Both owners and reviewers check the
 normal entry point, its defaults and comparable features. The owner should
 challenge a proposed prerequisite that defeats the goal. The reviewer should
 identify the concrete remaining defect or risk when requesting more work.
+Before introducing a switch, permission check, endpoint or setup step,
+compare the usual path with similar operations and establish why this
+change needs it. Preserve existing safeguards and call out broader policy
+concerns separately. Explain a conflict before changing the requested default.
 After a repair, C2 compares the work with
 the last reviewed commit. More than `review_threshold` added and removed lines
 (default 20), a binary change or a missing baseline triggers another review cycle.
 
 C2 rebases and compares the resulting Git tree with the base. Each cell gets
 its own final review with a plain English summary, checked documents and
-screenshots. Only a human can accept completion or approve a merge.
+screenshots. Aim for a short paragraph that tells the person what changed,
+what remains open and what acceptance does. Keep detailed counts and routine
+checks in the supporting files. Only a human can accept completion or approve a merge.
 
 | Local changes | Child jobs started | Final action |
 | --- | --- | --- |

@@ -19,13 +19,11 @@ vars:
     elif $kind=="askme" then $prior
     elif $kind=="answer" and $prior.kind then
       $prior + {conversation:($prior.conversation + [{role:"agent",text:$answer.summary,attachments:($answer.files|[.[] | .name=("answer-"+($prior.revision|tostring)+"/"+.name)])}])}
-    elif ($kind=="plan" or $kind=="brainstorm") and files($kind)[$kind+"/index.md"]==null
-      then error("Missing outbox/"+$kind+"/index.md")
     else
       (if $kind=="plan" or $kind=="brainstorm" then $kind
        elif $kind=="snag" then "evidence" else "result" end) as $dir |
       {kind:$kind, title:$title, summary:$turn.response.summary, prefix:($dir+"/"),
-       files:(if $dir=="evidence" then $turn.evidence else files($dir) end),
+       files:(if $turn.repaired_index and $kind=="interview" then {} elif $dir=="evidence" then $turn.evidence else files($dir) end),
        primary:(if $dir=="plan" or $dir=="brainstorm" then $dir+"/index.md" else "" end)}
     end
 sequence:
@@ -53,7 +51,7 @@ sequence:
           enum: >-
             ${{ ['snag','continue','wait','complete'] + (inputs.interactive ?
             ['answer','interview','plan','brainstorm'] + (inputs.prior.?kind.orValue('')=='plan' ? ['askme'] : []) : []) }}
-          description: Answer directly, ask for clarification, present written options or plan, or report work actually completed. AskMe only on explicit request. Use continue for unfinished work. For a missing cell, propose type create in requests/name.md with requests/name/PURPOSE.md and return wait with the request ID.
+          description: Answer directly. Use interview for clarification. Choose plan or brainstorm only with a new matching index.md in the outbox. Report work actually completed. AskMe only on explicit request. Use continue for unfinished work. For a missing cell, propose type create in requests/name.md with requests/name/PURPOSE.md and return wait with the request ID.
         summary: {type: string, minLength: 1, description: "Give the visible answer or result in plain, concise English. For a decision, explain progress since the last exchange, the specific choice and your recommendation."}
         ids: {type: array, items: {type: string}, description: Request IDs to wait for. Otherwise empty.}
 - id: answer
@@ -75,5 +73,6 @@ outputs:
   scope: ${{ inputs.scope }}
   plan: >-
     ${{ jq([inputs.prior,inputs.plan,sequence.work.outputs],
-    'if .[2].response.outcome=="complete" and .[2].files["plan/index.md"] then .[2].files|with_entries(select(.key|startswith("plan/")))
+    'if .[2].repaired_index or .[2].response.outcome=="plan" then {}
+    elif .[2].response.outcome=="complete" and .[2].files["plan/index.md"] then .[2].files|with_entries(select(.key|startswith("plan/")))
     elif .[0].kind=="plan" then .[0].files else .[1] end') }}

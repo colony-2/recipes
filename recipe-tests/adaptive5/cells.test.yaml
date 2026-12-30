@@ -61,7 +61,7 @@ cases:
       match: &agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
       behavior: &accepted
         mode: return
-        outputs: &reply {status: completed, output_schema_valid: true, response: {outcome: plan, summary: Root needs writes to survive a restart. Flushing before acknowledgement avoids a new API.}}
+        outputs: &reply {status: completed, output_schema_valid: true, response: {outcome: plan, departure: '', summary: Root needs writes to survive a restart. Flushing before acknowledgement avoids a new API.}}
         artifacts: {plan/index.md: Verify recovery after restart.}
         effects:
           objects:
@@ -79,7 +79,7 @@ cases:
       match: *agent
       behavior:
         <<: *accepted
-        outputs: {<<: *reply, response: {outcome: plan, summary: The UI can link to completed writes.}}
+        outputs: {<<: *reply, response: {outcome: plan, departure: '', summary: The UI can link to completed writes.}}
     - *agree
     - match: &start {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [a]}}
@@ -189,7 +189,7 @@ cases:
     - *form
     - &object
       match: *agent
-      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: challenge, summary: Use the public API instead.}}, artifacts: {}}
+      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: challenge, departure: '', summary: Use the public API instead.}}, artifacts: {}}
     - &replacement
       match: *agent
       behavior:
@@ -461,6 +461,9 @@ cases:
       reviews[3].form.request.conversation[3].sender_cell=='storage' &&
       calls.filter(c,c.node_path.contains('/requester/'))[1].inputs.inputs.prompt=='Is this necessary?' &&
       calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.prompt=='What about flush?' &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].artifacts['c2/scope.json'].contains('Is this necessary?') &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].artifacts['c2/scope.json'].contains('"sender_cell":"root"') &&
+      !calls.filter(c,c.node_path.contains('/target/'))[1].artifacts['c2/scope.json'].contains('What about flush?') &&
       calls.exists(c,c.node_path.contains('/requester/') && c.artifacts['plan/index.md']=='Verify recovery after restart.') &&
       calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.prompt=='Implement only the agreed change.' &&
         c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/'))[1].outputs.session &&
@@ -561,7 +564,7 @@ cases:
     - match: *agent
       behavior:
         <<: *accepted
-        outputs: {<<: *reply, response: {outcome: plan, summary: A restart could lose partial writes. We will test both cases.}}
+        outputs: {<<: *reply, response: {outcome: plan, departure: '', summary: A restart could lose partial writes. We will test both cases.}}
         artifacts: {plan/index.md: Include partial writes.}
     - *agree
     - *start_a
@@ -581,13 +584,105 @@ cases:
       calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[2].form.request.documents['plan/index.md'])
 - id: no-plan-no-dispatch
   type: integration_case
-  runtime: {<<: *cells, responses: []}
+  runtime: {<<: *cells, responses: [*requester]}
   inputs: *disputed
   mocks:
     ops:
     - *read
-    - match: *agent
-      behavior: {<<: *accepted, artifacts: {}}
-  expect_error: Missing negotiated plan
+    - *form
+    - &missing_plan
+      match: *agent
+      behavior: {<<: *accepted, artifacts: {plan/test.md: An incomplete attempt.}}
+    - *missing_plan
+    - *drop
   assertions:
-  - {type: cel_true, expr: "size(reviews)==0 && !calls.exists(c,c.op=='recipes.run' || c.node_path.contains('/requester/'))"}
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
+      reviews[0].form.request.question.contains('second attempt') &&
+      reviews[0].form.request.overview_document_id=='requests/a.md' && size(reviews[0].form.request.documents)==1 &&
+      size(calls.filter(c,c.node_path.endsWith('/repair_index')))==1 &&
+      calls.exists(c,c.node_path.endsWith('/repair_index') && c.cell=='storage' &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.endsWith('/target/adaptive5-turn/read'))[0].outputs.session) &&
+      !calls.exists(c,c.op=='recipes.run' || c.op=='recipe.await_result_soft')
+- id: negotiated-plan-repaired-before-requester-check
+  type: integration_case
+  runtime: {<<: *cells, responses: [*launch]}
+  inputs: *disputed
+  mocks:
+    ops: [*read, *form, *missing_plan, *accept, *agree, *start_a, *wait_a]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.overview_document_id=='plan/index.md' &&
+      calls.exists(c,c.node_path.contains('/requester/') && c.artifacts['plan/test.md']=='An incomplete attempt.' &&
+        c.artifacts['plan/index.md']=='Verify recovery after restart.') &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.resume.session==
+        calls.filter(t,t.node_path.endsWith('/repair_index'))[0].outputs.session)
+- id: human-sequence-survives-counterproposal
+  type: integration_case
+  runtime:
+    <<: *cells
+    responses:
+    - <<: *launch
+      response: {direction: ask_target, feedback: "Unify the API first.\nHold storage work.", settings: {}, attachments: []}
+    - <<: *launch
+      response: {direction: launch, feedback: I accept storage first., settings: {}, attachments: []}
+    - *launch
+  inputs: *batch
+  mocks:
+    ops:
+    - *read
+    - *form
+    - *accept
+    - *agree
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: plan, departure: '', summary: Unify first.}}
+        artifacts: {plan/index.md: Shared API first.}
+    - *object
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs:
+          <<: *reply
+          response:
+            outcome: plan
+            departure: You asked for API unification first. Starting now would change storage first to unblock writes. Discuss to keep API first.
+            summary: Use the public API.
+        artifacts: {plan/index.md: Storage first.}
+    - *agree
+    - *start_a
+    - *ui_plan
+    - *agree
+    - match: *start
+      behavior: {mode: return, outputs: {job_ids: [b]}}
+    - *wait_a
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==3 && reviews[1].form.request.question.contains('Proposed change to your instructions') &&
+      reviews[1].form.request.question.contains('Starting now would change storage first') &&
+      reviews[1].form.request.conversation[0].text=='Unify the API first.\nHold storage work.' &&
+      calls.filter(c,c.node_path.contains('/target/'))[1].inputs.inputs.prompt=='Unify the API first.\nHold storage work.' &&
+      calls.filter(c,c.node_path.contains('/target/'))[2].inputs.inputs.output.schema.required.exists(k,k=='departure') &&
+      calls.filter(c,c.node_path.contains('/requester/'))[1].inputs.inputs.prompt.contains('prerequisite the person chose') &&
+      calls.filter(c,c.node_path.contains('/requester/'))[1].artifacts['c2/scope.json'].contains('Hold storage work.') &&
+      calls.filter(c,c.node_path.contains('/requester/'))[1].artifacts['c2/scope.json'].contains('"role":"human"') &&
+      calls.filter(c,c.node_path.contains('/requester/'))[1].artifacts['c2/scope.json'].contains('"recipient_cell":"storage"') &&
+      calls.filter(c,c.node_path.contains('/requester/'))[2].inputs.inputs.prompt.contains('Starting now would change storage first') &&
+      !('c2/scope.json' in calls.filter(c,c.node_path.contains('/requester/'))[2].artifacts) &&
+      !('c2/scope.json' in calls.filter(c,c.node_path.contains('/target/'))[3].artifacts) &&
+      !('c2/scope.json' in reviews[1].form.request.documents)
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.op=='recipes.run'))==2 &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='storage' &&
+        c.inputs.recipes[0].inputs.prompt=='I accept storage first.' &&
+        c.inputs.recipes[0].inputs.resume.scope[0].text=='Unify the API first.\nHold storage work.' &&
+        c.inputs.recipes[0].inputs.resume.scope[1].proposed_departure.contains('change storage first') &&
+        c.inputs.recipes[0].inputs.resume.scope[1].text=='I accept storage first.' &&
+        c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[1].form.request.documents['plan/index.md']) &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='ui' &&
+        c.inputs.recipes[0].inputs.resume.scope.map(s,s.direction)==['launch'])

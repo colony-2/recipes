@@ -234,7 +234,7 @@ cases:
       match: *agent
       behavior:
         mode: return
-        outputs: {<<: *complete, response: {outcome: plan, summary: This is a storage problem.}}
+        outputs: {<<: *complete, response: {outcome: plan, departure: '', summary: This is a storage problem.}}
         effects: *reviewer
         artifacts: {plan/index.md: Verify acknowledged writes survive restart., evidence/notes.md: Look at sync.}
     - &agree
@@ -278,7 +278,7 @@ cases:
       reviews[1].job_id==outputs.children.writes.job && reviews[1].form.request.question=='Writes now survive restart.' &&
       reviews[2].form.request.question=='Marker tested.' &&
       calls.filter(c,c.node_path.contains('/summarize/')).all(c,c.inputs.inputs.prompt.contains('plain, concise English') &&
-        c.inputs.inputs.prompt.contains('since the last interaction')) &&
+        c.inputs.inputs.prompt.contains('since the last interaction') && c.inputs.inputs.prompt.contains('one short paragraph')) &&
       outputs.children.writes.status=='completed' && outputs.children.writes.summary.contains('Writes now survive restart.') &&
       calls.exists(c,c.cell=='storage' && c.node_path.contains('/target/') && c.job_id!=outputs.children.writes.job &&
         c.inputs.inputs.prompt.contains('root requests work in requests/save.md') && c.inputs.inputs.env.C2_CELL=='storage' &&
@@ -305,6 +305,8 @@ cases:
   runtime:
     <<: *two_cells
     responses:
+    - <<: *relay
+      response: {direction: ask_requester, feedback: 'Does this work without a new flag?', settings: {}, attachments: []}
     - *relay
     - *approve_storage
     - <<: *approve
@@ -314,6 +316,11 @@ cases:
     - *request_storage
     - *storage_plan
     - *agree
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *complete, response: {outcome: reply, summary: Yes. The existing defaults suffice.}}
+        effects: *owner
     - *implement
     - *clean
     - *remember
@@ -347,15 +354,26 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==3 && reviews[1].job_id==outputs.children.writes.job &&
-      reviews[1].form.request.directions.map(d,d.label)==['Respond','Approve merge'] &&
-      reviews[2].form.request.directions.map(d,d.label)==['Respond','Accept Completion'] &&
-      reviews[2].form.request.title=='Writes survive restart' &&
-      outputs.summary=='Storage delivered the fix.' && outputs.artifact_refs==reviews[2].form.request.documents &&
+      size(reviews)==4 && reviews[2].job_id==outputs.children.writes.job &&
+      reviews[2].form.request.directions.map(d,d.label)==['Respond','Approve merge'] &&
+      reviews[3].form.request.directions.map(d,d.label)==['Respond','Accept Completion'] &&
+      reviews[3].form.request.title=='Writes survive restart' &&
+      outputs.summary=='Storage delivered the fix.' && outputs.artifact_refs==reviews[3].form.request.documents &&
       outputs.merge==null && outputs.publication==null && outputs.children.writes.status=='completed' &&
       outputs.children.writes.merge.merged_hash!='' && repositories.storage.files['marker.txt']=='done\n'
   - type: cel_true
     expr: >-
+      calls.exists(c,c.cell=='storage' && c.node_path.contains('/owner/') &&
+        c.inputs.inputs.prompt=='Implement the restart guarantee. No new flags.' &&
+        c.artifacts['c2/scope.json'].contains('Does this work without a new flag?') &&
+        c.artifacts['c2/scope.json'].contains('The existing defaults suffice.') &&
+        c.artifacts['c2/scope.json'].contains('"sender_cell":"root"')) &&
+      calls.exists(c,c.cell=='root' && c.node_path.contains('/owner/') && has(c.artifacts) &&
+        'c2/scope.json' in c.artifacts && c.artifacts['c2/scope.json'].contains('No new flags.')) &&
+      calls.filter(c,c.node_path.contains('/review/review/')).map(c,c.cell)==['storage','root'] &&
+      calls.filter(c,c.node_path.contains('/review/review/')).all(c,
+        c.artifacts['c2/scope.json'].contains('Does this work without a new flag?') &&
+        c.artifacts['c2/scope.json'].contains('No new flags.') && !c.artifacts['c2/scope.json'].contains('attachments')) &&
       calls.exists(c,c.cell=='storage' && c.node_path.endsWith('/verify_marker')) &&
       !calls.exists(c,c.cell=='root' && (c.node_path.endsWith('/verify_marker') ||
         c.node_path.contains('/merge_queue/') || c.node_path.endsWith('/publish_marker'))) &&

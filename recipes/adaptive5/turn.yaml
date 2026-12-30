@@ -18,7 +18,7 @@ sequence:
   when: '!inputs.edit'
   op: nix:github:colony-2/c2ops/published#codex
   const: true
-  inputs:
+  inputs: &task
     api:
       api_key: ${{ context.secrets.?codex_api_key.orValue(null) }}
     instructions: |-
@@ -61,8 +61,12 @@ sequence:
       proposed method against the evidence. Compare similar features and check
       the actual deployed path, including defaults. A test fixture or an unused
       option alone cannot demonstrate the requested behavior. Defend sound
-      choices. Surface material conflicts before changing the agreed behavior.
-      Resolve routine details yourself.
+      choices. Follow existing defaults, access controls and API patterns.
+      Before adding a flag, restriction, endpoint or setup step, show which
+      requested behavior or concrete risk requires it and why the existing
+      approach falls short. Preserve required protections. Surface any conflict
+      with the requested behavior before changing it. Keep broader policy
+      proposals separate. Resolve routine details yourself.
 
       Your session can resume in a fresh workspace. Start from the current checkout
       and use this turn's inbox and outbox paths. Read-only tasks can inspect and
@@ -80,7 +84,8 @@ sequence:
       For each dependency write requests/foo.md in the outbox with YAML front
       matter id (stable), title, type (bug or feature), cell and wait_for_result
       (boolean). Explain the overall goal, this cell's part and why this request
-      is needed. Put supporting files in requests/foo/. Use relative links.
+      is needed. Include applicable human constraints in their own words,
+      especially sequencing and exclusions. Put supporting files in requests/foo/. Use relative links.
       False allows independent work until you return wait with that ID.
       Leave optional adoption advice in the result.
 
@@ -97,7 +102,10 @@ sequence:
       During negotiation, assess the current request and its supporting files.
       C2 relays the owners' responses within this job until they agree, find a
       local solution or need help. Answer a person's follow-up directly. Keep
-      private notes out of shared files. Stand by sound objections.
+      private notes out of shared files. Read c2/scope.json when present for
+      attributed discussion. Questions are not new requirements. A peer's
+      objection does not override human direction. Stand by sound objections
+      and make any proposed departure explicit in the launch summary.
       Check ownership, existing guarantees, encapsulation and cost. Check current
       pins and resolve proposed upgrades through the normal dependency system
       before recommending them.
@@ -127,7 +135,7 @@ sequence:
       C2_SUBJECT: ${{ inputs.title }}
     output:
       schema: ${{ inputs.schema }}
-  optional_inputs:
+  optional_inputs: &options
     model: ${{ inputs.agent.?model }}
     reasoning_effort: ${{ inputs.agent.?reasoning_effort }}
     session: ${{ inputs.resume.?session }}
@@ -137,9 +145,51 @@ sequence:
   id: edit
   when: inputs.edit
   const: false
+# The schema can validate a choice but cannot require a corresponding file.
+# Only a fresh index from this turn or its single correction counts.
+- <<: *codex
+  id: repair_index
+  desc: Supply the missing document or ask for clarification
+  when: >-
+    inputs.prefix in ['owner','plan/'] &&
+    sequence[vars.op].outputs.status=='completed' && sequence[vars.op].outputs.output_schema_valid &&
+    sequence[vars.op].outputs.response.?outcome.orValue('') in ['plan','brainstorm'] &&
+    !(sequence[vars.op].outputs.response.outcome+'/index.md' in sequence[vars.op].artifacts)
+  inputs:
+    <<: *task
+    prompt: |-
+      Your last reply selected ${{ sequence[vars.op].outputs.response.outcome }} but omitted its index.
+      Write the current ${{ sequence[vars.op].outputs.response.outcome }}/index.md in $C2_OUTBOX and return the same outcome.
+      Supporting files from this attempt are in the inbox and will be retained. Respect the latest human direction.
+      If you need clarification, return interview and ask the specific question in the summary without links.
+      Do not edit the checkout, dispatch work or revive an earlier decision.
+    output:
+      schema:
+        type: object
+        additionalProperties: false
+        required: [outcome, summary]
+        properties:
+          outcome: {type: string, enum: "${{ [sequence[vars.op].outputs.response.outcome,'interview'] }}"}
+          summary: {type: string, minLength: 1, description: "Explain the decision in plain English. Flag any departure from human instructions, why and the alternative."}
+  optional_inputs:
+    <<: *options
+    session: ${{ sequence[vars.op].outputs.?session }}
+  artifacts:
+    ./: >-
+      ${{ jq([inputs.documents,sequence[vars.op].artifacts,sequence[vars.op].outputs.response.outcome],
+      '. as [$in,$out,$kind] | ($in|with_entries(select(.key|startswith($kind+"/")|not))) +
+      ($out|with_entries(select(.key|startswith($kind+"/"))))') }}
 vars:
   op: >-
     ${{ inputs.edit ? 'edit' : 'read' }}
+  checked: |-
+    . as [$turn,$repair,$files] | $turn.response.outcome as $kind |
+    if $turn.status!="completed" or ($turn.output_schema_valid|not) then error("Incomplete Codex turn")
+    elif $repair==null then $turn.response
+    elif $repair.status=="completed" and $repair.output_schema_valid and
+      ($repair.response.outcome=="interview" or ($repair.response.outcome==$kind and $files[$kind+"/index.md"]))
+      then $turn.response + $repair.response
+    else {outcome:"interview",ids:[],summary:("I could not assemble the revised "+$kind+" after a second attempt. Work is paused. Reply to retry or clarify what the document should cover.")} end
   handoff: |-
     . as [$files,$prefix,$required] |
     if $required!="" and $files[$required]==null then error("Missing outbox/"+$required)
@@ -147,11 +197,14 @@ vars:
     else $files | with_entries(select($prefix!="" and (.key|startswith($prefix)))) end
 outputs:
   peer: ${{ inputs.peer }}
+  repaired_index: ${{ has(sequence.repair_index) }}
   head: >-
     ${{ nonempty(context.git.hash) ? context.git.hash : context.git.execution.base_hash }}
-  session: ${{ sequence[vars.op].outputs.session }}
+  session: ${{ sequence.?repair_index.outputs.session.orValue(sequence[vars.op].outputs.session) }}
   response: >-
-    ${{ jq(sequence[vars.op].outputs,
-      'if .status!="completed" or (.output_schema_valid|not) then error("Incomplete Codex turn") else .response end') }}
-  files: ${{ jq([sequence[vars.op].artifacts,inputs.prefix,inputs.required_file],vars.handoff) }}
+    ${{ jq([sequence[vars.op].outputs,sequence.?repair_index.outputs.orValue(null),sequence.?repair_index.artifacts.orValue({})],
+    vars.checked) }}
+  files: >-
+    ${{ jq([jq([sequence[vars.op].artifacts,sequence.?repair_index.artifacts.orValue({})],'add'),
+    inputs.prefix,inputs.required_file],vars.handoff) }}
   evidence: ${{ jq(sequence[vars.op].artifacts,'with_entries(select(.key|startswith("evidence/")))') }}
