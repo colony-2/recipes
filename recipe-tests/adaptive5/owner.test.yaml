@@ -49,6 +49,10 @@ cases:
     expr: >-
       calls[0].inputs.inputs.instructions.contains('https://raw.githubusercontent.com/colony-2/recipes/refs/heads/main/guides/WORKING_IN_C2.md') &&
       calls[0].inputs.inputs.instructions.contains('PURPOSE.md') &&
+      calls[0].inputs.inputs.instructions.contains('since their last input') &&
+      calls[0].inputs.inputs.instructions.contains('independent') &&
+      calls[0].inputs.inputs.instructions.contains('actual deployed path') &&
+      calls[0].inputs.inputs.output.schema.properties.summary.description.contains('specific choice') &&
       calls[0].inputs.inputs.output.schema.properties.summary.description.contains('plain, concise English') &&
       calls[0].inputs.inputs.instructions.contains('c2j self --json') &&
       calls[0].inputs.inputs.instructions.contains('c2j job result JOB --field /summary --output -') &&
@@ -508,10 +512,6 @@ cases:
       actor: {kind: human, id: Sam}
       response: {direction: respond, feedback: Use the public marker., settings: {}, attachments: []}
     - *approve
-    - &progress
-      node_path: adaptive5/retry/retry/adaptive5-retry/ask/adaptive5-review/show
-      actor: {kind: human, id: Sam}
-      response: {direction: respond, feedback: Try the narrower fix., settings: {}, attachments: []}
     - *approve
   mocks:
     includes:
@@ -539,15 +539,6 @@ cases:
     - *resolve
     - *implement
     - *summary
-    - &report
-      match: *agent
-      behavior:
-        <<: *finished
-        outputs: {<<: *reply, response: {summary: The checks still fail. Try a narrower fix.}}
-        artifacts: {result/progress.md: Observations., internal.log: Logs.}
-        effects:
-          objects:
-            session: {type: c2ops.codex.session/v1, metadata: {label: Side report}}
     - *implement
     - *summary
     - *form
@@ -558,24 +549,22 @@ cases:
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==4 && reviews[0].form.request.question.contains('I suggest public.') && size(reviews[0].form.request.documents)==1 &&
+      size(reviews)==3 && reviews[0].form.request.question.contains('I suggest public.') && size(reviews[0].form.request.documents)==1 &&
       reviews[0].form.request.directions[0].label=='Respond' && reviews[0].form.request.directions[0].feedback_mode=='required' &&
-      reviews[2].form.request.question.contains('checks still fail') && size(reviews[2].form.request.documents)==1 &&
-      reviews[1].node_path.contains('/decision/') && reviews[3].node_path.contains('/decision/') &&
-      reviews[1].request_id!=reviews[3].request_id &&
+      reviews[1].node_path.contains('/decision/') && reviews[2].node_path.contains('/decision/') &&
+      reviews[1].request_id!=reviews[2].request_id &&
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('Use the public marker.') && c.artifacts['evidence/example.png']=='Example.') &&
       calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Check the newline again.')) &&
       calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('Conflicting upstream edit.')) &&
       size(calls.filter(c,c.op=='rebase'))==3 && outputs.summary.contains('Publication confirmed.')
   - type: cel_true
     expr: >-
-      calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('combined check failed') &&
-        c.inputs.inputs.prompt.contains('Conflicting upstream edit.') && c.inputs.inputs.prompt.contains('Check the newline again.') &&
-        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session) &&
-      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Try the narrower fix.' && c.artifacts['result/progress.md']=='Observations.' &&
-        !c.inputs.inputs.prompt.contains('The checks still fail.') &&
-        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/summarize/'))[0].outputs.session &&
-        c.inputs.inputs.session!=calls.filter(t,t.node_path.contains('/report/'))[0].outputs.session) &&
+      !calls.exists(c,c.node_path.contains('/report/')) &&
+      calls.exists(c,c.node_path.contains('/address_issue/') && c.inputs.inputs.prompt.contains('combined check failed')) &&
+      calls.exists(c,c.node_path.contains('/review/review/') && c.inputs.inputs.prompt.contains('normal defaults') &&
+        c.inputs.inputs.prompt.contains('optional improvements') && c.artifacts['c2/scope.json'].contains('Use the public marker.')) &&
+      calls.exists(c,c.node_path.contains('/address_review/') && c.inputs.inputs.prompt.contains('Push back with evidence')) &&
+      calls.exists(c,c.node_path.contains('/resolve_review/') && c.inputs.inputs.prompt.contains('concrete remaining defect')) &&
       size(outputs.artifact_refs)==0 && outputs.withdrawal==null
 - id: stop-before-another-attempt
   type: integration_case
@@ -583,7 +572,9 @@ cases:
   runtime:
     <<: *runtime
     responses:
-    - <<: *progress
+    - &stop
+      node_path: adaptive5/retry/retry/adaptive5-retry/ask/adaptive5-review/show
+      actor: {kind: human, id: Sam}
       response: {direction: stop, feedback: Wait for the new design., settings: {}, attachments: []}
   mocks:
     ops:
@@ -592,7 +583,15 @@ cases:
       behavior:
         <<: *finished
         outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Investigating another approach.}}
-    - *report
+    - &report
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: ask, title: 'Which marker should be public?', summary: 'The checks still fail. I recommend exposing only the completion marker. Is that enough?'}}
+        artifacts: {result/progress.md: Observations., internal.log: Logs.}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Side report}}
     - *form
     - *command
   assertions:
@@ -606,7 +605,14 @@ cases:
 - id: progress-feedback-resumes-before-report
   type: integration_case
   inputs: {prompt: Fix the marker., retry_limit: 1}
-  runtime: {<<: *runtime, responses: [*progress, *approve]}
+  runtime:
+    <<: *runtime
+    responses:
+    - &progress
+      node_path: adaptive5/retry/retry/adaptive5-retry/ask/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: respond, feedback: Try the narrower fix., settings: {}, attachments: []}
+    - *approve
   mocks:
     includes: *landing
     ops:
@@ -634,9 +640,74 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==2 && outputs.summary.contains('Queue confirmed.') &&
+      reviews[0].form.request.title=='Which marker should be public?' && size(reviews[0].form.request.documents)==1 &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].artifacts['result/progress.md']=='Observations.' &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session!=calls.filter(t,t.node_path.contains('/report/'))[0].outputs.session &&
       calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.prompt=='Try the narrower fix.' &&
       calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/address_review/'))[0].outputs.session &&
       size(calls.filter(c,c.node_path.contains('/review/review/')))==2
+- id: bounded-owner-repair
+  type: integration_case
+  inputs: {prompt: Fix the marker., retry_limit: 1}
+  runtime: {<<: *runtime, responses: [*stop]}
+  mocks:
+    ops:
+    - *again
+    - &alternative
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: continue, title: Check defaults, summary: Try the normal startup path and inspect its default marker.}}
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Separate assessment}}
+    - *again
+    - *report
+    - *form
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && outputs.withdrawal.status=='withdrawn' &&
+      calls.filter(c,c.node_path.contains('/report/')).map(c,c.inputs.inputs.output.schema.properties.outcome.enum)==[['ask','continue'],['ask']] &&
+      size(calls.filter(c,c.node_path.contains('/owner/')))==2 &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.prompt.contains('normal startup path') &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/owner/'))[0].outputs.session &&
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session!=calls.filter(c,c.node_path.contains('/report/'))[0].outputs.session
+- <<: *repair
+  id: new-feedback-starts-a-fresh-repair
+  inputs: {prompt: Check the standard startup behavior., retry_limit: 2}
+  runtime:
+    <<: *repair_runtime
+    responses:
+    - <<: *approve
+      response: {direction: respond, feedback: Follow the existing admin convention., settings: {}, attachments: []}
+    - *approve
+  mocks:
+    includes: *landing
+    ops: [*broken, *implement, *remember, *review, *address, *resolve, *repair_marker, *summary,
+          *broken, *repair_marker, *summary, *form, *command, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && !calls.exists(c,c.node_path.contains('/report/')) &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==4 &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Follow the existing admin convention.') &&
+      outputs.summary.contains('Queue confirmed.')
+- <<: *repair
+  id: alternating-failures-are-bounded
+  inputs: {prompt: Check the standard startup behavior., retry_limit: 1}
+  runtime: {<<: *repair_runtime, responses: [*stop]}
+  mocks:
+    ops: [*again, *alternative, *broken, *implement, *remember, *review, *address, *resolve, *report, *form, *command, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && outputs.withdrawal.status=='withdrawn' &&
+      calls.filter(c,c.node_path.contains('/report/')).map(c,c.inputs.inputs.output.schema.properties.outcome.enum)==[['ask','continue'],['ask']] &&
+      calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('marker must say done') &&
+        !c.inputs.inputs.prompt.contains('Investigating another approach.')) &&
+      !calls.exists(c,c.node_path.contains('/merge_queue/'))
 - id: direct-plan-missing-index
   type: integration_case
   inputs: {prompt: Set up search.}
@@ -796,7 +867,8 @@ cases:
       reviews[3].form.request.directions.map(d,d.id)==['respond','stop'] &&
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Refresh the upstream branch.') &&
       reviews[4].node_path.contains('/decision/') &&
-      calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('Receiver failed before merge.')) &&
+      calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('Receiver failed before merge.') &&
+        c.inputs.inputs.output.schema.properties.outcome.enum==['ask']) &&
       outputs.summary.contains('Publication confirmed.')
 - <<: *repair
   id: inspect-receiver-without-reimplementing

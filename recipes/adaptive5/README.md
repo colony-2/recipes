@@ -109,6 +109,12 @@ A subject alone can open the job. With a body, the subject is available in
 holds the current decision, corrections, plan and selected evidence.
 Automatic tasks such as independent review have their own prompts.
 
+When asking for a decision, the owner briefly recalls the goal, what changed
+since the last exchange and why the person is needed now. It separates the
+person's direction from suggestions by a reviewer or another owner, explains
+the consequence and recommends a next step. Simple questions get direct answers.
+The recipe's `desc` fields name the activities. They do not send messages.
+
 | Owner outcome | Next activity |
 | --- | --- |
 | `answer` | Display the answer. A follow-up keeps the current decision, documents and candidate available. |
@@ -242,6 +248,10 @@ It checks for conflicts before editing and gets its own final review.
 Each selected job starts immediately. After submitting the batch, C2 waits
 for requests marked `wait_for_result: true` and any named in `ids`. Use
 `false` for independent work and return `wait` with that ID when needed.
+For multiple proposals C2 adds the position in the batch, earlier launches
+and whether the requester needs this result. These facts come from the
+requester's records. The target sees only its own proposal and supporting
+material. A launch establishes that a job started. Delivery needs a result.
 Resumed owners can still use `need: now` or `need: later`. Supply only one
 spelling per request.
 
@@ -288,8 +298,11 @@ finish. A snag brings the requester's reply back to the owner.
 
 The first complete implementation goes through cleanup and any warranted
 team memory updates. A separate reviewer checks the entire diff against
-the assignment, plan and corrections. The owner documents its response and
-the same reviewer checks it. After a repair, C2 compares the work with
+the assignment, plan and corrections. Both owners and reviewers check the
+normal entry point, its defaults and comparable features. The owner should
+challenge a proposed prerequisite that defeats the goal. The reviewer should
+identify the concrete remaining defect or risk when requesting more work.
+After a repair, C2 compares the work with
 the last reviewed commit. More than `review_threshold` added and removed lines
 (default 20), a binary change or a missing baseline triggers another review cycle.
 
@@ -340,14 +353,22 @@ When a receiver fails without returning a result, Adaptive5 checks its task log.
   check the existing contribution without submitting another merge. A submission
   with no receiver ID still fails closed.
 
-[Retry checks](retry.yaml) count returns to implementation after a continuation
-or cell work, repeated reviewer objections, and rebase, verification or queue
-failures. The first attempt and a normal review consume no retries. With
-`retry_limit: 3` the third return pauses before the next attempt. The owner
-reports what happened and suggests a next step. **Respond** resumes the pre-report
-checkpoint with the person's words and the report. **Stop** records
-a withdrawal and the human receipt, without merging. The report session is
-never used for further work.
+### When work keeps coming back
+
+[Retry checks](retry.yaml) count consecutive returns at the same stage.
+New guidance or a change in the dependency records resets the count.
+For example, a withdrawn proposal, a repaired verification failure and a
+review objection do not add up to three attempts at solving one problem.
+
+At `retry_limit` (default 3) the owner assesses the current obstacle in a
+read-only side conversation. It can propose one different, testable repair
+within scope. Work resumes from the original checkpoint with that suggestion.
+A further failure at that stage, queue exhaustion or twice the limit across
+stages requires a human decision. The latter bound catches alternating failures.
+
+The report names the decision and recommends a course of action.
+**Respond** returns the person's exact words and the report to the original
+session. **Stop without merging** records a withdrawal and the human receipt.
 Publication uses the same limit with a separate count for the whole batch.
 
 Run `c2j test run --directory recipe-tests/adaptive5` for the

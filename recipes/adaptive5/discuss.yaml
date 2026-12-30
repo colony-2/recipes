@@ -4,6 +4,7 @@ inputs:
   agent: ${{ inputs.agent }}
   owner: ${{ inputs.owner }}
   request: ${{ inputs.request }}
+  progress: ${{ inputs.progress }}
   files: ${{ inputs.files }}
   source: ${{ context.workspace.cell }}
   target: >-
@@ -12,7 +13,7 @@ inputs:
     ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
 vars:
   actions: |-
-    . as [$source,$target,$request,$ready,$head] |
+    . as [$source,$target,$request,$ready] |
     [{id:"ask_target",recipient_cell:$target,feedback_mode:"required",continues_review:true,
       label:("Discuss with "+$target+(if $source==$target then " as reviewer" else "" end)),draft:""},
      {id:"ask_requester",recipient_cell:$source,feedback_mode:"required",continues_review:true,
@@ -21,9 +22,7 @@ vars:
       (if $request.kind=="create" then {label:"Start root creation review",
         draft:("Use the agreed plan for "+$request.cell+". Present the exact repository and PURPOSE.md for approval before registration.")}
       else {label:("Start "+$target+" work"),
-        draft:("Check the selected plan against the current checkout."+
-          (if $head!="" then " The assessment used "+$head+"." else "" end)+
-          " Raise material conflicts before editing. Otherwise implement and test the plan.")}
+        draft:"Check the selected plan against the current checkout. Raise material conflicts before editing. Otherwise implement and test the plan."}
       end)] else [] end)
 state:
   initial: exchange
@@ -54,6 +53,7 @@ state:
           files: ${{ inputs.files }}
           summary: ''
       - id: target
+        desc: Evaluate the proposal in the receiving cell
         when: inputs.target
         workspace: {cell: "${{ inputs.recipient }}"}
         include: ./turn.yaml
@@ -89,8 +89,11 @@ state:
                 description: >-
                   Answer a direct question directly. For a plan or disagreement, write one short paragraph in
                   plain, concise English covering the initial request, any pushback or revisions, alternatives
-                  considered and the conclusion with reasons. Mention open issues. Omit internal links and never invent debate.
+                  considered and the conclusion with reasons. Say why this cell is needed and what starting this
+                  proposal would do. Limit status claims to this proposal. C2 reports other launches separately.
+                  Mention open issues. Omit internal links and never invent debate.
       - id: requester
+        desc: Check the proposal against the original need
         when: '!inputs.target'
         include: ./turn.yaml
         inputs:
@@ -121,6 +124,7 @@ state:
       # After the last response the requester still gets to agree or withdraw.
       # Otherwise the target reports the dispute without making another offer.
       - id: disagreement
+        desc: Explain the unresolved disagreement
         when: >-
           !inputs.target && !inputs.human && inputs.round>=inputs.limit &&
           !(sequence.requester.outputs.response.outcome in ['agree','drop'])
@@ -194,6 +198,7 @@ state:
         when: 'true'
         payload: {target: "${{ !outputs.target }}"}
     operator:
+      desc: Present the proposal and the owners’ conclusions
       include: ./review.yaml
       inputs:
         allow_upgrade: false
@@ -201,15 +206,15 @@ state:
           ${{ inputs.request.kind=='create' ? 'Proposed cell — '+inputs.request.cell : inputs.source+' and '+inputs.target+' — '+inputs.request.title }}
         sender_cell: ${{ inputs.target }}
         summary: >-
-          ${{ states.exchange.outputs.offer.?summary.orValue(
-          states.exchange.outputs.human ? states.exchange.outputs.prior.summary : states.exchange.outputs.summary) }}
+          ${{ states.exchange.outputs.human && !has(states.exchange.outputs.offer.summary) ?
+          states.exchange.outputs.prior.summary :
+          inputs.progress + states.exchange.outputs.offer.?summary.orValue(states.exchange.outputs.summary) }}
         files: ${{ states.exchange.outputs.files }}
         primary: >-
           ${{ has(states.exchange.outputs.offer.head) ? 'plan/index.md' : inputs.request.document }}
         prior: ${{ transition.payload.?prior.orValue(states.exchange.outputs.prior) }}
         directions: >-
-          ${{ jq([inputs.source,inputs.target,inputs.request,has(states.exchange.outputs.offer.head),
-          states.exchange.outputs.offer.?head.orValue('')],vars.actions) }}
+          ${{ jq([inputs.source,inputs.target,inputs.request,has(states.exchange.outputs.offer.head)],vars.actions) }}
       transitions:
       - to: operator
         when: outputs.receipt.actor.kind!='human'

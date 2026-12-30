@@ -2,40 +2,62 @@ id: adaptive5-retry
 # Keep the checkpoint that led here. Reporting is a read-only side conversation.
 inputs:
   agent: ${{ inputs.agent }}
-  title: ${{ inputs.title }}
   resume: ${{ inputs.resume }}
-  history: ${{ inputs.history + [inputs.resume.issue] }}
-  limit: >-
-    ${{ int(inputs.limit)>0 ? int(inputs.limit) : 3 }}
+  scope: ${{ inputs.scope }}
+  # Keep only the current problem. Bound alternating failures even if no stage repeats consecutively.
+  progress: >-
+    ${{ jq([inputs.previous,inputs.resume,size(inputs.scope),int(inputs.limit)>0 ? int(inputs.limit) : 3],
+    '. as [$previous,$step,$scope,$limit] |
+    if $step.progressed then {report:false}
+    else (if $previous.scope==$scope then $previous else {} end) as $prior |
+    ((if $prior.stage==$step.stage then $prior.issues else [] end) + [$step.issue]) as $new |
+    (($prior.count//0)+1) as $count |
+    {stage:$step.stage,scope:$scope,count:$count,issues:$new,
+    report:(($new|length)>=$limit or $count>=2*$limit),
+    can_continue:($step.stage!="queue" and ($new|length)==$limit and $count<2*$limit)} end') }}
 sequence:
 - id: report
-  when: size(inputs.history)>=int(inputs.limit)
+  desc: Explain the blocker and recommend a next step
+  when: inputs.progress.report
   include: ./turn.yaml
   inputs:
     agent: ${{ inputs.agent }}
     session: ${{ inputs.resume.session }}
-    documents: ${{ inputs.resume.?evidence.orValue({}) }}
+    documents: >-
+      ${{ jq([inputs.resume.?evidence.orValue({}),inputs.scope],
+      '.[0]+{"c2/scope.json":{kind:"value",name:"c2/scope.json",format:"json",value:.[1]}}') }}
     prefix: result/
     prompt: |-
-      Pause before another attempt. These steps sent the work back:
-      ${{ jq(inputs.history,'join("\n\n")') }}
-      Tell the requester what was tried, what still fails, and whether another attempt is worthwhile. Recommend a concrete next step and explain the tradeoff.
-      Put useful supporting documents or screenshots in {{ context.environment.op.outbox }}/result/. Keep private logs out. Do not change the work.
+      Pause and assess the current obstacle in {{ inputs.resume.stage }}. Read c2/scope.json for corrections.
+      ${{ jq(inputs.progress.issues,'join("\n\n")') }}
+      Compare the requested behavior with normal use. Which concerns are proven and which are suggestions?
+      ${{ inputs.progress.can_continue ?
+      'Choose continue only for a specific different repair you can test within the agreed scope. State that repair and check. Otherwise choose ask.' :
+      'The retry limit has been reached. Choose ask. Explain why further automatic work stopped.' }}
+      For ask, title the actual decision. Briefly recall the goal, progress since the last exchange and what remains blocked.
+      Attribute objections, explain the consequence, recommend an option and ask a specific question in plain English.
+      Never just ask to retry. Link only attached files by ID. Put supporting files in {{ context.environment.op.outbox }}/result/.
+      Keep private logs out. Do not change the work.
     schema:
       type: object
       additionalProperties: false
-      required: [summary]
+      required: [outcome, title, summary]
       properties:
+        outcome:
+          type: string
+          enum: "${{ inputs.progress.can_continue ? ['ask','continue'] : ['ask'] }}"
+        title: {type: string, minLength: 1}
         summary: {type: string, minLength: 1}
 - id: ask
-  when: has(sequence.report)
+  desc: Ask for a decision on the blocker
+  when: has(sequence.report) && (!inputs.progress.can_continue || sequence.report.outputs.response.outcome=='ask')
   include: ./review.yaml
   inputs:
     allow_upgrade: false
     agent: ${{ inputs.agent }}
     session: ${{ sequence.report.outputs.session }}
     prefix: result/
-    title: "Another attempt at {{ inputs.title }}?"
+    title: ${{ sequence.report.outputs.response.title }}
     summary: ${{ sequence.report.outputs.response.summary }}
     files: ${{ sequence.report.outputs.files }}
     directions:
@@ -44,9 +66,11 @@ sequence:
 outputs:
   resume: ${{ inputs.resume }}
   has_guidance: ${{ has(sequence.ask) && nonempty(sequence.ask.outputs.reply.feedback) }}
-  history: >-
-    ${{ has(sequence.ask) ? [] : inputs.history }}
-  issue: ${{ inputs.resume.issue }}
+  progress: >-
+    ${{ has(sequence.ask) ? {} : inputs.progress }}
+  issue: >-
+    ${{ has(sequence.report) && !has(sequence.ask) ?
+    inputs.resume.issue+'\n\nThe owner suggests this repair. '+sequence.report.outputs.response.summary : inputs.resume.issue }}
   guidance: ${{ sequence.?ask.outputs.reply.feedback.orValue('') }}
   view: >-
     ${{ has(sequence.ask) ? jq(sequence.ask.outputs.view,'.+{kind:"retry",prefix:"result/"}') : {} }}

@@ -41,6 +41,8 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | cells.yaml, discuss.yaml | Existing owners assess bug and feature requests in their own repositories. Proposed cells go to root for review without opening a missing workspace. |
 | Critical | Integration | cells.yaml, discuss.yaml | Owners resume separate checkpoints in the requesting job. Only the latest agreed request and its supporting evidence reach the child. |
 | Critical | Integration | discuss.yaml, cells.yaml | Owners negotiate before human review. The target summarizes the request, objections, alternatives and conclusion in plain, concise English. Show the agreed plan and both owners. |
+| High | Integration | cells.yaml, discuss.yaml | A second proposal identifies earlier launches and the current decision without implying delivery. Each child gets its request title and no unverified revision in the launch draft. |
+| High | Integration | turn.yaml, work.yaml, adaptive5.yaml | Checkpoints explain the goal, progress since feedback and decision. Owners and reviewers check proposed changes against comparable behavior and actual deployment before treating suggestions as requirements. |
 | Critical | Integration | discuss.yaml, cells.yaml | A requester can withdraw an unnecessary dependency without interrupting the human. A disagreement at the round limit offers discussion without launch. |
 | Critical | Integration | discuss.yaml | Three rounds allow three requests and three target responses. The target then summarizes both positions using the final requester feedback without reopening negotiation. |
 | Critical | Integration | discuss.yaml, cells.yaml | Requester revisions and objections invalidate earlier offers. Require agreement on the current plan and a human launch before dispatching any child. |
@@ -53,7 +55,8 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | cells.yaml, discuss.yaml, owner.test.yaml | Root assesses creation in a separate session. Show the plan and purpose before human dispatch. Keep the requester distinct even when both are root. |
 | Critical | Integration | cells.yaml, discuss.yaml | Missing or blank purposes block creation. Revisions must retain the purpose. No request opens the proposed workspace before initialization. |
 | Critical | Integration | cells.yaml, adaptive5.yaml | Reuse creation request IDs. Show registration and initialization outcomes to the owner. A declined proposal or failed initialization cannot establish readiness. |
-| Critical | Integration | adaptive5.yaml, retry.yaml | Repeated implementation, review or integration failures pause before the next attempt. Ordinary work, initial review and passing verification never spend a retry. |
+| Critical | Integration | adaptive5.yaml, retry.yaml | Repeated failures at one stage trigger a report. Separate reviewer, rebase and queue problems do not combine into one failure. New dependency outcomes resume ordinary work. |
+| Critical | Integration | retry.yaml, adaptive5.yaml | A different, in-scope repair can proceed once from the original checkpoint. Persistent failures or cycling require a specific decision. Queue exhaustion always pauses. |
 | Critical | Integration | retry.yaml, adaptive5.yaml | Progress reporting reads the prior owner session. Continued work resumes that original checkpoint with human guidance. Stopping records an explicit withdrawal without merging. |
 | Critical | Integration, Git | discuss.yaml, cells.yaml, delivery.test.yaml | One selected current plan launches a child at implementation with the receiving session. Stale plans and owner agreement alone never launch work. |
 | Critical | Integration | cells.yaml, owner.test.yaml | Each child receives only its own receiving session. The requesting owner retains its separate checkpoint after revisions, agreement or withdrawal. |
@@ -70,7 +73,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | adaptive5.yaml, plan.yaml | Only active answers and exact free text reach the owner. Revisions require fresh opt-in. Missing files prevent question generation. |
 | High | Integration | adaptive5.yaml | Independent review sees memory changes and current corrections. The summary receives the current verification report. Delivery identifies branch, revision and publication status. |
 | High | Integration | cells.yaml, discuss.yaml | Explicit false starts work without blocking. Later waits reuse the child. Conflicting flags fail before contact. |
-| High | Integration | review-links.yaml | Machine-local evidence references in prose and inline code fail. Ordinary examples and fenced code remain valid. |
+| High | Integration | review-links.yaml | Machine-local evidence references in prose and inline code fail, including relative workspace citations with line numbers. Ordinary examples and fenced code remain valid. |
 | High | Owner evaluation | turn.yaml | Check whether dependencies are necessary, registered and available. Surface creation prerequisites in the first relevant plan. |
 
 See [owner evaluation cases](owner-evaluations.md) for the matched prompts,

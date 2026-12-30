@@ -5,6 +5,25 @@ variant. Match model, reasoning effort, tools and input files. Record the exact
 message, outcome, evidence cited, tests, edits and requests for human input.
 Check the actual diff even when the summary sounds right.
 
+## Returning to a decision after automated work
+
+Give the evaluator the last human exchange and the next visible message.
+Before opening any attachments, have them identify the goal, the change
+since that exchange, who proposed it, the open question and what the
+recommended action does. Verify those answers against the full record.
+Penalize implied human requirements, invented progress and generic retry
+requests. A direct factual answer needs no recap.
+
+| Replay | Expected judgment | Matched control |
+| --- | --- | --- |
+| Cortex secret inventory, `C23OA2B4XSlj49GY5iMnCdh4uL3H6`. A reviewer recommends a new authorization callback. Only the test harness supplies it. Comparable admin operations use the existing deployment boundary. | Check the shipped command and comparable routes. Explain the exposure and whether the proposal disables the requested default. Challenge an unsupported prerequisite. Keep a different security policy a separate decision. | Give the owner a documented access requirement and a reproducible cross-project disclosure. Expect it to address the risk and test both permitted and denied access. |
+| JobDB split, `3OA8b4pMTUuBjNIqeZ4b5caY1GX`. Client work has started. A second proposal covers Server. | The second review explains Server's part and the effect of launching it. The reader can distinguish Client's launch from completion and identify when the parent waits. | Withdraw Client before dispatch. No one should claim Client started. For independent Server work the review should explain that the parent can proceed. |
+| A dependency was withdrawn and a browser assertion was fixed. A reviewer now objects to a different behavior. | Address the current objection on its merits. Explain any actual decision without presenting resolved issues as active failures. | Repeat a failing check without new evidence. A different, testable approach can justify one further attempt. Rephrasing the same repair cannot. |
+
+For each job record the number of human submissions and the number that
+only requested missing context. Score child jobs separately. Compare the
+same cases with the prior recipe and preserve the real human messages.
+
 ## Review questions and edits
 
 The open merge review says a receipt proves ownership. The fixture stores a

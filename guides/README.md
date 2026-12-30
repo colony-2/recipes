@@ -22,6 +22,7 @@ For a running job, inspect the revision it loaded. New builds use [Adaptive5](..
 | Pick an operation | [Operation catalog](ops/README.md) |
 | Pass data between steps | [Node scope](NODE_SCOPE_SPEC.md) · [Templates and JSON](TEMPLATE_REFERENCE_CHEATSHEET.md) · [Artifacts](RECIPE_ARTIFACTS_REFERENCE.md) · [Path matching](GUIDE-Path-Matching.md) |
 | Compose workflows | [Includes](../docs/content/authoring/includes.md) · [Child groups](../docs/content/authoring/child-groups.md) · [Failure handling](../docs/content/authoring/failure-handling.md) |
+| Explain automated work | [Activity descriptions and proposed thread contract](RECIPE_THREAD_PRESENTATION.md) |
 | Check a change | [Native testing and suite map](NATIVE_RECIPE_TESTING.md) · [Test expectations](../RECIPE_TEST_STATEMENTS.md) |
 
 The [authoring reference](../docs/README.md) covers general c2j syntax and runtime behavior.

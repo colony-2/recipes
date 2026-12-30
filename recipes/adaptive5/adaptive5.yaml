@@ -37,6 +37,7 @@ state:
   - {to: owner, when: 'true'}
   states:
     owner:
+      desc: Work on the request or respond to feedback
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -76,7 +77,7 @@ state:
       - &route_implement
         to: retry
         when: outputs.response.outcome=='continue'
-        payload: {next: implement, session: "${{ outputs.session }}", issue: "${{ outputs.response.summary }}", evidence: "${{ outputs.evidence }}"}
+        payload: {stage: implementation, next: implement, session: "${{ outputs.session }}", issue: "${{ outputs.response.summary }}", evidence: "${{ outputs.evidence }}"}
       - &route_clean
         to: clean
         when: "!state_exists('resolve_review') || states.resolve_review.outputs.response.outcome=='changes'"
@@ -86,6 +87,7 @@ state:
         when: 'true'
         payload: {session: "${{ outputs.session }}", evidence: "${{ outputs.evidence }}"}
     cell_work:
+      desc: Coordinate work with other cells
       include: ./cells.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -104,9 +106,16 @@ state:
           view: {kind: snag, summary: "${{ outputs.response.summary }}", prefix: evidence/, files: "${{ outputs.evidence }}"}
       - to: retry
         when: 'true'
-        payload: {next: implement, session: "${{ outputs.session }}", issue: "${{ outputs.feedback }}", evidence: "${{ outputs.evidence }}"}
+        payload:
+          stage: dependencies
+          progressed: ${{ outputs.progressed }}
+          next: implement
+          session: ${{ outputs.session }}
+          issue: ${{ outputs.feedback }}
+          evidence: ${{ outputs.evidence }}
     # One open decision. Answers continue it, while revised work creates a fresh form.
     decision:
+      desc: Ask the requester how to proceed
       include: ./review.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -171,6 +180,7 @@ state:
             plan: *plan
             scope: ${{ state_output('owner','scope',[]) }}
     plan_alignment:
+      desc: Explore the plan with AskMe
       include: ./plan.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -196,6 +206,7 @@ state:
             scope: ${{ state_output('owner','scope',[]) }}
     # A review reply and a transfer to a newer revision resume at the same boundary.
     checkpoint:
+      desc: Resume from the last decision
       include: ./checkpoint.yaml
       inputs:
         job: ${{ inputs.job }}
@@ -229,6 +240,7 @@ state:
             elif .next=="initial_plan" then "Continue the requested plan."
             else "Resume the open decision using the saved context." end') }}
     clean:
+      desc: Check scope, tests and supporting evidence
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -244,6 +256,7 @@ state:
       - *route_implement
       - {to: remember, when: 'true', payload: {session: "${{ outputs.session }}"}}
     remember:
+      desc: Record lasting lessons for the team
       include: ./turn.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -264,6 +277,7 @@ state:
         when: 'true'
         payload: {session: "${{ outputs.session }}"}
     review:
+      desc: Independently review the changes
       include: ./turn.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -278,7 +292,9 @@ state:
           Independently review the complete diff against the original goals, the plan in {{ context.environment.op.inbox }}/plan/ if present,
           and code quality, completeness and tests. Write {{ context.environment.op.outbox }}/review/comments.yaml with a list of comments
           with file, start_line, end_line, level (goal, plan or quality) and comment. Use an empty list if there are no findings.
-          Check requested deliverables and visual evidence where applicable. Summarize your assessment.
+          Check requested deliverables and visual evidence where applicable. Trace the real entry point with its normal defaults.
+          Compare similar operations. Separate demonstrated defects and risks from optional improvements.
+          Explain why any proposed new requirement is necessary for this goal. Summarize your assessment.
         schema: *summary
       transitions:
       - to: address_review
@@ -288,6 +304,7 @@ state:
           reviewer: ${{ outputs.session }}
           feedback: ${{ outputs.response.summary }}
     address_review:
+      desc: Evaluate and address review findings
       include: ./turn.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -298,7 +315,10 @@ state:
         prefix: review/
         required_file: review/response.md
         prompt: |-
-          Read {{ context.environment.op.inbox }}/review/comments.yaml. {{ transition.payload.feedback }}
+          Read {{ context.environment.op.inbox }}/review/comments.yaml. The independent reviewer reported the following.
+          {{ transition.payload.feedback }}
+          Assess each suggestion against the request, existing conventions and real behavior. Push back with evidence
+          if a proposed fix would defeat the goal or introduce an unrelated prerequisite.
           Address warranted concerns and run relevant tests. Document your response, including any disagreements, in {{ context.environment.op.outbox }}/review/response.md.
           Refresh any affected screenshots and documents in {{ context.environment.op.outbox }}/evidence/.
         schema: *summary
@@ -309,6 +329,7 @@ state:
           session: ${{ outputs.session }}
           reviewer: ${{ outputs.peer }}
     resolve_review:
+      desc: Check whether the review concerns are resolved
       include: ./turn.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -316,6 +337,8 @@ state:
         documents: ${{ jq([states.address_review.outputs.files,states.address_review.outputs.evidence],'add') }}
         prompt: |-
           Check the updated work and {{ context.environment.op.inbox }}/review/response.md against your review. Is the quality sufficient for verification?
+          Consider the owner's counterevidence. Require changes only for a concrete remaining defect or material risk.
+          An optional improvement or a different sound approach is not a blocker.
           Return ready if sufficient or changes with the remaining concrete concerns.
         schema:
           type: object
@@ -328,6 +351,7 @@ state:
       - to: retry
         when: outputs.response.outcome=='changes'
         payload:
+          stage: review
           next: address_review
           session: ${{ states.address_review.outputs.session }}
           reviewer: ${{ outputs.session }}
@@ -337,6 +361,7 @@ state:
         when: 'true'
         payload: {session: "${{ states.address_review.outputs.session }}"}
     categorize:
+      desc: Check whether repairs need another review
       inputs:
         session: ${{ transition.payload.session }}
         evidence: ${{ transition.payload.evidence }}
@@ -369,6 +394,7 @@ state:
         payload: {session: "${{ outputs.session }}"}
 
     upstream:
+      desc: Find the latest upstream revision
       inputs:
         session: ${{ transition.payload.session }}
       sequence:
@@ -385,6 +411,7 @@ state:
         when: 'true'
 
     rebase:
+      desc: Rebase the work onto the latest revision
       op: rebase
       retry: {maximum_attempts: 1}
       inputs:
@@ -394,6 +421,7 @@ state:
         to: retry
         payload:
           session: ${{ states.upstream.outputs.session }}
+          stage: rebase
           issue: |-
             Rebase onto {{ states.upstream.outputs.hash }} failed. {{ failure.message }}
             For a restored conflict, use the diagnostics to replay the local work onto that target, resolve conflicts and leave a clean history.
@@ -404,6 +432,7 @@ state:
 
     # Compare trees after rebase. Reverted edits can leave distinct commits with identical content.
     check_diff:
+      desc: Check whether any local changes remain
       op: command_execution
       const: true
       inputs:
@@ -427,6 +456,7 @@ state:
         when: 'true'
 
     verify:
+      desc: Run the project verification checks
       const: true
       include:
         recipe: cell://.c2/recipes/hooks/build/verify.yaml
@@ -446,6 +476,7 @@ state:
         to: retry
         payload:
           session: ${{ states.upstream.outputs.session }}
+          stage: verification
           issue: "Verification could not run. Inspect the failed verify task and correct the cause. {{ failure.message }}"
       transitions:
       - to: summarize
@@ -462,15 +493,17 @@ state:
         when: 'true'
         payload:
           session: ${{ states.upstream.outputs.session }}
+          stage: verification
           issue: "Verification failed. Inspect the verify logs and fix the cause. {{ outputs.summary }}"
           evidence: ${{ outputs.?artifact_refs.orValue({}) }}
     retry:
+      desc: Assess whether another attempt can make progress
       include: ./retry.yaml
       inputs:
-        title: ${{ inputs.title }}
         agent: ${{ inputs.agent }}
         limit: ${{ inputs.job.retry_limit }}
-        history: ${{ state_output('retry','history',[]) }}
+        scope: ${{ state_output('owner','scope',[]) }}
+        previous: ${{ state_output('retry','progress',{}) }}
         resume: ${{ transition.payload }}
       transitions:
       - to: done
@@ -506,6 +539,7 @@ state:
           issue: ${{ outputs.issue }}
           evidence: ${{ outputs.resume.?evidence.orValue({}) }}
     address_issue:
+      desc: Repair the failed integration check
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -522,6 +556,7 @@ state:
       - *route_clean
       - *route_categorize
     summarize:
+      desc: Explain the outcome and remaining limitations
       include: ./turn.yaml
       inputs:
         agent: ${{ inputs.agent }}
@@ -537,7 +572,9 @@ state:
         prompt: |-
           Write the final job summary in plain, concise English. Lead with the outcome for the requester.
           {{ transition.payload.instructions }}
-          Briefly explain the problem and what you verified. Answer outstanding questions. Keep detail in the attachments.
+          Briefly explain the problem, what changed since the last interaction and what you verified in normal use.
+          Distinguish proposals from actual changes, child outcomes and work still pending. Say what accepting would do.
+          Answer outstanding questions. Keep detail in the attachments.
           Explain surprising scope, omissions and anything the requester might not expect.
           Put requested documents and useful supporting evidence in {{ context.environment.op.outbox }}/result/ with readable filenames.
           For visible changes include current screenshots of the affected screens and relevant desktop or mobile views.
@@ -568,6 +605,7 @@ state:
             files: ${{ outputs.files }}
             prefix: result/
     merge_queue:
+      desc: Submit the approved changes and check delivery
       include: ./queue.yaml
       inputs:
         revision: ${{ inputs.resume.?revision.orValue('') }}
@@ -583,6 +621,7 @@ state:
       - to: retry
         when: outputs.result.?retryable.orValue(false)
         payload:
+          stage: queue
           next: upstream
           session: ${{ states.decision.outputs.session }}
           issue: ${{ outputs.result.summary }}
@@ -591,6 +630,7 @@ state:
         when: outputs.result.status=='changes'
         payload:
           session: ${{ states.decision.outputs.session }}
+          stage: queue
           issue: "The merge queue rejected this candidate. Inspect its receipt, fix the work and reverify. {{ outputs.result.summary }}"
           evidence: ${{ outputs.result.?errors.orValue({}) }}
       - to: inspect_queue
@@ -606,6 +646,7 @@ state:
           delivery: ${{ outputs.result }}
           files: ${{ states.decision.outputs.request.documents }}
     inspect_queue:
+      desc: Resolve uncertainty about the merge
       include: ./review.yaml
       inputs:
         title: Check the merge queue before continuing
@@ -626,6 +667,7 @@ state:
           repair_job: >-
             ${{ outputs.reply.direction=='restart' ? outputs.reply.feedback : '' }}
     done:
+      desc: Record the job outcome
       sequence: []
       outputs:
         kind: ${{ transition.payload.?kind.orValue('implementation') }}

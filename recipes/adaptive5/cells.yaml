@@ -116,8 +116,21 @@ state:
       - {to: discuss, when: size(outputs.pending)>0}
       - {to: wait, when: size(outputs.wait)>0}
     discuss:
+      desc: Agree on the work required from another cell
       include: ./discuss.yaml
       inputs:
+        # Only the operator sees sibling activity. No other proposals enter the target workspace.
+        progress: >-
+          ${{ jq([json_parse(states.read.outputs.stdout),states.next.outputs],
+          '. as [$batch,$step] | $step.pending[0] as $current |
+          if ($batch.new|length)<2 then "" else
+          [$batch.new[] | select($step.jobs[.id].job) |
+          (if .kind=="create" then "creation review for " else "work in " end)+.cell] as $started |
+          "C2 is presenting proposal "+(($batch.new|length)-($step.pending|length)+1|tostring)+
+          " of "+($batch.new|length|tostring)+" for "+$current.cell+". "+
+          (if $started==[] then "" else "C2 already started "+($started|join(", "))+". " end)+
+          (if $batch.wait|index($current.id) then "The requester needs this result before continuing."
+          else "The requester can continue without waiting for this result." end)+"\n\n" end') }}
         request: ${{ states.next.outputs.pending[0] }}
         owner: ${{ state_output('discuss','requester_session',inputs.session) }}
         agent: ${{ inputs.agent }}
@@ -138,6 +151,7 @@ state:
     # A proposed cell has no workspace yet. Root's creation recipe owns
     # independent review, approval, registration and initialization.
     create:
+      desc: Start a cell creation review in root
       op: recipes.run
       workspace: {cell: root}
       inputs:
@@ -158,6 +172,7 @@ state:
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0],outputs.job_ids[0],states.discuss.outputs.decision],
             '.[0]+{(.[1].id):{job:.[2],creation:.[1].cell,decision:.[3]}}') }}
     submit:
+      desc: Start the agreed work in the receiving cell
       op: recipes.run
       workspace:
         cell: &target ${{ states.next.outputs.pending[0].cell }}
@@ -166,9 +181,9 @@ state:
         recipes:
         - cell_name: *target
           name: ${{ inputs.source + '//recipes/adaptive5/adaptive5.yaml@' + inputs.ref }}
-          title: ${{ jq(states.discuss.outputs.reason,'split("\n")[0][:100]') }}
+          title: ${{ states.next.outputs.pending[0].title }}
           inputs:
-            title: ${{ jq(states.discuss.outputs.reason,'split("\n")[0][:100]') }}
+            title: ${{ states.next.outputs.pending[0].title }}
             requester_cell: ${{ context.workflow.cell }}
             prompt: ${{ states.discuss.outputs.prompt }}
             documents: ${{ states.discuss.outputs.files }}
@@ -187,6 +202,7 @@ state:
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.job_ids[0],states.discuss.outputs.decision,states.discuss.outputs.plan],
             '.[0] + {(.[1]):{job:.[2],decision:.[3],plan:.[4]}}') }}
     wait:
+      desc: Wait for the requested result
       op: recipe.await_result_soft
       inputs:
         target: {job: "${{ states.next.outputs.jobs[states.next.outputs.wait[0]].job }}"}
@@ -216,6 +232,7 @@ outputs:
   session: ${{ state_output('discuss','requester_session',inputs.session) }}
   response: ${{ inputs.response }}
   jobs: ${{ states.next.outputs.jobs }}
+  progressed: ${{ states.next.outputs.jobs!=inputs.jobs }}
   feedback: |-
     Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. Do not reissue known requests.
     ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|=if .creation then {job,status,creation,created_cells,initializations} else {job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch} end)')) }}
