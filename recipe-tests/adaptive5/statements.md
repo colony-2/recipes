@@ -15,6 +15,10 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | adaptive5.yaml, turn.yaml, work.yaml | Answers continue the decision with its documents and exact messages. Questions alone never trigger edits, cleanup, retries or verification. |
 | Critical | Integration | adaptive5.yaml, work.yaml | A snag returns human guidance. Small repairs avoid unnecessary review. Substantive changes restart cleanup and independent review. |
 | Critical | Integration | cells.yaml | Submit agreed requests through Adaptive5 and wait for blocking or named jobs. Never resubmit an existing ID. |
+| Critical | Integration | work.yaml, turn.yaml, cells.yaml, adaptive5.yaml | An owner can wait for multiple existing jobs without creating requests. Resume the same session after all results, keeping external jobs out of child records. |
+| Critical | Integration | cells.yaml | Combine job IDs and request IDs, deduplicate waits, and preserve child results. Distinguish a job ID from an identically named request. |
+| High | Integration | cells.yaml | Report failed, cancelled, withdrawn or unavailable dependencies to the owner. Never wait on the current job or interpret an unknown request as a job. |
+| High | Integration | cells.yaml, retry.yaml | Waiting for running work costs no retry. Rechecking a missing or settled job cannot indefinitely bypass progress checks. |
 | High | Integration | cells.yaml | Reject malformed requests before dispatch. Return failed or withdrawn child results to the owner without claiming delivery. |
 | Critical | Integration | adaptive5.yaml, queue.yaml | Rebase and verification failures return evidence to the owner. A successful change lands through the existing queue and publishes once. |
 | Critical | Integration | adaptive5.yaml, queue.yaml | Queue rejection permits repair. An uncertain landing or failed publication cannot finish successfully or trigger blind resubmission. |

@@ -199,12 +199,19 @@ approval of the exact repository and purpose before registration.
 | A dependency blocks progress | Mark it `wait_for_result: true`. Return `wait` with the request IDs in `ids`. |
 | Other work can continue | Mark the request `wait_for_result: false` and return `continue`. |
 | A previously requested change is now needed | Return `wait` with the existing request ID. C2 already knows its job. |
+| Other jobs already cover the work | Return `wait` with their job IDs in `job_ids`. Leave `ids` empty unless you also need your own requests. |
 | You completed the work and focused checks | Return `complete`. C2 continues the review and delivery process. |
 
 C2 collects every blocking request and any ID you explicitly name. For example,
 use `durable-writes` in `ids` and the returned `job` value for `c2j job result`.
 Inspect the outcome before retrying. A failed, withdrawn or dropped request
 leaves the original need to be reconsidered. Avoid polling or duplicating jobs.
+
+For example, to wait for two existing jobs and one of your own requests,
+return `outcome: wait`, `job_ids: [server-split, interludes]` and
+`ids: [durable-writes]`. C2 resumes you with all the outcomes. Verify delivery
+before proceeding. If a job is unavailable, check its ID and access. Avoid
+waiting on yourself or on a job that needs you to finish first.
 
 ## Dependencies and publication
 

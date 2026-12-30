@@ -139,6 +139,62 @@ cases:
     expr: >-
       size(calls)==2 && calls[1].inputs.target.job=='b' && outputs.jobs.display.status=='failed' &&
       outputs.jobs.display.summary=='Worker unavailable.' && !outputs.feedback.contains('Worker unavailable.')
+- id: mix-existing-jobs-and-requests
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    jobs: {writes: {job: child}, previous: {job: settled, status: completed}}
+    files: {}
+    response: {outcome: wait, ids: [writes], job_ids: [child, settled, writes, cancelled-job], summary: Need all dependencies.}
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: child, status: completed, outputs: {summary: Delivered.}}}
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: writes, terminal: true, status: completed, outputs: {withdrawal: {status: withdrawn}}}}
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: cancelled-job, terminal: false, status: running}}
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: cancelled-job, terminal: true, status: cancelled}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.filter(c,c.op=='recipe.await_result_soft').map(c,c.inputs.target.job)==['child','writes','cancelled-job','cancelled-job'] &&
+      size(outputs.jobs)==2 && outputs.jobs.writes.summary=='Delivered.' && outputs.jobs.previous.status=='completed' &&
+      outputs.observed.writes.status=='withdrawn' && outputs.observed['cancelled-job'].status=='cancelled' &&
+      outputs.feedback.contains('withdrawn') && outputs.feedback.contains('cancelled') && size(reviews)==0
+- id: unavailable-job-does-not-hide-other-results
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    jobs: {}
+    files: {}
+    response: {outcome: wait, ids: [], job_ids: [missing, reachable], summary: Check both.}
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior: {mode: fail, error: {message: No such job.}}
+    - match: *wait
+      behavior: {mode: return, outputs: {job_id: reachable, terminal: true, status: completed}}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.observed.missing.status=='unavailable' && outputs.observed.reachable.status=='completed' &&
+      outputs.feedback.contains('missing') && outputs.feedback.contains('unavailable') && outputs.jobs=={} && !outputs.progressed
+- id: unknown-request-is-not-a-job
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    jobs: {}
+    files: {}
+    response: {outcome: wait, ids: [unknown], job_ids: [reachable], summary: Wait for both.}
+  mocks:
+    ops: [*read]
+  expect_error: Wait requires known request IDs
+  assertions:
+  - {type: cel_true, expr: "!calls.exists(c,c.op=='recipe.await_result_soft')"}
 - id: reject-malformed-before-launch
   type: integration_case
   runtime: {<<: *cells, responses: []}
@@ -511,10 +567,11 @@ cases:
     expr: >-
       size(calls)==2 && calls[1].inputs.target.job=='root-search' &&
       outputs.jobs['create-search'].status=='failed' && outputs.feedback.contains('failed')
-- id: registration-is-not-initialization
+- &registration
+  id: registration-is-not-initialization
   type: integration_case
   runtime: {<<: *cells, responses: []}
-  inputs:
+  inputs: &registration_inputs
     response: {outcome: wait, ids: [create-search], summary: Check the repository.}
     jobs: {create-search: {job: root-search, creation: search}}
     files: {}
@@ -531,6 +588,11 @@ cases:
   assertions:
   - type: cel_true
     expr: size(calls)==2 && outputs.jobs['create-search'].status=='unconfirmed' && outputs.feedback.contains('unconfirmed')
+- <<: *registration
+  id: waiting-by-job-id-still-checks-initialization
+  inputs:
+    <<: *registration_inputs
+    response: {outcome: wait, ids: [], job_ids: [root-search], summary: Check the repository.}
 - id: no-contact-before-creation
   type: integration_case
   runtime: {<<: *cells, responses: []}

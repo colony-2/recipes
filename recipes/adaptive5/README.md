@@ -38,7 +38,10 @@ flowchart TD
     P -->|Generate AskMe questions| Q[Guided interview]
     Q -->|Submit| O
     Q -->|Empty or failed| P
-    O -->|Dependency| N[Target evaluates request]
+    O -->|New dependency| N[Target evaluates request]
+    I -->|Existing jobs| W[Wait for all requested jobs]
+    O -->|Existing jobs| W
+    W -->|Check results| O
     N -->|Plan or objection| E[Requester checks the response]
     E -->|Clarify or revise| N
     E -->|Local solution| O
@@ -128,7 +131,7 @@ The recipe's `desc` fields name the activities. They do not send messages.
 | `brainstorm` | Present the index and supporting documents. Respond to discuss or request work, or finish with **Done**. |
 | `plan` | Show the checked `plan/index.md` and its supporting documents. |
 | `askme` | Generate questions only on an explicit request about the displayed plan. |
-| `continue` or `wait` | Continue unfinished work or wait for named dependencies. |
+| `continue` or `wait` | Continue unfinished work or wait for request IDs and existing job IDs. |
 | `complete` | Check the work and present the result for completion or merge. |
 
 A plan or brainstorm needs its own current index. If it is missing, C2 gives
@@ -194,6 +197,28 @@ It retains unchanged attachments and checks the combined selection again.
 An unresolved error stops delivery and identifies the source and target.
 Recorded negotiations have no single author, so a failed check stops the
 review without rewriting the discussion.
+
+## Waiting for existing jobs
+
+If other jobs already cover a dependency, give the owner their IDs and say
+what must be true before work continues. For example, “Wait for server-split
+and interludes to finish. Verify both changes landed before measuring performance.”
+The owner can return this from any work turn.
+
+```json
+{"outcome":"wait","summary":"Waiting for both changes.","ids":[],"job_ids":["server-split","interludes"]}
+```
+
+Use `job_ids` for existing jobs in the same tenant and `ids` for this job's
+cell requests. Both lists can be used together. C2 starts any approved requests,
+checks each distinct job and waits for all outstanding results through JobDB.
+The same owner resumes with the outcomes. No new proposal, job or review is
+needed to wait. External jobs stay out of the child list.
+
+Check that each prerequisite was delivered. A failed, cancelled, withdrawn
+or unavailable job leaves the dependency unresolved. If C2 follows a recorded
+replacement, the receipt shows which job supplied the result. An invalid ID
+or an attempt to wait on the current job comes back to the owner for correction.
 
 ## Requests to other cells
 
@@ -323,7 +348,7 @@ Use a separate feature request for the implementation.
 
 ## Implementation and delivery
 
-The owner can report a snag with options, continue, wait for request IDs or
+The owner can report a snag with options, continue, wait for requests or jobs, or
 finish. A snag brings the requester's reply back to the owner.
 
 The first complete implementation goes through cleanup and any warranted
@@ -409,8 +434,9 @@ When a receiver fails without returning a result, Adaptive5 checks its task log.
 [Progress checks](retry.yaml) run after **five returns to work** by default.
 An unfinished implementation, a request for changes and an integration
 failure all count toward the same window. Changing activities keeps the
-window open. Collecting a new child receipt costs no attempt. New human
-guidance starts a fresh count.
+window open. Collecting a new child receipt or waiting for a running job
+costs no attempt. Checking an already settled job counts as a return to work.
+New human guidance starts a fresh count.
 
 The owner assesses the recent checkpoints in a read-only branch of its
 session. It compares the changes, tests and delivery evidence with the

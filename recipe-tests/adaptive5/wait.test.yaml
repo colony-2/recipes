@@ -1,0 +1,52 @@
+recipe: fixtures/wait-siblings.yaml
+cases:
+- id: wait-for-sibling-jobs
+  type: integration_case
+  runtime:
+    backend: sqlite
+    cells:
+      root:
+        file_sources:
+          recipes/adaptive5: ../../recipes/adaptive5
+          recipes/review-v2.yaml: ../../recipes/review-v2.yaml
+        files:
+          split.yaml: |
+            id: split
+            sequence: []
+            outputs: {summary: Split landed.}
+          interludes.yaml: |
+            id: interludes
+            sequence: []
+            outputs: {withdrawal: {status: withdrawn}}
+          consumer.yaml: |
+            schema_version: 2
+            id: consumer
+            input_schema:
+              targets: {type: array, required: true}
+            inputs:
+              targets: ${{ inputs.targets }}
+            sequence:
+            - id: dependencies
+              include: ./recipes/adaptive5/cells.yaml
+              inputs:
+                files: {}
+                jobs: {}
+                response:
+                  outcome: wait
+                  ids: []
+                  job_ids: ${{ inputs.targets + [context.workflow.job_id,'no-such-job'] }}
+            outputs:
+              self: ${{ context.workflow.job_id }}
+              observed: ${{ sequence.dependencies.outputs.observed }}
+              jobs: ${{ sequence.dependencies.outputs.jobs }}
+  mocks:
+    ops:
+    - match: {op: command_execution}
+      behavior: {mode: passthrough}
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.consumer.jobs=={} && size(outputs.consumer.observed)==4 && outputs.consumer.observed['no-such-job'].status=='unavailable' &&
+      outputs.consumer.observed[outputs.consumer.self].status=='invalid' &&
+      outputs.consumer.observed[outputs.targets[0]].status=='completed' &&
+      outputs.consumer.observed[outputs.targets[1]].status=='withdrawn'

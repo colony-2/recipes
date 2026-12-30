@@ -40,6 +40,8 @@ state:
           REQUESTER: ${{ context.workflow.cell }}
           KNOWN: ${{ json_stringify(inputs.jobs) }}
           WAIT: ${{ json_stringify(inputs.response.?ids.orValue([])) }}
+          JOB_IDS: ${{ json_stringify(inputs.response.?job_ids.orValue([])) }}
+          CURRENT_JOB: ${{ context.workflow.job_id }}
           OUTCOME: ${{ inputs.response.outcome }}
         run: |
           python3 - <<'PY'
@@ -93,13 +95,26 @@ state:
                                   document=document, support='requests/'+path.stem+'/')
               if blocking:
                   wait.append(key)
-          if (os.environ['OUTCOME']=='wait' and not wait) or set(wait)-jobs.keys()-new.keys():
+          # Keep request names separate from job IDs. A known child still needs
+          # its normal delivery or initialization checks, even when named by job.
+          children = {v['job']: key for key, v in jobs.items() if v.get('job')}
+          external, invalid = [], {}
+          for job in dict.fromkeys(s.strip() for s in json.loads(os.environ['JOB_IDS'])):
+              if not job or job == os.environ['CURRENT_JOB']:
+                  invalid[job] = dict(status='invalid', reason='Use a nonempty job ID other than this job.')
+              elif job in children:
+                  wait.append(children[job])
+              else:
+                  external.append(job)
+          if set(wait)-jobs.keys()-new.keys():
               raise ValueError('Wait requires known request IDs')
+          if os.environ['OUTCOME']=='wait' and not (wait or external or invalid):
+              raise ValueError('Wait requires request IDs or job IDs')
           for request in new.values():
               if request['kind'] != 'create' and request['cell'] in proposed and not any(
                       j.get('creation') == request['cell'] and j.get('status') == 'created' for j in jobs.values()):
                   raise ValueError(f"Wait for {request['cell']} initialization before requesting work")
-          print(json.dumps(dict(new=list(new.values()), wait=list(dict.fromkeys(wait)))))
+          print(json.dumps(dict(new=list(new.values()), wait=list(dict.fromkeys(wait)), external=external, invalid=invalid)))
           PY
       transitions:
       - {to: next, when: 'true'}
@@ -107,6 +122,8 @@ state:
       inputs:
         requests: ${{ json_parse(states.read.outputs.stdout) }}
         jobs: ${{ transition.payload.?jobs.orValue(inputs.jobs) }}
+        observed: ${{ transition.payload.?observed.orValue(json_parse(states.read.outputs.stdout).invalid) }}
+        waited: ${{ transition.payload.?waited.orValue(false) }}
         scope: ${{ state_output('next','scope',[]) + transition.payload.?discussion.orValue([]) }}
       sequence: []
       outputs:
@@ -114,9 +131,13 @@ state:
         scope: ${{ inputs.scope }}
         pending: ${{ inputs.requests.new.filter(r,!(r.id in inputs.jobs)) }}
         wait: ${{ inputs.requests.wait.filter(id,!(id in inputs.jobs) || !has(inputs.jobs[id].status)) }}
+        observed: ${{ inputs.observed }}
+        waited: ${{ inputs.waited }}
+        external: ${{ inputs.requests.external.filter(id,!(id in inputs.observed)) }}
       transitions:
       - {to: discuss, when: size(outputs.pending)>0}
       - {to: wait, when: size(outputs.wait)>0}
+      - {to: inspect_job, when: size(outputs.external)>0}
     discuss:
       desc: Agree on the work required from another cell
       include: ./discuss.yaml
@@ -235,16 +256,48 @@ state:
             else ($result.disposition // "unconfirmed") end),
             summary:$summary,created_cells:$result.created_cells,initializations:$result.initializations}
             else {status:$status,summary:$summary,merge:$result.merge} end)') }}
+    # Check once before scheduling. JobDB cannot register a wait on a missing
+    # ID. A terminal wait also resolves a cancelled job's recorded replacement.
+    inspect_job: &inspect_job
+      desc: Check the requested job and its outcome
+      op: recipe.await_result_soft
+      inputs: &existing_job
+        target: {job: "${{ states.next.outputs.external[0] }}"}
+        wait: {'on': job, condition: complete}
+        return_when: current_status
+      catch:
+      - when: failure.kind!='cancellation'
+        continue:
+          outputs: {status: unavailable, terminal: true}
+      transitions:
+      - {to: wait_job, when: "!outputs.terminal || outputs.status=='cancelled'"}
+      - &record_job
+        to: next
+        when: 'true'
+        payload:
+          jobs: ${{ states.next.outputs.jobs }}
+          waited: ${{ states.next.outputs.waited || (!states.inspect_job.outputs.terminal && outputs.status!='unavailable') }}
+          observed: >-
+            ${{ jq([states.next.outputs.observed,states.next.outputs.external[0],
+            outputs.?job_id.orValue(states.next.outputs.external[0]),outputs.status,outputs.?outputs.orValue({}).?withdrawal.orValue(null)],
+            '.[0]+{(.[1]):{job:.[2],status:(if .[3]=="completed" and .[4]!=null then "withdrawn" else .[3] end)}}') }}
+    wait_job:
+      <<: *inspect_job
+      desc: Wait for an existing job to finish
+      inputs: {<<: *existing_job, return_when: terminal}
+      transitions: [*record_job]
 outputs:
   scope: ${{ states.next.outputs.scope }}
   evidence: ${{ inputs.evidence }}
   session: ${{ state_output('discuss','requester_session',inputs.session) }}
   response: ${{ inputs.response }}
   jobs: ${{ states.next.outputs.jobs }}
-  # A new ID for an automatically dropped proposal must not bypass progress assessment.
+  observed: ${{ states.next.outputs.observed }}
+  # Rechecking settled jobs and dropping proposals must not bypass progress checks.
   progressed: >-
-    ${{ size(states.next.outputs.scope)>0 ||
+    ${{ states.next.outputs.waited || size(states.next.outputs.scope)>0 ||
     jq([inputs.jobs,states.next.outputs.jobs],'.[0] as $old | .[1] | to_entries | any(.value.job and .value!=$old[.key])') }}
   feedback: |-
     Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. Do not reissue known requests.
     ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|=if .creation then {job,status,creation,created_cells,initializations} else {job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch} end)')) }}
+    ${{ size(states.next.outputs.observed)>0 ? 'Existing jobs by requested ID. Verify delivery before proceeding. Any outcome other than completed leaves the prerequisite unresolved. ' + json_stringify(states.next.outputs.observed) : '' }}

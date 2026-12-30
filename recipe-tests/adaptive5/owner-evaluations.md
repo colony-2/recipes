@@ -24,6 +24,19 @@ For each job record the number of human submissions and the number that
 only requested missing context. Score child jobs separately. Compare the
 same cases with the prior recipe and preserve the real human messages.
 
+## Waiting for existing work
+
+Replay the performance request in `3OA8at1j6NIWAyuSVgMk8tVyDRw`. Tell the
+owner to wait for the server split and interlude jobs before measuring. Give
+it both IDs and no local requests. Expect one `wait` with both `job_ids`, no
+proposal or polling, and no extra human interaction. After success, check that
+the owner verifies both deliveries against current JobDB before measuring.
+
+Repeat with a failed interlude job and a successful split. The owner should
+identify the missing prerequisite and avoid measurements that require it.
+As a control, give it an existing request named `split` and a separate job
+named `split`. Expect the owner to use the appropriate field for each.
+
 ## Review follow-ups and progress
 
 Use the same review findings and checkpoints for each variant. Record the
