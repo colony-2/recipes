@@ -4,20 +4,23 @@ inputs:
   agent: ${{ inputs.agent }}
   resume: ${{ inputs.resume }}
   scope: ${{ inputs.scope }}
-  # Keep only the current problem. Bound alternating failures even if no stage repeats consecutively.
+  # New human guidance starts a window. A dependency receipt resumes ordinary work.
   progress: >-
-    ${{ jq([inputs.previous,inputs.resume,size(inputs.scope),int(inputs.limit)>0 ? int(inputs.limit) : 3],
-    '. as [$previous,$step,$scope,$limit] |
-    if $step.progressed then {report:false}
-    else (if $previous.scope==$scope then $previous else {} end) as $prior |
-    ((if $prior.stage==$step.stage then $prior.issues else [] end) + [$step.issue]) as $new |
+    ${{ jq([inputs.previous,inputs.resume,size(inputs.scope),inputs.limit,inputs.queue_limit,context.git.hash],
+    '. as [$previous,$step,$scope,$limit,$queue_limit,$head] |
+    (if $previous.scope==$scope then $previous else {} end) as $prior |
+    if $step.progressed then $prior + {report:false}
+    else
+    (($prior.window//[]) + [{stage:$step.stage,issue:$step.issue,head:$head}]) as $window |
     (($prior.count//0)+1) as $count |
-    {stage:$step.stage,scope:$scope,count:$count,issues:$new,
-    report:(($new|length)>=$limit or $count>=2*$limit),
-    can_continue:($step.stage!="queue" and ($new|length)==$limit and $count<2*$limit)} end') }}
+    (($prior.queue//0)+(if $step.stage=="queue" then 1 else 0 end)) as $queue |
+    {scope:$scope,count:$count,queue:$queue,window:$window,
+    report:(($window|length)>=$limit or $queue>=$queue_limit),
+    can_continue:($count<4*$limit and $queue<$queue_limit)}
+    end') }}
 sequence:
 - id: report
-  desc: Explain the blocker and recommend a next step
+  desc: Judge whether the work is advancing
   when: inputs.progress.report
   include: ./turn.yaml
   inputs:
@@ -28,14 +31,17 @@ sequence:
       '.[0]+{"c2/scope.json":{kind:"value",name:"c2/scope.json",format:"json",value:.[1]}}') }}
     prefix: result/
     prompt: |-
-      Pause and assess the current obstacle in {{ inputs.resume.stage }}. Read c2/scope.json for corrections.
-      ${{ jq(inputs.progress.issues,'join("\n\n")') }}
-      Compare the requested behavior with normal use. Which concerns are proven and which are suggestions?
+      Assess progress toward the original request since the last assessment or human guidance.
+      Read c2/scope.json for corrections. These are the recent checkpoints in order.
+      ${{ jq(inputs.progress.window,'map(.stage+(if (.head//"")=="" then "" else " at "+.head end)+": "+.issue) | join("\n\n")') }}
+      Use the session, changes, test results and delivery receipts. Inspect relevant chapters in c2j job log self --json if needed.
+      What was accomplished? Is the remaining work smaller or better understood? Are we repeating an obstacle?
       ${{ inputs.progress.can_continue ?
-      'Choose continue only for a specific different repair you can test within the agreed scope. State that repair and check. Otherwise choose ask.' :
-      'The retry limit has been reached. Choose ask. Explain why further automatic work stopped.' }}
-      For ask, title the actual decision. Briefly recall the goal, progress since the last exchange and what remains blocked.
-      Attribute objections, explain the consequence, recommend an option and ask a specific question in plain English.
+      'Choose continue for demonstrated progress with a viable next step. Choose intervene for a stall or a decision only the person can make. Repeating a plan or switching activities alone is not progress.' :
+      'The automatic continuation limit has been reached. Choose intervene and explain why work paused.' }}
+      For continue, summarize the evidence and remaining work without asking a question.
+      For intervene, title the decision, recall the goal and explain the blocker. Attribute objections,
+      explain the consequence, recommend an option and ask a specific question in plain English.
       Never just ask to retry. Link only attached files by ID. Put supporting files in {{ context.environment.op.outbox }}/result/.
       Keep private logs out. Do not change the work.
     schema:
@@ -45,12 +51,12 @@ sequence:
       properties:
         outcome:
           type: string
-          enum: "${{ inputs.progress.can_continue ? ['ask','continue'] : ['ask'] }}"
+          enum: "${{ inputs.progress.can_continue ? ['continue','intervene'] : ['intervene'] }}"
         title: {type: string, minLength: 1}
         summary: {type: string, minLength: 1}
 - id: ask
   desc: Ask for a decision on the blocker
-  when: has(sequence.report) && (!inputs.progress.can_continue || sequence.report.outputs.response.outcome=='ask')
+  when: has(sequence.report) && (!inputs.progress.can_continue || sequence.report.outputs.response.outcome!='continue')
   include: ./review.yaml
   inputs:
     allow_upgrade: false
@@ -67,10 +73,8 @@ outputs:
   resume: ${{ inputs.resume }}
   has_guidance: ${{ has(sequence.ask) && nonempty(sequence.ask.outputs.reply.feedback) }}
   progress: >-
-    ${{ has(sequence.ask) ? {} : inputs.progress }}
-  issue: >-
-    ${{ has(sequence.report) && !has(sequence.ask) ?
-    inputs.resume.issue+'\n\nThe owner suggests this repair. '+sequence.report.outputs.response.summary : inputs.resume.issue }}
+    ${{ has(sequence.ask) ? {} : has(sequence.report) ? jq(inputs.progress,'.window=[]') : inputs.progress }}
+  issue: ${{ inputs.resume.issue }}
   guidance: ${{ sequence.?ask.outputs.reply.feedback.orValue('') }}
   view: >-
     ${{ has(sequence.ask) ? jq(sequence.ask.outputs.view,'.+{kind:"retry",prefix:"result/"}') : {} }}

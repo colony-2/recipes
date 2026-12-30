@@ -17,7 +17,10 @@ input_schema:
   documents: {type: artifact_map, default_value: {}}
   review_threshold: {type: number, default_value: 20}
   negotiation_limit: {type: number, default_value: 3}
-  retry_limit: {type: number, default_value: 3}
+  retry_limit:
+    type: number
+    default_value: 0
+    description: Use five returns per progress check and three queue attempts by default. A positive value overrides both.
   require_verification: {type: boolean, default_value: false}
 inputs:
   job: ${{ jq(inputs,'del(.resume) + {original_request:(.resume.original_request // .prompt)}') }}
@@ -31,6 +34,7 @@ inputs:
   directory: ${{ inputs.target_directory }}
   threshold: ${{ inputs.review_threshold }}
   required: ${{ inputs.require_verification }}
+  queue_limit: "${{ int(inputs.retry_limit)>0 ? int(inputs.retry_limit) : 3 }}"
 state:
   initial:
   - {to: checkpoint, when: has(inputs.resume.next)}
@@ -80,7 +84,10 @@ state:
         payload: {stage: implementation, next: implement, session: "${{ outputs.session }}", issue: "${{ outputs.response.summary }}", evidence: "${{ outputs.evidence }}"}
       - &route_clean
         to: clean
-        when: "!state_exists('resolve_review') || states.resolve_review.outputs.response.outcome=='changes'"
+        # An interrupted review still needs a verdict, even if an earlier cycle passed.
+        when: >-
+          !state_exists('resolve_review') || states.resolve_review.outputs.response.outcome=='changes' ||
+          states.address_review.outputs.response.outcome!='complete' || size(states.address_review.outputs.files)>0
         payload: {session: "${{ outputs.session }}"}
       - &route_categorize
         to: categorize
@@ -285,7 +292,11 @@ state:
         agent: ${{ inputs.agent }}
         documents: >-
           ${{ jq([inputs.documents,states.owner.outputs.plan,states.clean.outputs.evidence,
-          {'c2/scope.json':{'kind':'value','name':'c2/scope.json','format':'json','value':states.owner.outputs.scope} }],'add') }}
+          {'c2/scope.json':{'kind':'value','name':'c2/scope.json','format':'json','value':states.owner.outputs.scope} },
+          state_output('cell_work','jobs',inputs.resume.?jobs.orValue({}))],
+          '.[4] as $jobs | (.[0:4]|add) + (if $jobs=={} then {} else
+          {"c2/children.json":{kind:"value",name:"c2/children.json",format:"json",
+          value:($jobs|map_values({job,status,merged_hash:.merge.merged_hash}))}} end)') }}
         prefix: review/
         required_file: review/comments.yaml
         prompt: |-
@@ -295,6 +306,8 @@ state:
           and code quality, completeness and tests. Write {{ context.environment.op.outbox }}/review/comments.yaml with a list of comments
           with file, start_line, end_line, level (goal, plan or quality) and comment. Use an empty list if there are no findings.
           Check requested deliverables and visual evidence where applicable. Trace the real entry point with its normal defaults.
+          For another cell's work, use c2/children.json to check delivery against the agreed behavior and how it integrates here.
+          Identify specific gaps. Keep unrelated findings separate from acceptance of the delivery.
           Compare similar operations. Separate demonstrated defects and risks from optional improvements.
           Before requiring a flag, permission check, extra API or setup step, identify an applicable requirement or demonstrate a specific risk.
           Check whether the existing pattern already handles it and whether the proposed fix disables the requested default.
@@ -309,15 +322,13 @@ state:
           feedback: ${{ outputs.response.summary }}
     address_review:
       desc: Evaluate and address review findings
-      include: ./turn.yaml
+      include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
-        edit: true
-        peer: ${{ transition.payload.reviewer }}
+        reviewer: ${{ transition.payload.reviewer }}
         session: ${{ transition.payload.session }}
+        scope: ${{ states.owner.outputs.scope }}
         documents: ${{ jq([states.review.outputs.files,states.clean.outputs.evidence],'add') }}
-        prefix: review/
-        required_file: review/response.md
         prompt: |-
           Read {{ context.environment.op.inbox }}/review/comments.yaml. The independent reviewer reported the following.
           {{ transition.payload.feedback }}
@@ -325,22 +336,27 @@ state:
           if a proposed fix would defeat the goal or introduce an unrelated prerequisite.
           Check the shipped path against comparable features before accepting new flags, restrictions or APIs.
           Keep required protections. Separate broader policy changes from this assignment.
+          If another cell should address a finding, propose a follow-up in requests/ with a new ID.
+          Explain the expected and delivered behavior, the gap and why it matters. Respect waived findings.
+          Wait only for work needed to finish. C2 negotiates and asks the person before dispatch.
           Address warranted concerns and run relevant tests. Document your response, including any disagreements, in {{ context.environment.op.outbox }}/review/response.md.
           Refresh any affected screenshots and documents in {{ context.environment.op.outbox }}/evidence/.
-        schema: *summary
       transitions:
+      - *route_cell_work
+      - *route_snag
+      - *route_implement
       - to: resolve_review
         when: 'true'
         payload:
           session: ${{ outputs.session }}
-          reviewer: ${{ outputs.peer }}
+          reviewer: ${{ outputs.reviewer }}
     resolve_review:
       desc: Check whether the review concerns are resolved
       include: ./turn.yaml
       inputs:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.reviewer }}
-        documents: ${{ jq([states.address_review.outputs.files,states.address_review.outputs.evidence],'add') }}
+        documents: ${{ jq([states.address_review.outputs.review,states.address_review.outputs.evidence],'add') }}
         prompt: |-
           Check the updated work and {{ context.environment.op.inbox }}/review/response.md against your review. Is the quality sufficient for verification?
           Consider the owner's counterevidence. Require changes only for a concrete remaining defect or material risk.
@@ -362,7 +378,7 @@ state:
           session: ${{ states.address_review.outputs.session }}
           reviewer: ${{ outputs.session }}
           issue: "Reviewer requested further changes. {{ outputs.response.summary }}"
-          evidence: ${{ states.address_review.outputs.files }}
+          evidence: ${{ states.address_review.outputs.review }}
       - to: upstream
         when: 'true'
         payload: {session: "${{ states.address_review.outputs.session }}"}
@@ -503,11 +519,12 @@ state:
           issue: "Verification failed. Inspect the verify logs and fix the cause. {{ outputs.summary }}"
           evidence: ${{ outputs.?artifact_refs.orValue({}) }}
     retry:
-      desc: Assess whether another attempt can make progress
+      desc: Assess progress across recent activities
       include: ./retry.yaml
       inputs:
         agent: ${{ inputs.agent }}
-        limit: ${{ inputs.job.retry_limit }}
+        limit: "${{ int(inputs.job.retry_limit)>0 ? int(inputs.job.retry_limit) : 5 }}"
+        queue_limit: ${{ inputs.queue_limit }}
         scope: ${{ state_output('owner','scope',[]) }}
         previous: ${{ state_output('retry','progress',{}) }}
         resume: ${{ transition.payload }}
@@ -625,7 +642,7 @@ state:
         report: ${{ states.decision.outputs.view.report }}
         directory: ${{ inputs.directory }}
         required: ${{ inputs.required }}
-        retry_limit: ${{ inputs.job.retry_limit }}
+        retry_limit: ${{ inputs.queue_limit }}
         pending: ${{ transition.payload.pending }}
         repair_job: ${{ transition.payload.repair_job }}
       transitions:

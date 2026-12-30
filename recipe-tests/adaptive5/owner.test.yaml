@@ -174,7 +174,7 @@ cases:
       match: *agent
       behavior:
         <<: *finished
-        outputs: {<<: *reply, response: {summary: Checked.}}
+        outputs: {<<: *reply, response: {outcome: complete, ids: [], summary: Checked.}}
         artifacts: {review/response.md: No edits required.}
     - &resolve
       match: *agent
@@ -591,7 +591,7 @@ cases:
       match: *agent
       behavior:
         <<: *finished
-        outputs: {<<: *reply, response: {outcome: ask, title: 'Which marker should be public?', summary: 'The checks still fail. I recommend exposing only the completion marker. Is that enough?'}}
+        outputs: {<<: *reply, response: {outcome: intervene, title: 'Which marker should be public?', summary: 'The checks still fail. I recommend exposing only the completion marker. Is that enough?'}}
         artifacts: {result/progress.md: Observations., internal.log: Logs.}
         effects:
           objects:
@@ -650,7 +650,7 @@ cases:
       calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.prompt=='Try the narrower fix.' &&
       calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/address_review/'))[0].outputs.session &&
       size(calls.filter(c,c.node_path.contains('/review/review/')))==2
-- id: bounded-owner-repair
+- id: bound-consecutive-progress-assessments
   type: integration_case
   inputs: {prompt: Fix the marker., retry_limit: 1}
   runtime: {<<: *runtime, responses: [*stop]}
@@ -666,6 +666,10 @@ cases:
           objects:
             session: {type: c2ops.codex.session/v1, metadata: {label: Separate assessment}}
     - *again
+    - *alternative
+    - *again
+    - *alternative
+    - *again
     - *report
     - *form
     - *command
@@ -673,9 +677,10 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==1 && outputs.withdrawal.status=='withdrawn' &&
-      calls.filter(c,c.node_path.contains('/report/')).map(c,c.inputs.inputs.output.schema.properties.outcome.enum)==[['ask','continue'],['ask']] &&
-      size(calls.filter(c,c.node_path.contains('/owner/')))==2 &&
-      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.prompt.contains('normal startup path') &&
+      calls.filter(c,c.node_path.contains('/report/')).map(c,c.inputs.inputs.output.schema.properties.outcome.enum)==
+        [['continue','intervene'],['continue','intervene'],['continue','intervene'],['intervene']] &&
+      size(calls.filter(c,c.node_path.contains('/owner/')))==4 &&
+      calls.filter(c,c.node_path.contains('/owner/')).all(c,!c.inputs.inputs.prompt.contains('normal startup path')) &&
       calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/owner/'))[0].outputs.session &&
       calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session!=calls.filter(c,c.node_path.contains('/report/'))[0].outputs.session
 - <<: *repair
@@ -699,19 +704,76 @@ cases:
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Follow the existing admin convention.') &&
       outputs.summary.contains('Queue confirmed.')
 - <<: *repair
-  id: alternating-failures-are-bounded
-  inputs: {prompt: Check the standard startup behavior., retry_limit: 1}
+  id: progress-window-crosses-stages
+  inputs: {prompt: Check the standard startup behavior., retry_limit: 2}
   runtime: {<<: *repair_runtime, responses: [*stop]}
   mocks:
-    ops: [*again, *alternative, *broken, *implement, *remember, *review, *address, *resolve, *report, *form, *command, *rebase]
+    ops: [*again, *broken, *implement, *remember, *review, *address, *resolve, *report, *form, *command, *rebase]
   assertions:
   - type: cel_true
     expr: >-
       size(reviews)==1 && outputs.withdrawal.status=='withdrawn' &&
-      calls.filter(c,c.node_path.contains('/report/')).map(c,c.inputs.inputs.output.schema.properties.outcome.enum)==[['ask','continue'],['ask']] &&
+      size(calls.filter(c,c.node_path.contains('/report/')))==1 &&
       calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('marker must say done') &&
-        !c.inputs.inputs.prompt.contains('Investigating another approach.')) &&
+        c.inputs.inputs.prompt.contains('Investigating another approach.') && c.artifacts['summary.md']=='WIP') &&
       !calls.exists(c,c.node_path.contains('/merge_queue/'))
+- id: productive-work-continues-after-five-returns
+  type: integration_case
+  inputs: {prompt: Check Linux package preparation.}
+  runtime: *runtime
+  mocks:
+    ops:
+    - &private
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Verified private writes.}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Verified background preparation.}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Two bases passed.}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Checked fallback installs.}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: continue, ids: [], summary: Verified eviction.}}
+    - *alternative
+    - *turn
+    - *form
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].node_path.contains('/decision/') && outputs.summary=='Example.' &&
+      size(calls.filter(c,c.node_path.contains('/report/')))==1 &&
+      calls[5].node_path.endsWith('/report/adaptive5-turn/read') &&
+      calls[5].inputs.inputs.prompt.contains('Verified private writes.') &&
+      calls[5].inputs.inputs.prompt.contains('Two bases passed.') &&
+      calls[5].inputs.inputs.prompt.contains('Verified eviction.') &&
+      calls[5].inputs.inputs.session==calls[4].outputs.session &&
+      calls[6].inputs.inputs.session==calls[4].outputs.session && calls[6].inputs.inputs.session!=calls[5].outputs.session &&
+      calls[6].inputs.inputs.prompt=='Verified eviction.'
+- id: assessment-starts-fresh-window
+  type: integration_case
+  inputs: {prompt: Verify package reuse., retry_limit: 2}
+  runtime: {<<: *runtime, responses: [*stop]}
+  mocks:
+    ops: [*private, *private, *alternative, *again, *again, *report, *form, *command]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && outputs.withdrawal.status=='withdrawn' &&
+      calls[2].inputs.inputs.prompt.contains('Verified private writes.') &&
+      calls[5].inputs.inputs.prompt.contains('Investigating another approach.') &&
+      !calls[5].inputs.inputs.prompt.contains('Verified private writes.') &&
+      calls[5].inputs.inputs.output.schema.properties.outcome.enum==['continue','intervene']
 - id: direct-plan-missing-index
   type: integration_case
   inputs: {prompt: Set up search.}
@@ -975,7 +1037,7 @@ cases:
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='Refresh the upstream branch.') &&
       reviews[4].node_path.contains('/decision/') &&
       calls.exists(c,c.node_path.contains('/report/') && c.inputs.inputs.prompt.contains('Receiver failed before merge.') &&
-        c.inputs.inputs.output.schema.properties.outcome.enum==['ask']) &&
+        c.inputs.inputs.output.schema.properties.outcome.enum==['intervene']) &&
       outputs.summary.contains('Publication confirmed.')
 - <<: *repair
   id: inspect-receiver-without-reimplementing

@@ -104,7 +104,7 @@ cases:
       match: *agent
       behavior:
         mode: return
-        outputs: *report
+        outputs: *complete
         effects: *owner
         artifacts: {review/response.md: The file ends in a newline.}
     - &resolve
@@ -469,3 +469,139 @@ cases:
       size(calls.filter(c,c.op=='merge'))==1 && size(calls.filter(c,c.op=='squash'))==2 &&
       size(calls.filter(c,c.op=='rebase'))==2 && size(calls.filter(c,c.node_path.endsWith('/verify_marker')))==2 &&
       size(calls.filter(c,c.node_path.endsWith('/publish_marker')))==1 && outputs.publication.status=='passed'
+- id: review-gap-negotiates-new-child-after-delivery
+  type: integration_case
+  inputs:
+    build_inputs: {type: build, prompt: Preserve writes across restarts.}
+  runtime:
+    <<: *two_cells
+    responses:
+    - *relay
+    - *approve_storage
+    - <<: *relay
+      response: {direction: launch, feedback: Check the two-write case., settings: {}, attachments: []}
+    - <<: *approve_storage
+      response: {direction: accept, feedback: '', settings: {}, attachments: []}
+    - <<: *approve
+      response: {direction: accept, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *request_storage
+    - *storage_plan
+    - *agree
+    - *implement
+    - *clean
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *storage_summary
+    - *unchanged
+    - *unchanged
+    - *remember
+    - *review
+    - &follow_up
+      match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *complete, response: {outcome: wait, ids: [second], summary: Check the second write.}}
+        effects: *owner
+        artifacts:
+          review/response.md: Verify a second write with storage.
+          requests/second.md: |
+            ---
+            id: second
+            title: Check the second write
+            type: bug
+            cell: storage
+            wait_for_result: true
+            ---
+            Only one write was verified. [Steps](second/repro.md)
+          requests/second/repro.md: Write twice then restart.
+          evidence/private.md: Parent only.
+    - *storage_plan
+    - *agree
+    - *unchanged
+    - *unchanged
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *storage_summary
+    - *unchanged
+    - *unchanged
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *storage_summary
+    - *form
+    - *command
+    - *squash
+    - *merge
+    - *rebase
+    - *queue
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==5 && size(outputs.children)==2 &&
+      reviews[1].job_id==outputs.children.writes.job && outputs.children.writes.merge.merged_hash!='' &&
+      reviews[2].form.request.directions.exists(d,d.id=='launch') && reviews[3].job_id==outputs.children.second.job &&
+      outputs.children.second.status=='completed' && outputs.children.second.job!=outputs.children.writes.job &&
+      calls.filter(c,c.cell=='root' && c.node_path.contains('/review/review/'))[0].artifacts['c2/children.json'].contains(outputs.children.writes.merge.merged_hash) &&
+      calls.filter(c,c.cell=='root' && c.node_path.contains('/review/review/'))[1].artifacts['c2/children.json'].contains(outputs.children.second.job) &&
+      reviews[4].form.request.directions[1].label=='Accept Completion' && outputs.merge==null
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/target/') && 'requests/second.md' in c.artifacts &&
+        c.artifacts['requests/second/repro.md']=='Write twice then restart.' &&
+        !('requests/save.md' in c.artifacts) && !('review/response.md' in c.artifacts) && !('evidence/private.md' in c.artifacts)) &&
+      calls.exists(c,c.job_id==outputs.children.second.job && c.node_path.contains('/owner/') &&
+        c.inputs.inputs.prompt=='Check the two-write case.') &&
+      calls.filter(c,c.cell=='root' && c.node_path.contains('/requester/'))[1].inputs.inputs.session==
+        calls.filter(c,c.cell=='root' && c.node_path.contains('/address_review/'))[0].outputs.session &&
+      size(calls.filter(c,c.cell=='root' && c.node_path.contains('/resolve_review/')))==1 &&
+      !calls.exists(c,c.node_path.contains('/report/'))
+- id: human-waives-review-follow-up
+  type: integration_case
+  inputs:
+    build_inputs: {type: build, prompt: Check restart support.}
+  runtime:
+    <<: *two_cells
+    responses:
+    - <<: *relay
+      response: {direction: ask_requester, feedback: Waive the two-write check., settings: {}, attachments: []}
+    - <<: *approve
+      response: {direction: accept, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *unchanged
+    - *unchanged
+    - *remember
+    - *review
+    - *follow_up
+    - *storage_plan
+    - *agree
+    - match: *agent
+      behavior:
+        mode: return
+        outputs: {<<: *complete, response: {outcome: drop, summary: The remaining check was waived.}}
+        effects: *owner
+    - *unchanged
+    - *unchanged
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *storage_summary
+    - *form
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && outputs.children.second.status=='withdrawn' && !has(outputs.children.second.job) &&
+      reviews[1].form.request.directions[1].label=='Accept Completion (no changes)' &&
+      !calls.exists(c,c.node_path.endsWith('/submit') || c.node_path.contains('/report/')) &&
+      calls.filter(c,c.node_path.contains('/review/review/'))[1].artifacts['c2/scope.json'].contains('Waive the two-write check.') &&
+      calls.filter(c,c.node_path.contains('/address_review/'))[1].artifacts['c2/scope.json'].contains('Waive the two-write check.')

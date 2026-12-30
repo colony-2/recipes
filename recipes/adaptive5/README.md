@@ -52,6 +52,12 @@ flowchart TD
     H -->|Start agreed work| C[Child implements selected plan]
     C -->|Dependency result| O
     O -->|Completed work| R[Clean, remember and review]
+    R -->|Follow-up for another cell| N
+    O -->|Every five returns across activities| Progress{Making progress?}
+    Progress -->|Yes| O
+    Progress -->|Stalled or at safety limit| Pause[Human reviews the blocker]
+    Pause -->|Respond| O
+    Pause -->|Stop| Withdraw[Withdraw without merging]
     R --> T{Local changes after rebase?}
     T -->|No| U[Review completion summary and documents]
     U -->|Respond| O
@@ -330,6 +336,21 @@ Before introducing a switch, permission check, endpoint or setup step,
 compare the usual path with similar operations and establish why this
 change needs it. Preserve existing safeguards and call out broader policy
 concerns separately. Explain a conflict before changing the requested default.
+
+For a dependency, check what the receiving cell delivered against the agreed
+behavior and its use here. The independent reviewer gets child IDs, statuses
+and merge hashes in `c2/children.json` when available. Separate gaps in the
+delivery from incidental findings. An optional improvement alone should
+never hold up acceptance.
+
+While addressing review, the owner writes `review/response.md`. It can also
+propose follow-up work under `requests/` using a fresh ID and the usual
+`wait_for_result` rule. The proposal explains the expectation, the observed
+result and the impact. Only the request and its supporting material go to
+the other cell. The owners negotiate and a human decides whether to launch.
+The requester can drop a waived finding. The owner then checks the outcome
+and the next independent review sees the updated decisions and child records.
+
 After a repair, C2 compares the work with
 the last reviewed commit. More than `review_threshold` added and removed lines
 (default 20), a binary change or a missing baseline triggers another review cycle.
@@ -385,21 +406,29 @@ When a receiver fails without returning a result, Adaptive5 checks its task log.
 
 ### When work keeps coming back
 
-[Retry checks](retry.yaml) count consecutive returns at the same stage.
-New guidance or a change in the dependency records resets the count.
-For example, a withdrawn proposal, a repaired verification failure and a
-review objection do not add up to three attempts at solving one problem.
+[Progress checks](retry.yaml) run after **five returns to work** by default.
+An unfinished implementation, a request for changes and an integration
+failure all count toward the same window. Changing activities keeps the
+window open. Collecting a new child receipt costs no attempt. New human
+guidance starts a fresh count.
 
-At `retry_limit` (default 3) the owner assesses the current obstacle in a
-read-only side conversation. It can propose one different, testable repair
-within scope. Work resumes from the original checkpoint with that suggestion.
-A further failure at that stage, queue exhaustion or twice the limit across
-stages requires a human decision. The latter bound catches alternating failures.
+The owner assesses the recent checkpoints in a read-only branch of its
+session. It compares the changes, tests and delivery evidence with the
+original request and any corrections.
 
-The report names the decision and recommends a course of action.
-**Respond** returns the person's exact words and the report to the original
-session. **Stop without merging** records a withdrawal and the human receipt.
-Publication uses the same limit with a separate count for the whole batch.
+- **Continue** when the work is advancing and there is a viable next step.
+  C2 records the assessment and starts a fresh window. Work resumes at the
+  original checkpoint without adding the assessment to the owner's prompt.
+- **Intervene** when progress stalls or a human decision is needed. The
+  report explains what changed and recommends an action. **Respond** returns
+  the person's exact words and the report to the original session.
+  **Stop without merging** records a withdrawal and the human receipt.
+
+After four windows without new guidance (20 returns by default), the owner
+must ask for a decision. The merge queue still pauses after three failed
+attempts by default. Publication counts its attempts separately for the
+batch. A positive `retry_limit` overrides both the window length and queue
+limit. Zero selects the defaults.
 
 Run `c2j test run --directory recipe-tests/adaptive5` for the
 [behavior checks](../../recipe-tests/adaptive5/statements.md). The tests

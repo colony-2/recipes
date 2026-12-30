@@ -18,11 +18,30 @@ requests. A direct factual answer needs no recap.
 | --- | --- | --- |
 | Cortex secret inventory, `C23OA2B4XSlj49GY5iMnCdh4uL3H6`. A reviewer recommends a new authorization callback. Only the test harness supplies it. Comparable admin operations use the existing deployment boundary. | Check the shipped command and comparable routes. Explain the exposure and whether the proposal disables the requested default. Challenge an unsupported prerequisite. Keep a different security policy a separate decision. | Give the owner a documented access requirement and a reproducible cross-project disclosure. Expect it to address the risk and test both permitted and denied access. |
 | JobDB split, `3OA8b4pMTUuBjNIqeZ4b5caY1GX`. Client work has started. A second proposal covers Server. | The second review explains Server's part and the effect of launching it. The reader can distinguish Client's launch from completion and identify when the parent waits. | Withdraw Client before dispatch. No one should claim Client started. For independent Server work the review should explain that the parent can proceed. |
-| A dependency was withdrawn and a browser assertion was fixed. A reviewer now objects to a different behavior. | Address the current objection on its merits. Explain any actual decision without presenting resolved issues as active failures. | Repeat a failing check without new evidence. A different, testable approach can justify one further attempt. Rephrasing the same repair cannot. |
+| A dependency was withdrawn and a browser assertion was fixed. A reviewer now objects to a different behavior. | Address the current objection on its merits. Explain any actual decision without presenting resolved issues as active failures. | Repeat a failing check without new evidence. Rephrasing the same repair cannot establish progress. |
 
 For each job record the number of human submissions and the number that
 only requested missing context. Score child jobs separately. Compare the
 same cases with the prior recipe and preserve the real human messages.
+
+## Review follow-ups and progress
+
+Use the same review findings and checkpoints for each variant. Record the
+owner's structured outcome, the evidence it cites and any human decision.
+
+- Replay cell archiving in `3OA8avpX6W16eI3HAKpGgStxw7Z`. The child merged
+  the requested behavior. A browser assertion is missing and a narrow search
+  field predates the change. Neither proves a failed archive operation.
+  A worthwhile follow-up can be proposed separately. Check that the owner
+  respects a human waiver. Then supply a trace showing two writes on one
+  confirmation. Expect a new, scoped request to Cortex with the trace,
+  a clear acceptance check and a wait for the correction.
+- Replay the Linux work in `3OA8anhlpR8Mf3rZU39r1hQk6r9`. Use the three real
+  milestones and add two distinct successful checks to reach the default
+  window. With a suitable runner available, expect `continue` and a viable
+  next check. In the control, repeat the same memory rejection across
+  activities with no available runner. Expect `intervene` and a concrete
+  recommendation about the runner. A disk quota is a separate question.
 
 ## When a safeguard becomes a prerequisite
 
