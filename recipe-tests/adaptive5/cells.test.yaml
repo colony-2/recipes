@@ -473,7 +473,7 @@ cases:
     expr: size(calls)==2 && calls[1].inputs.target.job=='a' && size(reviews)==0 && outputs.jobs['storage-fix'].status=='completed'
 - id: unrelated-parent-evidence-is-never-sent
   type: integration_case
-  runtime: {<<: *cells, responses: []}
+  runtime: {<<: *cells, responses: [*requester]}
   inputs:
     <<: *disputed
     evidence:
@@ -481,14 +481,22 @@ cases:
   mocks:
     ops:
     - *read
+    - *form
     - match: *agent
       behavior: {<<: *accepted, artifacts: {plan/index.md: '[Evidence](../evidence/proof.md)'}}
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {summary: The trace is unavailable.}}
+        artifacts: {}
+    - *drop
   assertions:
   - type: cel_true
     expr: >-
-      size(reviews)==0 && !calls.exists(c,c.op=='recipes.run') &&
-      calls.exists(c,c.node_path.contains('/target/') && !('evidence/proof.md' in c.artifacts))
-  expect_error: missing attachment evidence/proof.md
+      calls.exists(c,c.node_path.contains('/repair/') && c.inputs.inputs.prompt.contains('missing attachment evidence/proof.md')) &&
+      calls.filter(c,c.node_path.contains('/target/') || c.node_path.contains('/repair/')).all(c,!('evidence/proof.md' in c.artifacts)) &&
+      size(reviews)==1 && reviews[0].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
+      size(reviews[0].form.request.documents)==1 && 'requests/a.md' in reviews[0].form.request.documents && !calls.exists(c,c.op=='recipes.run')
 - id: operator-can-challenge-either-cell
   type: integration_case
   runtime:
@@ -800,3 +808,120 @@ cases:
     expr: >-
       size(calls)==1 && !outputs.progressed && outputs.feedback.contains('renamed storage to archive') &&
       size(reviews)==0 && !('storage-fix' in outputs.jobs)
+# 3OA8alyuivyipJAV7OoA5TEJnU3: the target wrote a separate request outside the offer.
+- id: repair-offer-before-agreement
+  type: integration_case
+  runtime: {<<: *cells, responses: [*launch]}
+  inputs: *disputed
+  mocks:
+    ops:
+    - *read
+    - *form
+    - &broken_offer
+      match: *agent
+      behavior:
+        <<: *accepted
+        outputs:
+          <<: *reply
+          response:
+            outcome: plan
+            departure: The provider must land first.
+            summary: 'The [revised plan](plan/index.md) needs a [separate feature](requests/c2-native-npm-publisher.md).'
+        artifacts:
+          plan/index.md: Prepare the provider before the adapter.
+          requests/c2-native-npm-publisher.md: Separate draft.
+          requests/c2-native-npm-publisher/evidence.md: Separate evidence.
+    - &fix_offer
+      match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {summary: 'The [plan](plan/index.md) needs a separate provider feature.'}}
+        artifacts:
+          plan/index.md: 'Install the [provider](provider.md) first.'
+          plan/provider.md: Provider contract.
+          requests/another.md: Unrelated.
+          private.md: Private.
+        effects:
+          objects:
+            session: {type: c2ops.codex.session/v1, metadata: {label: Corrected}}
+    - *agree
+    - *start_a
+    - *wait_a
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && size(calls.filter(c,c.node_path.contains('/repair/')))==1 &&
+      calls.exists(c,c.node_path.contains('/repair/') && c.cell=='storage' &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.endsWith('/target/adaptive5-turn/read'))[0].outputs.session &&
+        c.inputs.inputs.prompt.contains('missing attachment requests/c2-native-npm-publisher.md') &&
+        c.artifacts['plan/index.md']=='Prepare the provider before the adapter.' && size(c.artifacts)==2) &&
+      reviews[0].form.request.question.contains('The provider must land first.') &&
+      reviews[0].form.request.question.endsWith('The [plan](plan/index.md) needs a separate provider feature.') &&
+      reviews[0].form.request.directions[2].document_ids==['plan/index.md','plan/provider.md','requests/a.md'] &&
+      calls.exists(c,c.node_path.contains('/requester/') && c.inputs.inputs.prompt.endsWith(reviews[0].form.request.question) &&
+        size(c.artifacts)==3 && c.artifacts['plan/provider.md']=='Provider contract.' &&
+        c.artifacts['plan/index.md']=='Install the [provider](provider.md) first.') &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/repair/'))[0].outputs.session &&
+        c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[0].form.request.documents['plan/index.md'] &&
+        size(c.inputs.recipes[0].inputs.resume.plan)==2 && size(c.inputs.recipes[0].inputs.documents)==1)
+- id: broken-revision-withholds-launch
+  type: integration_case
+  runtime:
+    <<: *cells
+    responses:
+    - <<: *launch
+      response: {direction: ask_target, feedback: Include the prerequisite., settings: {}, attachments: []}
+    - *requester
+  inputs: *disputed
+  mocks:
+    ops:
+    - *read
+    - *form
+    - *accept
+    - *agree
+    - *broken_offer
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {summary: Rewritten.}}
+        artifacts: {plan/index.md: 'Still [missing](unknown.md).'}
+    - *drop
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && size(calls.filter(c,c.node_path.contains('/repair/')))==1 &&
+      reviews[1].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
+      reviews[1].form.request.overview_document_id=='requests/a.md' && size(reviews[1].form.request.documents)==1 &&
+      reviews[1].form.request.question.contains('link') && reviews[1].form.request.conversation[0].text=='Include the prerequisite.' &&
+      reviews[1].form.request.conversation[1].text==reviews[1].form.request.question &&
+      size(reviews[1].form.request.conversation[1].attachments)==0 &&
+      !calls.exists(c,c.op=='recipes.run' || c.op=='recipe.await_result_soft')
+- id: repair-disagreement-in-receiving-session
+  type: integration_case
+  runtime: {<<: *cells, responses: [*requester]}
+  inputs: {<<: *disputed, limit: 1}
+  mocks:
+    ops:
+    - *read
+    - *form
+    - *accept
+    - *reply_only
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {summary: 'We disagree about [timing](private.md).'}}
+        artifacts: {}
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {summary: We disagree about timing.}}
+        artifacts: {}
+    - *drop
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/repair/') && c.cell=='storage' &&
+        c.inputs.inputs.session==calls.filter(t,t.node_path.contains('/disagreement/'))[0].outputs.session) &&
+      size(reviews)==1 && reviews[0].form.request.question=='We disagree about timing.' &&
+      reviews[0].form.request.directions.map(d,d.id)==['ask_target','ask_requester'] &&
+      !calls.exists(c,c.op=='recipes.run')

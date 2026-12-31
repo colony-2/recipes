@@ -250,7 +250,9 @@ own session and workspace inside the requesting job.
 
 1. The receiving owner checks whether the change belongs in its cell and
    whether a smaller solution would work. It can challenge the proposal or
-   write a plan in `plan/index.md`.
+   write a plan in `plan/index.md`. Supporting drafts belong under `plan/`.
+   A separate outbound request stays private until the receiving cell proposes
+   it during implementation.
 2. The requester checks the response against its need. It can agree to that
    plan, clarify the need, replace the proposal or drop an unnecessary
    dependency. A local solution returns to work without a human interruption.
@@ -284,6 +286,12 @@ child gets only its own discussion. Historical attachments, receipts and
 other cells’ proposals stay out of this context. If a target cannot supply
 its plan index after one correction, the review offers discussion with
 either owner and withholds launch.
+
+C2 checks links in the receiving owner's summary and selected files together
+before the requester considers the offer. A broken link goes back to its
+author once. Both owners, the person and the child use the corrected plan.
+If a link still fails, the person can discuss the original request with
+either owner. Launch stays unavailable until a valid plan is agreed.
 
 Each round pairs a request with the target's response. The original
 request starts round one. The default `negotiation_limit` of 3 allows three

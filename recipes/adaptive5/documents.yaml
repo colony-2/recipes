@@ -6,12 +6,15 @@ inputs:
   agent: ${{ inputs.?agent.orValue({}) }}
   session: ${{ inputs.?session.orValue({}) }}
   prefix: ${{ inputs.?prefix.orValue('') }}
+  # The author can repair their own text, never a separately recorded decision.
+  heading: ${{ inputs.?heading.orValue('') }}
+  hold_on_error: ${{ inputs.?hold_on_error.orValue(false) }}
 sequence:
 - id: check
   include: ./review-links.yaml
   inputs:
     files: ${{ inputs.files }}
-    summary: ${{ inputs.summary }}
+    summary: ${{ inputs.heading + inputs.summary }}
 - id: repair
   when: size(sequence.check.outputs.issues)>0 && size(inputs.session)>0
   include: ./turn.yaml
@@ -39,11 +42,13 @@ sequence:
   include: ./review-links.yaml
   inputs:
     files: ${{ jq([inputs.files,sequence.repair.outputs.files],'add') }}
-    summary: ${{ sequence.repair.outputs.response.summary }}
+    summary: ${{ inputs.heading + sequence.repair.outputs.response.summary }}
 outputs:
+  valid: ${{ size(sequence.?recheck.outputs.issues.orValue(sequence.check.outputs.issues))==0 }}
   files: >-
-    ${{ jq([inputs.files,sequence.?repair.outputs.files.orValue({}),
+    ${{ inputs.hold_on_error && size(sequence.?recheck.outputs.issues.orValue(sequence.check.outputs.issues))>0 ? {} :
+    jq([inputs.files,sequence.?repair.outputs.files.orValue({}),
       sequence.?recheck.outputs.issues.orValue(sequence.check.outputs.issues)],
       'if (.[2]|length)>0 then error("Invalid document links: "+(.[2]|join("\n"))) else .[0]+.[1] end') }}
-  summary: ${{ sequence.?repair.outputs.response.summary.orValue(inputs.summary) }}
+  summary: ${{ inputs.heading + sequence.?repair.outputs.response.summary.orValue(inputs.summary) }}
   session: ${{ sequence.?repair.outputs.session.orValue(inputs.session) }}

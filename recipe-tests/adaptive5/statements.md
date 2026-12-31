@@ -37,6 +37,8 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | turn.yaml, work.yaml | A missing plan or brainstorm index gets one read-only correction in the same session. Healthy turns need no correction. |
 | Critical | Integration, Git | adaptive5.yaml, work.yaml | Clarification or repeated omission after rejecting a merge preserves the candidate and feedback, hides stale actions and requires a new decision. |
 | Critical | Integration | turn.yaml, discuss.yaml | An incomplete target plan can be repaired. An unresolved omission permits discussion only, without sharing a partial plan or launching work. |
+| Critical | Integration, cmark | discuss.yaml, documents.yaml, cells.test.yaml | The receiving owner corrects broken links before agreement. The requester, human and child get the same corrected plan. Other requests stay private. |
+| Critical | Integration, cmark | discuss.yaml, cells.test.yaml | If a correction still has broken links, keep the request open for discussion without a launch action, even after earlier agreement. |
 | High | Integration | turn.yaml | Missing required independent review files stop the handoff before another agent receives incomplete work. |
 | Critical | Integration, Git | ../../build.yaml, adaptive5.yaml | Ordinary builds use Adaptive5. A completed delivery reports one confirmed merge and publication through the public result. |
 | Critical | Integration | ../adaptive4/continue.yaml, adaptive5.yaml | A pinned Adaptive4 job resumes its assignment with fresh instructions, saved work, human decisions, outstanding child IDs and the caller's result fields. |
@@ -85,7 +87,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration, cmark | review-links.yaml | A checkout file, unselected output, escaping path or machine-local URL cannot satisfy a reference. Diagnostics identify the source and target. |
 | Critical | Integration | review.yaml, plan.yaml, adaptive5.yaml | Check documents before showing a review, generating plan questions or queuing a result. A failed correction must stop before those effects. |
 | High | Integration | documents.yaml, turn.yaml | Only broken submissions need owner correction. Recheck the corrected files and summary before use. Keep unchanged attachments and exclude private files. |
-| High | Integration | discuss.yaml, review.yaml | A broken link in a recorded negotiation stops the review without asking either party to rewrite the record. |
+| High | Integration | discuss.yaml, review.yaml | Reject broken links in the original request without rewriting it. Never supply unrelated parent evidence to repair a proposal. |
 | Critical | Integration | adaptive5.yaml, review.yaml | An answer at merge review preserves the exact candidate. Only explicit human acceptance queues it. Revised work requires fresh verification and acceptance. |
 | Critical | Integration | adaptive5.yaml, plan.yaml | Only active answers and exact free text reach the owner. Revisions require fresh opt-in. Missing files prevent question generation. |
 | High | Integration | adaptive5.yaml | Independent review sees memory changes and current corrections. The summary receives the current verification report. Delivery identifies branch, revision and publication status. |

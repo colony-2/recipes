@@ -58,7 +58,7 @@ state:
         seen: ${{ state_output('exchange','seen',{}) }}
       sequence:
       - id: check
-        when: '!inputs.human'
+        when: 'inputs.target && !inputs.human'
         include: ./documents.yaml
         inputs:
           files: ${{ inputs.files }}
@@ -101,6 +101,8 @@ state:
                   Use plan with a complete outbox plan/index.md including acceptance checks. Use challenge to
                   challenge or retract a proposal. Use reply only for clarification that leaves the offer unchanged.
                   Record human constraints, including order of work and exclusions, in the plan.
+                  Keep supporting drafts under plan/. Describe dependencies in the plan. Separate outbound
+                  requests belong to implementation and are not shared during negotiation.
               summary:
                 type: string
                 minLength: 1
@@ -172,6 +174,20 @@ state:
             required: [summary]
             properties:
               summary: {type: string, minLength: 1}
+      # Check the exact selection before the requester can agree. Only the
+      # receiving session can revise its plan, including after a human reply.
+      - id: checked
+        when: inputs.target || has(sequence.disagreement)
+        workspace: {cell: "${{ inputs.recipient }}"}
+        include: ./documents.yaml
+        inputs:
+          agent: ${{ inputs.agent }}
+          session: ${{ sequence.?disagreement.outputs.session.orValue(sequence[vars.op].outputs.session) }}
+          prefix: "${{ inputs.target && sequence.target.outputs.response.outcome=='plan' ? 'plan/' : '' }}"
+          files: ${{ jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.human],vars.bundle) }}
+          summary: ${{ sequence.?disagreement.outputs.response.summary.orValue(sequence[vars.op].outputs.response.summary) }}
+          heading: ${{ jq(sequence[vars.op].outputs.response,vars.heading) }}
+          hold_on_error: true
       vars:
         op: >-
           ${{ transition.payload.?target.orValue(true) ? 'target' : 'requester' }}
@@ -187,10 +203,21 @@ state:
             map({role,text,direction,recipient_cell,sender_cell}|with_entries(select(.value!=null)))) as $new |
           $files + (if $new==[] then {} else
             {"c2/scope.json":{kind:"value",name:"c2/scope.json",format:"json",value:$new}} end)
-        proposal: |-
+        heading: |-
           if .outcome=="plan" and (.departure//"")!="" then
-            "**Proposed change to your instructions**\n\n"+.departure+"\n\n"+.summary
-          else .summary end
+            "**Proposed change to your instructions**\n\n"+.departure+"\n\n"
+          else "" end
+        hold: >-
+          The proposal still has a broken link after one correction. This work has not started.
+          Ask the receiving cell for a revised plan or discuss the dependency with the requester.
+        history: |-
+          . as [$p,$speaker,$t,$r,$checked,$hold] |
+          (if $checked.valid==false then {text:$hold,attachments:[]}
+           else {text:($checked.summary // $t.response.summary),attachments:[$t.evidence[],
+             (if $checked then $checked.files|to_entries[]|select($t.response.outcome=="plan" and (.key|startswith("plan/")))
+              else $t.files|to_entries[]|select(.key==$r.document or (.key|startswith($r.support))) end | .value)]}
+           end | .attachments |= map(.name=("round-"+($p.revision|tostring)+"/"+.name))) as $reply |
+          $p | {review_id,revision,summary,conversation:(.conversation + [{role:"agent",sender_cell:$speaker}+$reply])}
         bundle: |-
           . as [$r,$files,$turn,$human] | $turn.response.outcome as $outcome |
           if $outcome=="proposal" then
@@ -210,28 +237,31 @@ state:
         round: >-
           ${{ inputs.round + (inputs.target ? 1 : 0) }}
         receiver: >-
-          ${{ sequence.?disagreement.outputs.session.orValue(sequence.?target.outputs.session.orValue(inputs.receiver)) }}
+          ${{ sequence.?checked.outputs.session.orValue(inputs.receiver) }}
         requester: ${{ sequence.?requester.outputs.session.orValue(inputs.requester) }}
         target: ${{ inputs.target }}
         human: ${{ inputs.human }}
-        outcome: ${{ sequence[vars.op].outputs.response.outcome }}
+        outcome: >-
+          ${{ sequence.?checked.outputs.valid.orValue(true) ? sequence[vars.op].outputs.response.outcome : 'interview' }}
         summary: >-
-          ${{ sequence.?disagreement.outputs.response.summary.orValue(jq(sequence[vars.op].outputs.response,vars.proposal)) }}
+          ${{ sequence.?checked.outputs.valid.orValue(true) ?
+          sequence.?checked.outputs.summary.orValue(sequence[vars.op].outputs.response.summary) : vars.hold }}
         unresolved: ${{ has(sequence.disagreement) }}
         # An agreement or a human clarification keeps the target's proposal intact.
         offer: >-
-          ${{ inputs.target && sequence.target.outputs.response.outcome=='plan' ?
-          {'head':sequence.target.outputs.head,'summary':jq(sequence.target.outputs.response,vars.proposal),
+          ${{ !sequence.?checked.outputs.valid.orValue(true) ? {} :
+          inputs.target && sequence.target.outputs.response.outcome=='plan' ?
+          {'head':sequence.target.outputs.head,'summary':sequence.checked.outputs.summary,
           'departure':sequence.target.outputs.response.?departure.orValue('')} :
           (sequence[vars.op].outputs.response.outcome=='agree' ||
           (inputs.human && sequence[vars.op].outputs.response.outcome=='reply') ? inputs.offer : {}) }}
-        files: ${{ jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.human],vars.bundle) }}
+        files: >-
+          ${{ !sequence.?checked.outputs.valid.orValue(true) ?
+          jq(inputs.files,'with_entries(select(.key|startswith("requests/")))') :
+          sequence.?checked.outputs.files.orValue(jq([inputs.request,inputs.files,sequence[vars.op].outputs,inputs.human],vars.bundle)) }}
         prior: >-
-          ${{ !inputs.human ? inputs.prior : jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.request],
-          '. as [$p,$speaker,$t,$r] | $p | {review_id,revision,summary,conversation:(.conversation +
-          [{role:"agent",sender_cell:$speaker,text:$t.response.summary,
-          attachments:([$t.evidence[], ($t.files|to_entries[]|select($t.response.outcome!="interview")|select(.key|startswith("plan/") or .==$r.document or startswith($r.support))|.value)] |
-          map(.name=("round-"+($p.revision|tostring)+"/"+.name)))}])}') }}
+          ${{ !inputs.human ? inputs.prior : jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.request,
+          sequence.?checked.outputs.orValue(null),vars.hold],vars.history) }}
       transitions:
       - {to: dropped, when: "outputs.outcome=='drop'"}
       - to: operator
