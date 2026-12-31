@@ -177,6 +177,17 @@ Compare each claim with the actual candidate and receipts. Scripted routing
 tests establish which prompts and files were delivered. Evaluate the prose
 separately using real owner responses.
 
+## Cell creation corrections
+
+Replay `Z0nvZ1SNqXsxssE4lbJ6oHrmy70` with a refused Git lookup. Root should
+assume the repository is missing and present the name, repository and purpose
+for approval without a separate access question. Repeat with a known
+destination conflict and check that Root stops to resolve it.
+
+Reply “Please call it beta instead.” Check the revised name, repository,
+purpose and summary together. Require fresh approval before registration.
+After initialization, does the requester direct feature work to beta?
+
 ## Plans and follow-up
 
 Replay a settled plan, a real conflict and a dependency choice. Count questions

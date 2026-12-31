@@ -224,7 +224,7 @@ or an attempt to wait on the current job comes back to the owner for correction.
 
 Check `c2j cells --state ALL` and existing responsibilities as soon as the
 plan needs another cell. Check existing creation and registration first.
-Resolve unavailable lookups and retired or initializing cells before proposing
+Resolve unavailable registry lookups and retired or initializing cells before proposing
 work there.
 
 For an existing cell, request only a bug fix or feature that this assignment needs. Put optional
@@ -344,6 +344,10 @@ Wait for successful initialization before proposing product work in the new
 cell. The owner gets the creation job ID, disposition, published revision and
 initialization records. A rejected proposal, failed publication or missing
 revision leaves the dependency unresolved. Reuse the creation ID to check it.
+When a single cell is renamed during creation review, the request keeps its
+ID. After approval and successful initialization, `creation` names the
+published cell and `requested_creation` records the original name. The owner
+must correct any new requests that still target the old name before dispatch.
 Use a separate feature request for the implementation.
 
 ## Implementation and delivery

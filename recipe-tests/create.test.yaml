@@ -73,6 +73,8 @@ cases:
       - type: cel_true
         expr: outputs.disposition == "created" && size(outputs.created_cells) == 2
       - type: cel_true
+        expr: calls.exists(c, c.node_path.endsWith("/start_read_only_session") && c.inputs.inputs.instructions.contains("assume it does not exist"))
+      - type: cel_true
         expr: size(reviews) == 1
       - type: cel_true
         expr: repositories.root.new_commits == 0 && !("PURPOSE.md" in repositories.root.changed_files)
@@ -1957,3 +1959,116 @@ cases:
         expr: size(outputs.initializations) == 1 && outputs.initializations[0].error == "Original initialization diagnostic"
       - type: cel_true
         expr: outputs.root_preserved
+  # Reproduce the required "Not confirmed" choice on Z0nvZ1SNqXsxssE4lbJ6oHrmy70.
+  - &rename
+    id: correct-name-without-choosing-a-destination
+    type: integration_case
+    inputs: {prompt: Create alpha.}
+    runtime: &rename_runtime
+      cells:
+        root:
+          files: {PURPOSE.md: Project root, keep.txt: original}
+          file_sources:
+            .c2/recipes/initialize.yaml: ../recipes/create/initialize.yaml
+            recipes/create/helpers/render/op.yaml: ../recipes/create/helpers/render/op.yaml
+        alpha: {}
+        beta: {}
+      responses:
+      - &correction
+        node_path: create-main/run/create/root/create-cell/review/review/creation-review/questions/sequence/review/creation-review-form/request_human_review
+        fields: {feedback: 'Please call it beta instead.'}
+      - &approve_rename
+        node_path: create-main/run/create/root/create-cell/review/review/creation-review/review/sequence/review/creation-review-form/request_human_review
+        fields: {decision: approve}
+    mocks:
+      ops:
+      - match: {node_path: create-main/run/create/root/create-cell/publish/publish/publish-cells/publish/sequence/register_cell/register-cell/register}
+        behavior: {mode: return, outputs: {success: true}, artifacts: {registration.json: '{}'}}
+      - &ask_identity
+        match: &creation_agent {selector: 'nix:github:colony-2/c2ops/published#codex'}
+        behavior:
+          mode: return
+          outputs:
+            status: completed
+            output_schema_valid: true
+            response:
+              outcome: ask_user
+              summary: I could not verify the repository for alpha.
+              cells: [{name: alpha, repo: example.test/alpha, purpose_path: cells/alpha/PURPOSE.md}]
+              files:
+              - {path: proposal.md, description: Proposed cell}
+              - {path: cells/alpha/PURPOSE.md, description: Initial purpose}
+              questions:
+              - id: destination_eligibility
+                type: multiple_choice
+                required: true
+                question: Can we initialize alpha?
+                options:
+                - {value: confirmed_empty_writable, label: Empty}
+                - {value: confirmed_missing_authorized, label: Missing}
+                - {value: hold, label: Not confirmed}
+          artifacts: {proposal.md: Earlier discussion and technical detail., cells/alpha/PURPOSE.md: Original purpose.}
+          effects: &creation_session
+            objects:
+              session: {type: c2ops.codex.session/v1, metadata: {phase: proposal}}
+      - &propose_new_name
+        match: *creation_agent
+        behavior:
+          mode: return
+          effects: *creation_session
+          artifacts: {proposal.md: Revised proposal., cells/beta/PURPOSE.md: Revised purpose.}
+          fixture_refs: {repo: {cell: beta, field: repo}}
+          outputs_fixture_expr: >-
+            {"status":"completed","output_schema_valid":true,"response":{"outcome":"review","summary":"Renamed alpha to beta.",
+            "cells":[{"name":"beta","repo":repo,"purpose_path":"cells/beta/PURPOSE.md"}],"questions":[],
+            "files":[{"path":"proposal.md","description":"Revised proposal"},{"path":"cells/beta/PURPOSE.md","description":"Revised purpose"}]}}
+      - &create_command
+        match: {op: command_execution}
+        repeat: true
+        behavior: {mode: passthrough}
+      - &create_render
+        match: {selector: ./recipes/create/helpers/render}
+        repeat: true
+        behavior: {mode: passthrough}
+    assertions:
+    - type: cel_true
+      expr: >-
+        size(reviews)==2 && reviews[0].form.fields.exists(f,f.id=='feedback' && f.type=='paragraph_text') &&
+        !reviews[0].form.fields.exists(f,has(f.required) && f.required) &&
+        reviews[1].form.fields[0].options[0].label=='Create beta' &&
+        reviews[1].form.fields[0].question.contains('beta at ') &&
+        reviews[1].form.fields[0].question.contains(outputs.initializations[0].cell.repo) &&
+        'cells/beta/PURPOSE.md' in reviews[1].form.documents && !('cells/alpha/PURPOSE.md' in reviews[1].form.documents)
+    - type: cel_true
+      expr: >-
+        calls.exists(c,c.node_path.contains('/resume_read_only_session') &&
+        c.inputs.inputs.prompt=='Please call it beta instead.' &&
+        c.artifacts['feedback.json'].contains('Please call it beta instead.') &&
+        c.artifacts.exists(k,k.endsWith('/brief.md') && c.artifacts[k].contains('could not verify') &&
+          !c.artifacts[k].contains('Earlier discussion') && !c.artifacts[k].contains('unclassified source evidence')))
+    - type: cel_true
+      expr: >-
+        outputs.disposition=='created' && outputs.created_cells.map(c,c.cell)==['beta'] &&
+        calls.filter(c,c.node_path.endsWith('/register-cell/register')).map(c,c.inputs.env.CELL_NAME)==['beta'] &&
+        repositories.alpha.new_commits==0 && calls.exists(c,c.cell=='beta' && c.node_path.endsWith('/write_approved_purpose') && c.artifacts['PURPOSE.md']=='Revised purpose.')
+  - <<: *rename
+    id: explain-not-confirmed
+    mocks: {ops: [*ask_identity, *propose_new_name, *create_command, *create_render]}
+    runtime:
+      <<: *rename_runtime
+      responses:
+      - <<: *correction
+        fields: {feedback: '   '}
+      - <<: *correction
+        fields: {destination_eligibility: hold, feedback: 'Please call it beta instead.'}
+      - <<: *approve_rename
+        fields: {decision: cancel}
+    assertions:
+    - type: cel_true
+      expr: >-
+        size(reviews)==3 && reviews[1].form.fields.exists(f,f.id=='feedback' && f.question.contains('Nothing was sent')) &&
+        outputs.disposition=='cancelled' &&
+        calls.exists(c,c.node_path.contains('/resume_read_only_session') &&
+          c.inputs.inputs.prompt=='Please call it beta instead.' &&
+          c.artifacts['feedback.json'].contains('"destination_eligibility":"hold"')) &&
+        !calls.exists(c,c.op=='recipes.run' || c.node_path.endsWith('/register-cell/register'))

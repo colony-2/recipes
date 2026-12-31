@@ -26,22 +26,29 @@ vars:
     repository URL, purpose, excluded alternatives and technology guidance.
     Reviewers approve the repository identities and exact initial purposes.
     Initial repository contents consist exclusively of the approved PURPOSE.md; do not promise additional files.
-    Write each initial purpose to outbox/cells/<name>/PURPOSE.md and list
-    these files in your response. If clarification is needed before preparing the proposal,
-    return ask_user with focused questions; files and cells may be empty. Documents
-    are optional for clarification and required for review.
+    Write each initial purpose to outbox/cells/<name>/PURPOSE.md. List only current
+    review files, including any supporting documents they link to. Keep the proposal
+    short and leave historical requests and transcripts in the inbox.
+    Use ask_user only for a decision needed before you can prepare a proposal.
+    Ask in plain English, recommend a course and offer distinct, short alternatives.
+    The form accepts written corrections. Leave feedback and annotations to C2.
+    Files and cells may be empty for clarification.
     Return declined or redirected when creation is inappropriate. Creation initializes
     responsibilities only; product features need their own subsequent consultation.
     New cells always start on main; branch selection is fixed by the workflow.
     Give each proposed cell a name and a separate portable Git repository locator.
     The project root cell is named root; a repository URL is not a cell name.
 
-    Summarize the decision and its reasons in plain, concise English.
+    In one short plain-English paragraph explain what the cell will own, what
+    changed and the decision needed. Use plain text.
     Read the inbox documents, including the agreed plan/index.md if present, and any feedback.json. Use a proposed requests/<name>/PURPOSE.md
     as the starting point for the exact purpose under cells/<name>/PURPOSE.md. Explain any revisions.
-    Read create-request.json when supplied. An unavailable repository is not proof of absence.
-    For unknown access, confirm destination identity and creation eligibility with the human;
-    never overwrite existing history or interpret a transport failure as approval to recreate.
+    Read create-request.json when supplied. If you cannot see the repository, assume it does not exist
+    and proceed without asking about Git access. Present the name, repository and purpose
+    together for approval. Resolve known conflicts and never overwrite existing history.
+    A correction can change the cell name, repository or purpose. Recheck the revised
+    identity, update all affected files and present it for fresh approval. Never infer
+    authorization from a clarification, correction or earlier decision.
     Preserve the original feature request for the requester; creation does not complete it.
     Do not register cells, push or provision repositories, submit jobs, or modify the root repository.
     The workflow owns registration and initialization after approval.
@@ -86,7 +93,8 @@ state:
           # task on the response schema so the human message stays unchanged.
           schema: >-
             ${{ inputs.flow.first && size(inputs.flow.session)>0 ?
-            jq([inputs.schema,vars.setup],'.[0] + {description:.[1]}') : inputs.schema }}
+            jq([inputs.schema,vars.setup],'.[0] + {description:.[1]}') : inputs.flow.first || !('feedback.json' in inputs.flow.documents) ? inputs.schema :
+            jq(inputs.schema,'.description="Read feedback.json for all answers and attachments. Apply corrections to the name, repository and purpose together. Check the revised destination and return a fresh proposal for review."') }}
           session: ${{ inputs.flow.session }}
           documents: ${{ inputs.flow.documents }}
           artifact_fields:
@@ -103,8 +111,12 @@ state:
       inputs:
         flow: ${{ states.propose.outputs.flow }}
         turn: ${{ states.propose.outputs.turn }}
+        current: >-
+          ${{ jq(states.propose.outputs.turn, '. as $turn | [.result.response.files[]?.path] as $paths |
+          $turn.artifacts | with_entries(select(.key as $path | $paths | index($path)))') }}
       sequence: []
       outputs:
+        current: ${{ inputs.current }}
         valid: |-
           ${{ (vars.clarification || size(inputs.turn.?issues.orValue([])) == 0) && inputs.turn.result.?status.orValue('failed') == 'completed'
            && inputs.turn.result.?output_schema_valid.orValue(false)
@@ -121,17 +133,15 @@ state:
                 && size(inputs.turn.result.response.cells) == size(jq(inputs.turn.result.response.cells, 'map(.repo) | unique'))))
            && (inputs.turn.result.response.outcome != 'ask_user' ||
                (size(inputs.turn.result.response.questions) > 0
-                && inputs.turn.result.response.questions.all(q, q.id != 'annotations'))) }}
+                && inputs.turn.result.response.questions.all(q, !(q.id in ['feedback','annotations'])))) }}
         flow: "${{ inputs.turn.result.?output_schema_valid.orValue(false) ? (jq([inputs.flow, {'repair_attempts': 0, 'repair_artifacts':
           {}, 'session': inputs.turn.result.?session.orValue(inputs.flow.session), 'first': false, 'annotations': inputs.flow.?annotations.orValue([])
           + inputs.turn.?annotations.orValue([]), 'result': inputs.turn.result.?response.orValue({}), 'documents': jq([inputs.flow.?repair_base_documents.orValue(inputs.flow.documents),
-          jq({'files': inputs.turn.result.?response.orValue({}).?files.orValue([]), 'artifacts': inputs.turn.artifacts}, '.
-          as $v | $v.files | map(select(.path as $p | $v.artifacts | has($p)) | {key: .path, value: $v.artifacts[.path]})
-          | from_entries')], 'add')}], 'add | del(.repair_base_documents)')) : inputs.flow }}"
+          inputs.current], 'add')}], 'add | del(.repair_base_documents)')) : inputs.flow }}"
         issues: >-
           ${{ inputs.turn.?issues.orValue([]) + ['Correct the creation proposal: review needs proposal.md, unique cell names and repositories, and each cells/<name>/PURPOSE.md
-          referenced in both cells and files. Clarification needs focused questions, without requiring documents; annotations
-          is reserved. No jobs may be submitted by the agent.'] }}
+          referenced in both cells and files. Clarification needs focused questions, without requiring documents. C2 reserves
+          feedback and annotations. No jobs may be submitted by the agent.'] }}
         turn: ${{ inputs.turn }}
         previous_flow: ${{ inputs.flow }}
       transitions:
@@ -162,6 +172,7 @@ state:
     review:
       inputs:
         flow: ${{ transition.payload.flow }}
+        current: ${{ states.record.outputs.current }}
       sequence:
       - id: review
         include: ./helpers/review.yaml
@@ -169,33 +180,37 @@ state:
           annotations: >-
             ${{ inputs.flow.?annotations.orValue([]) }}
           title: Review proposed cells
-          documents: ${{ inputs.flow.documents }}
+          documents: ${{ inputs.current }}
+          checkpoint: {phase: creation, summary: "${{ inputs.flow.result.summary }}"}
           fields:
           - id: decision
             type: multiple_choice
-            question: Approve these cell names, repository destinations and exact initial PURPOSE.md contents?
+            question: >-
+              ${{ 'Register ' + jq(inputs.flow.result.cells,'map(.name + " at " + .repo) | join(", ")') +
+              ' and initialize main with only the attached PURPOSE.md for each cell?' }}
             required: true
             options:
             - value: approve
-              label: Approve creation
+              label: "${{ size(inputs.flow.result.cells)==1 ? 'Create ' + inputs.flow.result.cells[0].name : 'Create these cells' }}"
             - value: revise
-              label: Request changes
+              label: Suggest changes or ask a question
             - value: cancel
               label: Do not create
           - id: feedback
             type: paragraph_text
-            question: ${{ inputs.flow.?review_hint.orValue('Changes or guidance; required when requesting revision.') }}
+            question: ${{ inputs.flow.?review_hint.orValue('What should change? You can suggest a different name, repository or purpose. Any comment requests another review.') }}
             required: false
           - id: annotations
             type: file_upload
-            question: Optional annotated documents; uploads require revision.
+            question: Optional annotated documents. Uploading a file requests another review.
             required: false
       outputs:
         response: ${{ sequence.review.outputs.response }}
         changed: ${{ sequence.review.outputs.changed }}
-        flow: >-
-          ${{ jq([inputs.flow, {'documents': jq([inputs.flow.documents, sequence.review.outputs.documents], 'add'), 'message':
-          'Read feedback.json and any annotations. Revise the creation proposal for another review.'}], 'add') }}
+        flow: &reply >-
+          ${{ jq([inputs.flow,sequence.review.outputs.documents,sequence.review.outputs.response.fields],
+          '.[0] + {documents:(.[0].documents + .[1]),message:(if ((.[2].feedback // "") | test("[^[:space:]]"))
+          then .[2].feedback else "Read feedback.json and any attachments to continue preparing the proposal." end)}') }}
       transitions:
       - to: stopped
         when: outputs.response.fields.decision == 'cancel'
@@ -236,6 +251,7 @@ state:
     questions:
       inputs:
         flow: ${{ transition.payload.flow }}
+        current: ${{ states.record.outputs.current }}
       sequence:
       - id: review
         include: ./helpers/review.yaml
@@ -243,22 +259,29 @@ state:
           annotations: >-
             ${{ inputs.flow.?annotations.orValue([]) }}
           title: Clarify proposed cells
-          documents: ${{ inputs.flow.documents }}
+          documents: ${{ inputs.current }}
+          checkpoint: {phase: creation, summary: "${{ inputs.flow.result.summary }}"}
+          # A written correction can invalidate the premise of every question.
           fields: >-
-            ${{ inputs.flow.result.questions + [{'id': 'annotations', 'type': 'file_upload', 'question': 'Optional supporting
-            documents.', 'required': false}] }}
+            ${{ jq(inputs.flow.result.questions,'map(.required=false)') + [
+            {'id':'feedback','type':'paragraph_text','required':false,
+            'question':inputs.flow.?question_hint.orValue('Or reply here. You can suggest a different name, repository or purpose without answering above.')},
+            {'id':'annotations','type':'file_upload','question':'Optional supporting documents.','required':false}] }}
       outputs:
-        response: ${{ sequence.review.outputs.response }}
-        changed: ${{ sequence.review.outputs.changed }}
-        flow: >-
-          ${{ jq([inputs.flow, {'documents': jq([inputs.flow.documents, sequence.review.outputs.documents], 'add'), 'message':
-          'Read feedback.json and any annotations. Use the answers to continue preparing the creation proposal.'}], 'add')
-          }}
+        answered: >-
+          ${{ size(sequence.review.outputs.response.?artifact_refs.orValue({}))>0 ||
+          jq(sequence.review.outputs.response.fields,'any(.[]; if type=="string" then test("[^[:space:]]") else length>0 end)') }}
+        flow: *reply
       transitions:
       - to: propose
-        when: true
+        when: outputs.answered
         payload:
           flow: ${{ outputs.flow }}
+      - to: questions
+        when: true
+        payload:
+          flow: >-
+            ${{ jq(states.record.outputs.flow,'. + {question_hint:"Nothing was sent. Please answer above, write a correction here or attach a file."}') }}
     approved:
       inputs:
         flow: ${{ transition.payload.flow }}

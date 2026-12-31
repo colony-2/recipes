@@ -3,7 +3,14 @@
 This guide covers [cell creation](../README.md). Adaptive5 uses its
 own agent-authored summaries and review presentation.
 
-The [creation review form](./review.yaml) attaches a generated decision brief and supporting provenance before publishing a human review. Existing documents, form fields, decision values, receipts, routing, and annotation handling retain their contracts. Feedback and uploads still require revision and another review. Briefs cannot approve work.
+The [creation review form](./review.yaml) attaches a generated decision brief and supporting provenance before publishing a human review. Feedback and uploads require revision and another review. Briefs cannot approve work.
+
+For `phase: creation`, Root supplies a short summary and declares the current
+review files. The brief shows the summary, the question, links to the current
+proposal and purposes, and any missing evidence. The evidence ledger and
+presentation diagnostics stay in provenance. Earlier drafts remain available
+to Root for revision. The general rendering rules below apply when there is
+no creation summary.
 
 The review include accepts optional `checkpoint` context. Callers may supply the current decision and its authoritative facts through this context. Existing callers may omit it; their actual form questions and available documents still produce a useful review without invented phases. Do not supply historical brief text as evidence. Prior brief/provenance attachments remain available but are excluded from current source selection.
 

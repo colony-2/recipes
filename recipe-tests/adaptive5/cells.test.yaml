@@ -748,3 +748,55 @@ cases:
         c.inputs.recipes[0].inputs.resume.plan['plan/index.md']==reviews[1].form.request.documents['plan/index.md']) &&
       calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='ui' &&
         c.inputs.recipes[0].inputs.resume.scope.map(s,s.direction)==['launch'])
+- &rename
+  id: follow-approved-cell-rename
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    response: {outcome: wait, ids: [create-search], summary: Check the new cell.}
+    jobs: {create-search: {job: root-search, creation: search}}
+    files: {}
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior:
+        mode: return
+        outputs:
+          job_id: root-search
+          status: completed
+          outputs: &renamed
+            disposition: created
+            review: {request_id: reviewed}
+            created_cells: [{cell: indexer, revision: abc}]
+            initializations: [{cell: {name: indexer}, status: completed, error: ''}]
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.jobs['create-search'].status=='created' && outputs.jobs['create-search'].creation=='indexer' &&
+      outputs.jobs['create-search'].requested_creation=='search' && outputs.feedback.contains('indexer') && size(calls)==2
+- <<: *rename
+  id: unexpected-creation-without-approval
+  mocks:
+    ops:
+    - *read
+    - match: *wait
+      behavior:
+        mode: return
+        outputs: {job_id: root-search, status: completed, outputs: {<<: *renamed, review: {}}}
+  assertions:
+  - type: cel_true
+    expr: outputs.jobs['create-search'].status=='unconfirmed' && outputs.jobs['create-search'].creation=='search'
+- id: correct-a-stale-name-before-opening-a-workspace
+  type: integration_case
+  runtime: {<<: *cells, responses: []}
+  inputs:
+    response: {outcome: wait, ids: [storage-fix], summary: Need storage.}
+    jobs: {create-storage: {job: root-storage, requested_creation: storage, creation: archive, status: created}}
+    files: {requests/a.md: *file}
+  mocks: {ops: [*read]}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls)==1 && !outputs.progressed && outputs.feedback.contains('renamed storage to archive') &&
+      size(reviews)==0 && !('storage-fix' in outputs.jobs)

@@ -39,6 +39,25 @@ The workflow has two stages.
    Initial repository contents consist exclusively of the approved purpose, on
    `main`, with independent history. Creation does not complete product features.
 
+## Responding to a proposal
+
+If Root needs clarification, you can type a correction without choosing an
+answer. For example, “Please call it billing instead” is enough. You can
+also explain a choice or attach a document. Root receives the message,
+selections and uploads together. Clarification never authorizes creation.
+
+The creation review shows the proposed name, repository and exact purpose.
+For a cell named billing, choose **Create billing**, **Suggest changes or ask
+a question**, or **Do not create**. A correction sends the proposal back to
+Root. A rename requires checking the new destination and reviewing the
+updated purpose before registration.
+
+If Root cannot see the proposed repository, it assumes the repository is
+missing and proceeds to the normal creation review without asking about
+Git access. Known conflicts still need resolution.
+
+## Registration and initialization
+
 [`register-cell.yaml`](register-cell.yaml) gives `perms.jobdb.cells.create: true`
 only to the `c2j cell create` command. The owning job ID and cell name form its
 stable request ID. Conflicts fail without initialization; a retry within the same

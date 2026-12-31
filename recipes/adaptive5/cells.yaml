@@ -21,6 +21,25 @@ inputs:
     ${{ 'git+' + context.recipe_source.?repo.orValue('https://github.com/colony-2/recipes.git') }}
   ref: >-
     ${{ nonempty(inputs.revision) ? inputs.revision : context.recipe_source.?ref.orValue('main') }}
+vars:
+  record_child: |-
+    . as [$jobs,$id,$status,$summary,$result] | $jobs |
+    .[$id] += (if .[$id].creation then
+    .[$id].creation as $requested |
+    def initialized($name):
+      any($result.created_cells[]?; .cell==$name and (.revision//"")!="") and
+      any($result.initializations[]?; .cell.name==$name and .status=="completed" and .error=="");
+    ($result.created_cells[0].cell // "") as $published |
+    (if $status=="completed" and $result.disposition=="created" and ($result.review.request_id//"")!="" and
+        ($result.created_cells|length)==1 and ($result.initializations|length)==1 and
+        $published!="" and $published!=$requested and initialized($published)
+     then {requested_creation:$requested,creation:$published} else {} end) as $rename |
+    $rename + {status:(if $status!="completed" then $status
+    elif $result.disposition=="created" and (initialized($rename.creation // $requested)|not)
+    then "unconfirmed"
+    else ($result.disposition // "unconfirmed") end),
+    summary:$summary,created_cells:$result.created_cells,initializations:$result.initializations}
+    else {status:$status,summary:$summary,merge:$result.merge} end)
 state:
   initial: read
   states:
@@ -50,6 +69,7 @@ state:
           jobs, wait = json.loads(os.environ['KNOWN']), json.loads(os.environ['WAIT'])
           new = {}
           proposed = {job['creation'] for job in jobs.values() if job.get('creation')}
+          superseded = {job['requested_creation']: job['creation'] for job in jobs.values() if job.get('requested_creation')}
           folder = Path(os.environ['INBOX']) / 'requests'
           for path in sorted(folder.glob('*')):
               if path.is_dir():
@@ -73,6 +93,12 @@ state:
               if type(blocking) is not bool:
                   raise ValueError(f'wait_for_result must be a boolean in {path.name}')
               key = r['id']
+              if key not in jobs and r['cell'] in superseded:
+                  # Return the batch for correction before opening a stale workspace.
+                  print(json.dumps(dict(new=[], wait=[], external=[], invalid={}, correction=
+                      f"No requests were sent. Creation review renamed {r['cell']} to {superseded[r['cell']]}. "
+                      "Update the affected documents and resubmit the batch.")))
+                  raise SystemExit
               if r['type'] == 'create':
                   purpose = folder / path.stem / 'PURPOSE.md'
                   if not purpose.is_file() or not purpose.read_text().strip():
@@ -245,17 +271,7 @@ state:
             ${{ jq([states.next.outputs.jobs,states.next.outputs.wait[0],
             outputs.?outputs.orValue({}).?withdrawal.orValue(null)!=null ? 'withdrawn' : outputs.status,
             outputs.?outputs.orValue({}).?summary.orValue(outputs.?failure_message.orValue('')), outputs.?outputs.orValue({})],
-            '. as [$jobs,$id,$status,$summary,$result] | $jobs |
-            .[$id] += (if .[$id].creation then
-            .[$id].creation as $cell |
-            {status:(if $status!="completed" then $status
-            elif $result.disposition=="created" and
-            ((any($result.created_cells[]?; .cell==$cell and (.revision//"")!="") and
-            any($result.initializations[]?; .cell.name==$cell and .status=="completed" and .error==""))|not)
-            then "unconfirmed"
-            else ($result.disposition // "unconfirmed") end),
-            summary:$summary,created_cells:$result.created_cells,initializations:$result.initializations}
-            else {status:$status,summary:$summary,merge:$result.merge} end)') }}
+            vars.record_child) }}
     # Check once before scheduling. JobDB cannot register a wait on a missing
     # ID. A terminal wait also resolves a cancelled job's recorded replacement.
     inspect_job: &inspect_job
@@ -298,6 +314,6 @@ outputs:
     ${{ states.next.outputs.waited || size(states.next.outputs.scope)>0 ||
     jq([inputs.jobs,states.next.outputs.jobs],'.[0] as $old | .[1] | to_entries | any(.value.job and .value!=$old[.key])') }}
   feedback: |-
-    Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. Do not reissue known requests.
-    ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|=if .creation then {job,status,creation,created_cells,initializations} else {job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch} end)')) }}
+    ${{ json_parse(states.read.outputs.stdout).?correction.orValue('Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. Do not reissue known requests.') }}
+    ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|=if .creation then {job,status,creation,requested_creation,created_cells,initializations} else {job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch} end)')) }}
     ${{ size(states.next.outputs.observed)>0 ? 'Existing jobs by requested ID. Verify delivery before proceeding. Any outcome other than completed leaves the prerequisite unresolved. ' + json_stringify(states.next.outputs.observed) : '' }}

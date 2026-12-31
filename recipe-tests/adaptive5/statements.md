@@ -64,8 +64,11 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration, Git | adaptive5.yaml, owner.test.yaml | Proceed offers an editable implementation message. The displayed plan and exact submitted text reach the owner. Questions remain answerable. Merge requires a separate decision. |
 | Critical | Integration, Git | discuss.yaml, cells.yaml, delivery.test.yaml | Start work drafts an instruction for the selected owner. Only the edited message directs implementation, with the reviewed plan, evidence and assessment checkpoint. |
 | Critical | Integration | cells.yaml, discuss.yaml, owner.test.yaml | Root assesses creation in a separate session. Show the plan and purpose before human dispatch. Keep the requester distinct even when both are root. |
+| High | Integration | discuss.yaml, owner.test.yaml | Root plans for an unseen repository as missing without asking the person to confirm Git access. |
 | Critical | Integration | cells.yaml, discuss.yaml | Missing or blank purposes block creation. Revisions must retain the purpose. No request opens the proposed workspace before initialization. |
 | Critical | Integration | cells.yaml, adaptive5.yaml | Reuse creation request IDs. Show registration and initialization outcomes to the owner. A declined proposal or failed initialization cannot establish readiness. |
+| Critical | Integration | cells.yaml | Track a renamed cell only when approval, initialization and publication agree. An unexpected or unverified identity cannot establish readiness. |
+| High | Integration | cells.yaml | Return requests using the superseded cell name for correction before opening a workspace or launching work. |
 | Critical | Integration, Git | adaptive5.yaml, work.yaml, cells.yaml | A review follow-up uses normal negotiation, human launch and dependency tracking. Keep the original delivery and share only the new proposal and supporting files. |
 | Critical | Integration | adaptive5.yaml, work.yaml | A waived follow-up starts no child. Review answers without requests still reach the independent reviewer with the required response. |
 | Critical | Integration | retry.yaml, adaptive5.yaml | After five returns across activities, assess recent work. Productive work resumes from the original checkpoint without a human interruption or assessment instructions. |

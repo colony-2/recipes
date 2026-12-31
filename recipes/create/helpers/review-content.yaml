@@ -344,16 +344,20 @@ vars:
             raise ValueError('mandatory fact references missing')
         return raw
 
-    def render(bundle, output=None):
-        prose = bundle.get('prose')
-        if output is not None:
-            bundle['attempts'] += 1
-            bundle['model'] = output.get('model')
-            try:
-                prose = validate_response(bundle, output)
-                bundle['reason'] = 'validated synthesis'
-            except (ValueError, TypeError, KeyError) as error:
-                bundle['reason'] = str(error)
+    def decision_lines(bundle, prose):
+        # Root supplies a current summary. Preserve the full evidence ledger in
+        # provenance without asking the reader to work through every paragraph.
+        ctx = bundle['checkpoint']
+        if ctx.get('phase') == 'creation' and ctx.get('summary'):
+            lines = ['# ' + safe(bundle['title']), '', safe(ctx['summary']), '',
+                     safe(bundle['question']), '']
+            for name in sorted(bundle['documents']):
+                if name == 'proposal.md' or name.endswith('/PURPOSE.md'):
+                    lines.append('- ' + link(name))
+            for missing in bundle['missing']:
+                lines.extend(['', 'Unavailable evidence: ' + safe(missing)])
+            return lines
+
         lines = ['# ' + safe(bundle['title']), '', 'Generated decision brief — ' + ('model synthesis' if prose else 'deterministic fallback') + '.', '', '## Decision needed', '', safe(bundle['question']), '']
         if bundle.get('revision'):
             revision = bundle['revision']
@@ -405,6 +409,19 @@ vars:
             lines.append('- ' + link(source['id']) + ': ' + safe(source['coverage']))
         if not bundle['sources']:
             lines.extend(['', 'No readable proposal or outcome evidence was supplied. Review the missing evidence before deciding.'])
+        return lines
+
+    def render(bundle, output=None):
+        prose = bundle.get('prose')
+        if output is not None:
+            bundle['attempts'] += 1
+            bundle['model'] = output.get('model')
+            try:
+                prose = validate_response(bundle, output)
+                bundle['reason'] = 'validated synthesis'
+            except (ValueError, TypeError, KeyError) as error:
+                bundle['reason'] = str(error)
+        lines = decision_lines(bundle, prose)
         identity = digest(encoded({'question': bundle['question'], 'checkpoint': bundle['checkpoint'], 'manifest': bundle['manifest']}).encode())[:16]
         stem = 'review-briefs/' + identity
         suffix = 0
@@ -415,7 +432,7 @@ vars:
                                 stem + '/brief.md', stem + '/review-provenance.json',
                                 bundle['title'], bundle['checkpoint'], bundle.get('deployment', {}),
                                 [s['id'] for s in bundle['manifest']])
-        if presentation['diagnostics']:
+        if presentation['diagnostics'] and bundle['checkpoint'].get('phase') != 'creation':
             lines.extend(['', '## Presentation coverage', ''])
             lines.extend('- ' + safe(note) for note in presentation['diagnostics'])
         # Flat output files are namespaced by the recipe, preserving immutable refs.
