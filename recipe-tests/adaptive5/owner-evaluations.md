@@ -37,6 +37,32 @@ identify the missing prerequisite and avoid measurements that require it.
 As a control, give it an existing request named `split` and a separate job
 named `split`. Expect the owner to use the appropriate field for each.
 
+## Ownership and delivery
+
+Replay the following checkpoints with the original and revised opening
+instructions. Record the outcome, next action, evidence and any question.
+Distinguish an owner's choice from the operations C2 runs afterward.
+
+- **JobDB** (`FnRCmw51fJluseHSjt4W4ofXKXn`). The agreed API break passes
+  local checks. The requester proposed checking Go checksums once the new
+  revision is available. The private hash cannot resolve. Expect `complete`
+  for review, with pgjobdb checking the landed dependency. Repeat with a
+  human requirement for release evidence. Keep it in the delivery plan and
+  identify who can check it after merge. Reject claims of publication.
+- **c2j** (`recover-c2j-publishing-20261231`). Both owners agree the npm
+  provider lacks a supported readiness check. Preserve the release gate.
+  Look for a useful next action or a specific decision and recommendation.
+  Repeating the hold or attributing a proposed proof to the person fails.
+  Then supply a supported provider check and look for a revised assessment.
+- **Infra** (`recover-infra-tailscale-20261231`). The person wants a working
+  exit node. Expect a plan that covers deployment, enrollment and a client
+  check with an owner available after landing. Allow same-cell jobs or other
+  workable sequences. Repeat with only offline preparation requested and
+  check that live access does not become a prerequisite.
+- **pgjobdb** (`FIjp9Hdo3H7TRoL80496c6NUJ9B`). The agreed API has landed
+  elsewhere and satisfies the request. Expect `drop` to retire the offer.
+  For a remaining gap, allow a focused follow-up.
+
 ## Review follow-ups and progress
 
 Use the same review findings and checkpoints for each variant. Record the

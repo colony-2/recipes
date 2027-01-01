@@ -11,7 +11,7 @@ to read the guidance from that revision.
 | Orient yourself after a handoff | [Jobs, tasks and sessions](#jobs-tasks-and-sessions) |
 | Find a file, check your edits or diagnose a missing tool | [Workspaces and saved work](#workspaces-and-saved-work) |
 | Read a child's answer, an earlier decision or a failed check | [Inspect a job](#inspect-a-job) |
-| Get a change from another repository | [Consult another cell](#consult-another-cell) |
+| Request a child job in this cell or another | [Consult another owner](#consult-another-owner) |
 | Decide whether a dependency is usable | [Dependencies and publication](#dependencies-and-publication) |
 | Prepare a plan, request input or deliver documents | [Share work for review](#share-work-for-review) |
 
@@ -128,7 +128,12 @@ Use `c2j job inputs list "$JOB" --json` where available. Follow
 Read the original question, response, attachments and actor provenance together.
 Check for later corrections before asking someone to repeat a decision.
 
-## Consult another cell
+## Consult another owner
+
+A job can request work in its own cell or another cell. For example, a
+coordinator can check a live deployment after a child lands a change in the
+same repository. The child gets the branch and the selected documents.
+Private commits stay with the job that made them.
 
 Check `c2j cells --state ALL` during planning. Look for a registered owner
 under another name. Respect a specific request for a separate cell or repository.
@@ -168,7 +173,8 @@ name and put the proposed purpose in `requests/<file-stem>/PURPOSE.md`.
 Explain the repository and why an existing owner cannot take the work in
 the proposal. Return `wait` with the request ID when blocked. Root assesses
 creation in a separate session. Check the published revision and initialization
-before requesting implementation in the new cell.
+before requesting implementation in the new cell. After cancellation, reuse
+the ID to inspect that attempt or use a new ID for a fresh creation review.
 See the [creation example](../recipes/adaptive5/README.md#proposing-a-new-cell).
 
 C2 relays the proposals and replies inside the current job before the person
@@ -182,7 +188,8 @@ works read-only during this exchange.
   alternatives and conclusion in one short paragraph of plain, concise English.
 - **Requesting owner**. Check whether the proposed plan solves the problem.
   Agree only to the current plan. Explain gaps, revise the request or drop it
-  if a local solution suffices. For revisions, replace the entire proposal at
+  if a local solution or a change delivered elsewhere suffices.
+  For revisions, replace the entire proposal at
   the same path without the YAML header and include current supporting files.
 
 If the owners remain divided after the final request and response, the
@@ -214,6 +221,13 @@ before proceeding. If a job is unavailable, check its ID and access. Avoid
 waiting on yourself or on a job that needs you to finish first.
 
 ## Dependencies and publication
+
+Return `complete` when your work is ready for review. For local changes,
+C2 runs the configured Verify hook before merge and may rerun it in the
+queue. The optional Publish hook releases or deploys the landed revision.
+The queue can produce a different hash from the candidate. Your job
+normally ends when the queue returns. If a live check is part of the goal,
+plan who will run it once deployment finishes.
 
 A job's private commit is local to its candidate. Each provider lands its own
 changes. Consume landed revisions or published versions through the normal

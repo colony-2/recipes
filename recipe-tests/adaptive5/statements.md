@@ -48,6 +48,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | High | Integration | ../../build.yaml | Ordinary builds start Adaptive5. Unsupported release, merge, iteration, recovery and authority options fail before work begins. |
 | Critical | Integration | adaptive5.yaml, delivery.test.yaml | Answers and verified changes deliver requested documents and relevant screenshots. Private notes, earlier drafts and operation logs stay out of public results. |
 | Critical | Integration | cells.yaml, discuss.yaml | Existing owners assess bug and feature requests in their own repositories. Proposed cells go to root for review without opening a missing workspace. |
+| Critical | Integration | cells.yaml, discuss.yaml | Owners can request a feature or bug fix in their own cell. Review distinguishes both roles and launch starts a separate job. |
 | Critical | Integration | cells.yaml, discuss.yaml | Owners resume separate checkpoints in the requesting job. Only the latest agreed request and its supporting evidence reach the child. |
 | Critical | Integration | discuss.yaml, cells.yaml | Owners negotiate before human review. The target summarizes the request, objections, alternatives and conclusion in plain, concise English. Show the agreed plan and both owners. |
 | High | Integration | cells.yaml, discuss.yaml | A second proposal identifies earlier launches and the current decision without implying delivery. Each child gets its request title and no unverified revision in the launch draft. |
@@ -69,6 +70,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | High | Integration | discuss.yaml, owner.test.yaml | Root plans for an unseen repository as missing without asking the person to confirm Git access. |
 | Critical | Integration | cells.yaml, discuss.yaml | Missing or blank purposes block creation. Revisions must retain the purpose. No request opens the proposed workspace before initialization. |
 | Critical | Integration | cells.yaml, adaptive5.yaml | Reuse creation request IDs. Show registration and initialization outcomes to the owner. A declined proposal or failed initialization cannot establish readiness. |
+| Critical | Integration | cells.yaml | After cancellation, a fresh request ID can take the same name through Root review. The original ID retains its cancelled receipt. |
 | Critical | Integration | cells.yaml | Track a renamed cell only when approval, initialization and publication agree. An unexpected or unverified identity cannot establish readiness. |
 | High | Integration | cells.yaml | Return requests using the superseded cell name for correction before opening a workspace or launching work. |
 | Critical | Integration, Git | adaptive5.yaml, work.yaml, cells.yaml | A review follow-up uses normal negotiation, human launch and dependency tracking. Keep the original delivery and share only the new proposal and supporting files. |
@@ -94,6 +96,8 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | High | Integration | cells.yaml, discuss.yaml | Explicit false starts work without blocking. Later waits reuse the child. Conflicting flags fail before contact. |
 | High | Integration | review-links.yaml | Machine-local evidence references in prose and inline code fail, including relative workspace citations with line numbers. Ordinary examples and fenced code remain valid. |
 | High | Owner evaluation | turn.yaml | Check whether dependencies are necessary, registered and available. Surface creation prerequisites in the first relevant plan. |
+| High | Owner evaluation | turn.yaml | Distinguish a proposed check from an explicit release requirement. Finish reviewable work and schedule required deployment or consumer checks where they can run. |
+| High | Owner evaluation | turn.yaml, discuss.yaml | When agreement stalls, identify useful work or recommend a concrete decision. Reconsider new evidence and withdraw requests already satisfied elsewhere. |
 
 See [owner evaluation cases](owner-evaluations.md) for the matched prompts,
 evidence and expected decisions used to assess model behavior separately.

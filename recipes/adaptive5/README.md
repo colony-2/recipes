@@ -220,10 +220,16 @@ or unavailable job leaves the dependency unresolved. If C2 follows a recorded
 replacement, the receipt shows which job supplied the result. An invalid ID
 or an attempt to wait on the current job comes back to the owner for correction.
 
-## Requests to other cells
+## Child jobs
 
-Check `c2j cells --state ALL` and existing responsibilities as soon as the
-plan needs another cell. Check existing creation and registration first.
+An owner can request work in its own cell or another cell. This also applies
+to the owner of a child job. For example, one Infra job can coordinate client
+checks while another Infra job lands a deployment change. A child starts from
+the branch with the selected documents. The parent's private edits stay with
+the parent. In the same cell, the review labels distinguish requester and reviewer.
+
+Check `c2j cells --state ALL` and existing responsibilities when planning
+work in another cell. Check existing creation and registration first.
 Resolve unavailable registry lookups and retired or initializing cells before proposing
 work there.
 
@@ -255,7 +261,8 @@ own session and workspace inside the requesting job.
    it during implementation.
 2. The requester checks the response against its need. It can agree to that
    plan, clarify the need, replace the proposal or drop an unnecessary
-   dependency. A local solution returns to work without a human interruption.
+   dependency. If the work landed elsewhere, check whether it satisfies the
+   need. Dropping the request retires the offer and returns to work.
 3. Once both owners agree, the person sees the receiving owner's short
    explanation of the original request, pushback, alternatives and conclusion.
    The plan is the primary attachment. The request and evidence remain available.
@@ -352,6 +359,8 @@ Wait for successful initialization before proposing product work in the new
 cell. The owner gets the creation job ID, disposition, published revision and
 initialization records. A rejected proposal, failed publication or missing
 revision leaves the dependency unresolved. Reuse the creation ID to check it.
+After cancellation the old ID still points to that attempt. A new ID can
+propose the same name for fresh Root review.
 When a single cell is renamed during creation review, the request keeps its
 ID. After approval and successful initialization, `creation` names the
 published cell and `requested_creation` records the original name. The owner

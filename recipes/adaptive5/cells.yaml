@@ -68,7 +68,9 @@ state:
           from pathlib import Path
           jobs, wait = json.loads(os.environ['KNOWN']), json.loads(os.environ['WAIT'])
           new = {}
-          proposed = {job['creation'] for job in jobs.values() if job.get('creation')}
+          proposed = set()
+          def creation_statuses(cell):
+              return {job.get('status') for job in jobs.values() if job.get('creation') == cell}
           superseded = {job['requested_creation']: job['creation'] for job in jobs.values() if job.get('requested_creation')}
           folder = Path(os.environ['INBOX']) / 'requests'
           for path in sorted(folder.glob('*')):
@@ -83,7 +85,7 @@ state:
               r = yaml.safe_load('\n'.join(lines[1:end]))
               body = '\n'.join(lines[end+1:]).strip()
               if not body or not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r[k].strip()
-                      for k in ('id','title','cell','type')) or r['cell']==os.environ['REQUESTER']:
+                      for k in ('id','title','cell','type')):
                   raise ValueError(f'Invalid cell request in {path.name}')
               if ('wait_for_result' in r) == ('need' in r):
                   raise ValueError(f'{path.name} needs exactly one of wait_for_result or legacy need')
@@ -103,9 +105,12 @@ state:
                   purpose = folder / path.stem / 'PURPOSE.md'
                   if not purpose.is_file() or not purpose.read_text().strip():
                       raise ValueError(f'{path.name} needs a nonempty {path.stem}/PURPOSE.md')
-                  if r['cell'] == 'root' or (r['cell'] in proposed and key not in jobs):
-                      raise ValueError(f'Already requested or reserved cell in {path.name}')
-                  proposed.add(r['cell'])
+                  if key not in jobs:
+                      # Cancellation releases the name, but does not establish readiness.
+                      if (r['cell'] in ('root', os.environ['REQUESTER']) or r['cell'] in proposed
+                              or creation_statuses(r['cell']) - {'cancelled'}):
+                          raise ValueError(f'Already requested or reserved cell in {path.name}')
+                      proposed.add(r['cell'])
               elif r['type'] not in ('feature','bug'):
                   raise ValueError(f'{path.name} must be a bug, feature or create request')
               if key in new:
@@ -137,8 +142,8 @@ state:
           if os.environ['OUTCOME']=='wait' and not (wait or external or invalid):
               raise ValueError('Wait requires request IDs or job IDs')
           for request in new.values():
-              if request['kind'] != 'create' and request['cell'] in proposed and not any(
-                      j.get('creation') == request['cell'] and j.get('status') == 'created' for j in jobs.values()):
+              statuses = creation_statuses(request['cell'])
+              if request['kind'] != 'create' and (request['cell'] in proposed or statuses) and 'created' not in statuses:
                   raise ValueError(f"Wait for {request['cell']} initialization before requesting work")
           print(json.dumps(dict(new=list(new.values()), wait=list(dict.fromkeys(wait)), external=external, invalid=invalid)))
           PY
@@ -165,7 +170,7 @@ state:
       - {to: wait, when: size(outputs.wait)>0}
       - {to: inspect_job, when: size(outputs.external)>0}
     discuss:
-      desc: Agree on the work required from another cell
+      desc: Agree on the work for a child job
       include: ./discuss.yaml
       inputs:
         # Only the operator sees sibling activity. No other proposals enter the target workspace.
@@ -314,6 +319,6 @@ outputs:
     ${{ states.next.outputs.waited || size(states.next.outputs.scope)>0 ||
     jq([inputs.jobs,states.next.outputs.jobs],'.[0] as $old | .[1] | to_entries | any(.value.job and .value!=$old[.key])') }}
   feedback: |-
-    ${{ json_parse(states.read.outputs.stdout).?correction.orValue('Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. Do not reissue known requests.') }}
+    ${{ json_parse(states.read.outputs.stdout).?correction.orValue('Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. An existing request ID refers to its original attempt. To retry a cancelled creation, use a new ID.') }}
     ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|=if .creation then {job,status,creation,requested_creation,created_cells,initializations} else {job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch} end)')) }}
     ${{ size(states.next.outputs.observed)>0 ? 'Existing jobs by requested ID. Verify delivery before proceeding. Any outcome other than completed leaves the prerequisite unresolved. ' + json_stringify(states.next.outputs.observed) : '' }}

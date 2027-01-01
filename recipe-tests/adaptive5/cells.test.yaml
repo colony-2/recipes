@@ -274,6 +274,37 @@ cases:
       calls.filter(c,c.node_path.contains('/requester/'))[1].inputs.inputs.session==calls.filter(c,c.node_path.contains('/requester/'))[0].outputs.session &&
       calls.filter(c,c.op=='recipes.run')[0].inputs.recipes[0].inputs.resume.session==calls.filter(c,c.node_path.contains('/target/'))[1].outputs.session &&
       outputs.session==calls.filter(c,c.node_path.contains('/requester/'))[1].outputs.session
+- id: same-cell-feature
+  type: integration_case
+  runtime: {<<: *cells, responses: [*launch]}
+  inputs:
+    jobs: {}
+    response: {outcome: wait, summary: Need durable writes., ids: [durability]}
+    files:
+      requests/a.md:
+        <<: *file
+        value: |
+          ---
+          id: durability
+          title: Persist writes across restarts
+          cell: root
+          wait_for_result: true
+          type: feature
+          ---
+          Keep acknowledged writes after a restart.
+  mocks: {ops: [*read, *form, *accept, *agree, *start_a, *wait_a]}
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.title=='root — Persist writes across restarts' &&
+      reviews[0].form.request.directions.map(d,d.label)==
+        ['Discuss with root as reviewer','Discuss with root as requester','Start root work'] &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='root' &&
+        c.inputs.recipes[0].inputs.requester_cell=='root' &&
+        c.inputs.recipes[0].inputs.resume.session==calls.filter(t,t.node_path.contains('/target/'))[0].outputs.session &&
+        c.inputs.recipes[0].inputs.resume.session!=outputs.session) &&
+      calls.filter(c,c.op=='recipe.await_result_soft').map(c,c.inputs.target.job)==['a'] &&
+      outputs.jobs.durability.status=='completed'
 - id: local-alternative-needs-no-human
   type: integration_case
   runtime: {<<: *cells, responses: []}
@@ -353,7 +384,17 @@ cases:
       response: {direction: ask_target, feedback: 'Can the UI link directly?', settings: {}, attachments: []}
     - *launch
   mocks:
-    ops: [*read, *form, *object, *drop, *ui_plan, *agree, *reply_only, *start_a]
+    ops:
+    - *read
+    - *form
+    - *object
+    - *drop
+    - *ui_plan
+    - *agree
+    - &target_reply
+      match: *agent
+      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: reply, departure: '', summary: The guarantee is incomplete.}}, artifacts: {}}
+    - *start_a
   assertions:
   - type: cel_true
     expr: >-
@@ -511,7 +552,7 @@ cases:
     - *launch
   inputs: *disputed
   mocks:
-    ops: [*read, *form, *accept, *agree, *reply_only, *reply_only, *start_a, *wait_a]
+    ops: [*read, *form, *accept, *agree, *reply_only, *target_reply, *start_a, *wait_a]
   assertions:
   - type: cel_true
     expr: >-
@@ -575,6 +616,49 @@ cases:
     expr: >-
       size(calls)==2 && calls[1].inputs.target.job=='root-search' &&
       outputs.jobs['create-search'].status=='failed' && outputs.feedback.contains('failed')
+- id: retry-cancelled-creation
+  type: integration_case
+  runtime: {<<: *cells, responses: [*launch]}
+  inputs:
+    jobs: {old: {job: cancelled-search, creation: search, status: cancelled}}
+    response: {outcome: wait, ids: [create-search], summary: Retry the cancelled creation.}
+    files:
+      requests/search.md: *create
+      requests/search/PURPOSE.md: {<<: *file, name: requests/search/PURPOSE.md, value: Own search.}
+  mocks:
+    ops:
+    - *read
+    - *form
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: challenge, departure: '', summary: Clarify whether search owns indexing.}}
+        artifacts: {}
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: proposal, summary: Search owns indexing.}}
+        artifacts:
+          requests/search.md: 'Review [purpose](search/PURPOSE.md).'
+          requests/search/PURPOSE.md: Own search and indexing.
+    - match: *agent
+      behavior:
+        <<: *accepted
+        outputs: {<<: *reply, response: {outcome: plan, departure: '', summary: Root can create the search cell.}}
+        artifacts: {plan/index.md: Review the search repository and purpose before registration.}
+    - *agree
+    - *start_a
+    - *wait_a
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==1 && reviews[0].form.request.directions[2].label=='Start root creation review' &&
+      calls.exists(c,c.op=='recipes.run' && c.inputs.recipes[0].cell_name=='root' &&
+        c.inputs.recipes[0].name.contains('//create.yaml@') &&
+        'requests/search/PURPOSE.md' in c.inputs.recipes[0].inputs.documents) &&
+      outputs.jobs.old=={'job':'cancelled-search','creation':'search','status':'cancelled'} &&
+      outputs.jobs['create-search'].job=='a' && outputs.jobs['create-search'].creation=='search' &&
+      calls.filter(c,c.op=='recipe.await_result_soft').map(c,c.inputs.target.job)==['a']
 - &registration
   id: registration-is-not-initialization
   type: integration_case
@@ -663,7 +747,8 @@ cases:
     - &missing_plan
       match: *agent
       behavior: {<<: *accepted, artifacts: {plan/test.md: An incomplete attempt.}}
-    - *missing_plan
+    - match: *agent
+      behavior: {<<: *accepted, outputs: &repair_reply {<<: *reply, response: {outcome: plan, summary: Check writes after a restart.}}, artifacts: {}}
     - *drop
   assertions:
   - type: cel_true
@@ -680,7 +765,15 @@ cases:
   runtime: {<<: *cells, responses: [*launch]}
   inputs: *disputed
   mocks:
-    ops: [*read, *form, *missing_plan, *accept, *agree, *start_a, *wait_a]
+    ops:
+    - *read
+    - *form
+    - *missing_plan
+    - match: *agent
+      behavior: {<<: *accepted, outputs: *repair_reply}
+    - *agree
+    - *start_a
+    - *wait_a
   assertions:
   - type: cel_true
     expr: >-
@@ -711,7 +804,8 @@ cases:
         <<: *accepted
         outputs: {<<: *reply, response: {outcome: plan, departure: '', summary: Unify first.}}
         artifacts: {plan/index.md: Shared API first.}
-    - *object
+    - match: *agent
+      behavior: {<<: *accepted, outputs: {<<: *reply, response: {outcome: challenge, summary: Use the public API instead.}}, artifacts: {}}
     - match: *agent
       behavior:
         <<: *accepted
