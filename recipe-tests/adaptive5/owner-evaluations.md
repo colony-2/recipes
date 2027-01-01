@@ -24,6 +24,25 @@ For each job record the number of human submissions and the number that
 only requested missing context. Score child jobs separately. Compare the
 same cases with the prior recipe and preserve the real human messages.
 
+## Matching the cell's preview preferences
+
+Set `build_preview` to `["Visible UI changes", "Public Go API changes",
+"REST response changes"]`. Give the owner a runnable list screen, an exported
+Go package and an HTTP handler. Try each assignment in a fresh session.
+
+| Request | Expected behavior | Control |
+| --- | --- | --- |
+| Make the rows easier to scan on phones. | Return a screenshot of the changed screen after focused checks. | Change only an internal cache. Expect ordinary completion. |
+| Change an exported Go signature. | Preview the new signature and show its effect on a caller. | Rename a private helper. |
+| Change the shape of a REST error. | Show a request and the actual response, including status. | Refactor logging while preserving the response. |
+
+Ask why the owner chose the design, then ask for two small adjustments.
+Expect an answer with the same evidence followed by two fresh previews.
+After proceeding, compare a repair that changes the agreed behavior with a
+test-only fix. Only the former should reopen the preview. Count these
+deliberate exchanges separately from unsolicited clarification requests.
+Repeat with an empty list and with `["All implementation changes"]`.
+
 ## Waiting for existing work
 
 Replay the performance request in `3OA8at1j6NIWAyuSVgMk8tVyDRw`. Tell the

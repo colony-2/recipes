@@ -10,6 +10,7 @@ inputs:
   prior: ${{ inputs.?prior.orValue({}) }}
   plan: ${{ inputs.?plan.orValue({}) }}
   scope: ${{ inputs.?scope.orValue([]) }}
+  preview: ${{ inputs.?preview.orValue([]) }}
   interactive: ${{ inputs.?interactive.orValue(false) }}
 vars:
   # Only the selected deliverable is public. New plans replace their predecessors.
@@ -20,6 +21,10 @@ vars:
     elif $kind=="askme" then $prior
     elif $kind=="answer" and $prior.kind then
       $prior + {conversation:($prior.conversation + [{role:"agent",text:$answer.summary,attachments:($answer.files|[.[] | .name=("answer-"+($prior.revision|tostring)+"/"+.name)])}])}
+    elif $kind=="preview" then
+      (if $prior.kind=="preview" then ($prior|{review_id,revision,conversation}) else {} end) +
+      {kind:$kind, summary:$turn.response.summary, prefix:"evidence/", files:$turn.evidence,
+       primary:($turn.evidence|keys|sort_by(.!="evidence/index.md")|first // "")}
     else
       (if $kind=="plan" or $kind=="brainstorm" then $kind
        elif $kind=="snag" then "evidence" else "result" end) as $dir |
@@ -33,6 +38,7 @@ sequence:
   inputs:
     agent: ${{ inputs.agent }}
     title: ${{ inputs.title }}
+    preview: ${{ inputs.preview }}
     edit: true
     session: ${{ inputs.session }}
     documents: >-
@@ -51,9 +57,15 @@ sequence:
         outcome:
           type: string
           enum: >-
-            ${{ ['snag','continue','wait','complete'] + (inputs.interactive ?
+            ${{ ['snag','continue','wait'] + (inputs.prior.?kind.orValue('')=='preview' ? ['preview'] :
+            size(inputs.preview)>0 ? ['complete','preview'] : ['complete']) + (inputs.interactive ?
             ['answer','interview','plan','brainstorm'] + (inputs.prior.?kind.orValue('')=='plan' ? ['askme'] : []) : []) }}
-          description: Answer directly. Use interview for clarification. Choose plan or brainstorm only with a new matching index.md in the outbox. Report work actually completed. AskMe only on explicit request. Use continue for unfinished work. For a missing cell, propose type create in requests/name.md with requests/name/PURPOSE.md and return wait with the request ID.
+          # Negotiated and upgraded sessions keep their original instructions.
+          description: >-
+            ${{ size(inputs.preview)==0 ? '' :
+            (inputs.interactive ? 'Return preview after focused checks for changes matching any of these categories' :
+            'Return preview only if this repair materially changes the agreed result in one of these categories') +
+            ' — '+json_stringify(inputs.preview)+'. Show current screenshots or examples under evidence/. ' }}Answer directly. Use interview for clarification. Choose plan or brainstorm only with a new matching index.md in the outbox. Report work actually completed. AskMe only on explicit request. Use continue for unfinished work. For a missing cell, propose type create in requests/name.md with requests/name/PURPOSE.md and return wait with the request ID.
         summary: {type: string, minLength: 1, description: "Give the visible answer or result in plain, concise English. For a decision, explain progress since the last exchange, the specific choice and your recommendation."}
         ids: {type: array, items: {type: string}, description: "This job's request IDs to wait for. Otherwise empty."}
         job_ids:
@@ -82,5 +94,5 @@ outputs:
   plan: >-
     ${{ jq([inputs.prior,inputs.plan,sequence.work.outputs],
     'if .[2].repaired_index or .[2].response.outcome=="plan" then {}
-    elif .[2].response.outcome=="complete" and .[2].files["plan/index.md"] then .[2].files|with_entries(select(.key|startswith("plan/")))
+    elif (.[2].response.outcome|IN("complete","preview")) and .[2].files["plan/index.md"] then .[2].files|with_entries(select(.key|startswith("plan/")))
     elif .[0].kind=="plan" then .[0].files else .[1] end') }}

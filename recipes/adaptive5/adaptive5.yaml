@@ -37,15 +37,24 @@ inputs:
   queue_limit: "${{ int(inputs.retry_limit)>0 ? int(inputs.retry_limit) : 3 }}"
 state:
   initial:
-  - {to: checkpoint, when: has(inputs.resume.next)}
-  - {to: owner, when: 'true'}
+  - {to: settings, when: 'true'}
   states:
+    settings:
+      desc: Read this cell’s preview preferences
+      op: ./recipes/adaptive5/preview-settings
+      const: true
+      inputs:
+        build_preview: ${{ context.config.?build_preview.orValue(null) }}
+      transitions:
+      - {to: checkpoint, when: has(inputs.resume.next)}
+      - {to: owner, when: 'true'}
     owner:
       desc: Work on the request or respond to feedback
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
         interactive: true
+        preview: &preview ${{ jq(states.settings.outputs,'.build_preview // []') }}
         title: >-
           ${{ nonempty(inputs.job.prompt) ? inputs.job.title : '' }}
         session: ${{ transition.payload.?session.orValue({}) }}
@@ -72,6 +81,10 @@ state:
           evidence: ${{ outputs.evidence }}
           session: ${{ outputs.session }}
           response: ${{ outputs.response }}
+      - &route_preview
+        to: decision
+        when: outputs.view.kind=='preview'
+        payload: *display
       - &route_snag
         to: decision
         when: outputs.response.outcome=='snag'
@@ -131,7 +144,8 @@ state:
         prior: ${{ transition.payload.view }}
         prefix: ${{ transition.payload.view.?prefix.orValue('') }}
         title: >-
-          ${{ nonempty(transition.payload.view.?title.orValue('')) ? transition.payload.view.title : inputs.title }}
+          ${{ transition.payload.view.kind=='preview' ? 'Preview — '+inputs.title :
+          nonempty(transition.payload.view.?title.orValue('')) ? transition.payload.view.title : inputs.title }}
         summary: ${{ transition.payload.view.summary }}
         primary: ${{ transition.payload.view.?primary.orValue('') }}
         files: ${{ transition.payload.view.?files.orValue({}) }}
@@ -139,6 +153,7 @@ state:
           ${{ jq(transition.payload.view,
           '. as $view | .kind | [{id:"respond",label:"Respond",feedback_mode:"required",continues_review:true}] +
           (if .=="final" then [{id:"merge",label:"Approve merge",feedback_mode:"forbidden"}]
+          elif .=="preview" then [{id:"verify",label:"Proceed to verification",feedback_mode:"forbidden"}]
           elif .=="completion" then [{id:"accept",feedback_mode:"forbidden",
           label:(if $view.has_children then "Accept Completion" else "Accept Completion (no changes)" end)}]
           elif .=="plan" then [{id:"proceed",label:"Proceed to implementation",feedback_mode:"required",
@@ -156,6 +171,9 @@ state:
       - to: plan_alignment
         when: outputs.reply.direction=='askme'
         payload: *display
+      - to: clean
+        when: outputs.reply.direction=='verify'
+        payload: {session: "${{ outputs.session }}", evidence: "${{ outputs.view.files }}"}
       - to: clean
         when: outputs.reply.direction in ['merge','accept'] && outputs.view.head!=context.git.hash
         payload: {session: "${{ outputs.session }}"}
@@ -253,14 +271,16 @@ state:
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
+        preview: *preview
         session: ${{ transition.payload.session }}
-        documents: ${{ jq([inputs.documents,states.owner.outputs.plan,states.owner.outputs.evidence],'add') }}
+        documents: ${{ jq([inputs.documents,states.owner.outputs.plan,transition.payload.?evidence.orValue(states.owner.outputs.evidence)],'add') }}
         prompt: |-
           Review the diff against the agreed scope. Remove only your own unrelated changes, preserve existing work and test it.
           Describe the result, lessons learned, omissions and anything done outside the plan.
           Carry forward relevant evidence. For a visible UI change, capture real screenshots of the changed behavior, including desktop and mobile where relevant.
       transitions:
       - *route_cell_work
+      - *route_preview
       - *route_snag
       - *route_implement
       - {to: remember, when: 'true', payload: {session: "${{ outputs.session }}"}}
@@ -293,8 +313,12 @@ state:
         documents: >-
           ${{ jq([inputs.documents,states.owner.outputs.plan,states.clean.outputs.evidence,
           {'c2/scope.json':{'kind':'value','name':'c2/scope.json','format':'json','value':states.owner.outputs.scope} },
-          state_output('cell_work','jobs',inputs.resume.?jobs.orValue({}))],
-          '.[4] as $jobs | (.[0:4]|add) + (if $jobs=={} then {} else
+          state_output('cell_work','jobs',inputs.resume.?jobs.orValue({})),state_output('decision','view',{})],
+          '.[4] as $jobs | .[5] as $view | (.[0:4]|add) +
+          (if $view.kind=="preview" and $view.conversation[-1].direction=="verify" then {"c2/preview.json":{kind:"value",name:"c2/preview.json",format:"json",
+          value:($view|{summary,review_id,revision})}} +
+          ($view.files|with_entries(.key="preview/"+.key | .value.name=.key)) else {} end) +
+          (if $jobs=={} then {} else
           {"c2/children.json":{kind:"value",name:"c2/children.json",format:"json",
           value:($jobs|map_values({job,status,merged_hash:.merge.merged_hash}))}} end)') }}
         prefix: review/
@@ -305,6 +329,7 @@ state:
           Independently review the complete diff against the original goals, the plan in {{ context.environment.op.inbox }}/plan/ if present,
           and code quality, completeness and tests. Write {{ context.environment.op.outbox }}/review/comments.yaml with a list of comments
           with file, start_line, end_line, level (goal, plan or quality) and comment. Use an empty list if there are no findings.
+          When present, compare the result with c2/preview.json and the examples in preview/. Respect settled choices and report concrete defects or risks.
           Check requested deliverables and visual evidence where applicable. Trace the real entry point with its normal defaults.
           For another cell's work, use c2/children.json to check delivery against the agreed behavior and how it integrates here.
           Identify specific gaps. Keep unrelated findings separate from acceptance of the delivery.
@@ -325,6 +350,7 @@ state:
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
+        preview: *preview
         reviewer: ${{ transition.payload.reviewer }}
         session: ${{ transition.payload.session }}
         scope: ${{ states.owner.outputs.scope }}
@@ -343,6 +369,7 @@ state:
           Refresh any affected screenshots and documents in {{ context.environment.op.outbox }}/evidence/.
       transitions:
       - *route_cell_work
+      - *route_preview
       - *route_snag
       - *route_implement
       - to: resolve_review
@@ -571,6 +598,7 @@ state:
       include: ./work.yaml
       inputs:
         agent: ${{ inputs.agent }}
+        preview: *preview
         session: ${{ transition.payload.session }}
         documents: ${{ transition.payload.?evidence.orValue({}) }}
         prompt: |-
@@ -579,6 +607,7 @@ state:
           Repair the work and test it. Report a snag if you need a decision.
       transitions:
       - *route_cell_work
+      - *route_preview
       - *route_snag
       - *route_implement
       - *route_clean

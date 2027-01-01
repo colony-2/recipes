@@ -264,6 +264,11 @@ as inline code or use a shareable repository URL.
   request AskMe. When supplied, read `plan/qa.md` in the inbox. A skipped
   choice remains open and free text may ask a question. Explain, revise or
   do the requested work as appropriate. Carry relevant files forward.
+- When the task offers `preview`, check the cell's listed change types. For
+  matching work, run focused checks and show the result early. Put current
+  screenshots, public signatures or example requests and responses in
+  `evidence/`. Answer questions directly and refresh examples after edits.
+  C2 starts cleanup and verification when the person proceeds.
 - For a snag, explain what you tried, the remaining obstacle and your recommended
   next step. Put shareable evidence in `evidence/`. The requester sees it.
 - Write the final summary in plain, concise English. Lead with the outcome

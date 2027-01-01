@@ -32,6 +32,10 @@ flowchart TD
     O -->|Plan| P[Read the checked plan]
     P -->|Respond| O
     P -->|Proceed to implementation| I[Same owner implements and tests]
+    I -->|Matching change| Preview[Show current examples and focused checks]
+    O -->|Matching change| Preview
+    Preview -->|Respond| O
+    Preview -->|Proceed to verification| R
     I -->|Completed work| R
     I -->|Dependency| N
     I -->|Needs direction| O
@@ -55,6 +59,7 @@ flowchart TD
     H -->|Start agreed work| C[Child implements selected plan]
     C -->|Dependency result| O
     O -->|Completed work| R[Clean, remember and review]
+    R -->|Material change to previewed behavior| Preview
     R -->|Follow-up for another cell| N
     O -->|Every five returns across activities| Progress{Making progress?}
     Progress -->|Yes| O
@@ -82,8 +87,8 @@ review, delivery and upgrades.
 ## Upgrading a running job
 
 A running job keeps its original recipe until you request a switch. For a
-Git-backed Adaptive5 job, start an answer, interview, brainstorm, plan, snag
-or final review comment with `/upgrade`. Continue with
+Git-backed Adaptive5 job, start an answer, interview, brainstorm, plan, snag,
+preview or final review comment with `/upgrade`. Continue with
 your feedback in the same comment, for example `/upgrade Compare latency too.`
 Use **Respond** or submit the requested interview. The next review
 offers the shown commit, the latest main at reply time or the current workflow.
@@ -132,6 +137,7 @@ The recipe's `desc` fields name the activities. They do not send messages.
 | `plan` | Show the checked `plan/index.md` and its supporting documents. |
 | `askme` | Generate questions only on an explicit request about the displayed plan. |
 | `continue` or `wait` | Continue unfinished work or wait for request IDs and existing job IDs. |
+| `preview` | Show the current change for feedback before cleanup, independent review and verification. |
 | `complete` | Check the work and present the result for completion or merge. |
 
 A plan or brainstorm needs its own current index. If it is missing, C2 gives
@@ -162,6 +168,47 @@ generation returns to the readable plan. Revised plans require a fresh request.
 For [question generation](questions.yaml), set `ask_model`, the `ask_api_key`
 secret and, for a compatible gateway, `ask_api_base_url`. Reading, discussing
 and implementing a plan work without those settings.
+
+## Preview changes before verification
+
+Set the non-secret JobDB cell configuration key `build_preview` to an array
+of change descriptions. Choose the entries that matter for this cell. For
+example, a cell that owns a UI and public interfaces could use the following
+JSON value.
+
+```json
+[
+  "Visible changes to the job list and review screens",
+  "Changes to the public Go API used by other cells",
+  "Changes to REST request or response formats"
+]
+```
+
+An absent key or `[]` keeps the usual flow. Use `["All implementation changes"]`
+to preview every implementation. To try it for a single job, add
+`--config-json '{"build_preview":["Visible UI changes"]}'` to `c2j submit`.
+A child job reads its own configuration.
+
+The [settings task](preview-settings/op.yaml) reads the list once when
+Adaptive5 starts. The owner sees it in the initial instructions and decides
+whether any entry applies to the actual change. The outcome description
+also carries the list for sessions resumed from negotiation or an upgrade.
+The categories are ordinary language. No file patterns or separate classifier
+are required.
+
+The owner runs focused checks and returns `preview` with a short summary and
+current examples under `$C2_OUTBOX/evidence/`. For example, capture the
+affected screen, show a Go signature and caller, or compare REST requests
+and responses. Include `evidence/index.md` to choose the opening document.
+Otherwise the first file by name opens. Explain any missing evidence.
+
+- **Respond** sends your words to the same owner. Questions keep the
+  preview open. Edits replace the examples in the next revision. You can
+  repeat this exchange without spending progress attempts.
+- **Proceed to verification** starts cleanup, independent review, rebase
+  and the usual checks. The reviewer can compare the work with the preview.
+  Material changes during repairs can reopen preview. Merging still needs
+  a separate **Approve merge** decision on the verified result.
 
 ## Documents and screenshots
 

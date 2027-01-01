@@ -5,6 +5,11 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Priority | Level | Files | Expected behavior |
 | --- | --- | --- | --- |
 | Critical | Integration | adaptive5.yaml, turn.yaml | The owner receives the original message verbatim. It answers, produces documents or completes work immediately without a classifier. |
+| Critical | Integration | preview-settings/op.yaml, work.yaml, turn.yaml | Cell preview rules reach the initial owner without changing the request. Missing and empty lists preserve ordinary outcomes. Malformed rules fail before implementation. |
+| Critical | Integration, Git | adaptive5.yaml, work.yaml, review.yaml | Preview edits replace old evidence. Questions keep current evidence. Repeated feedback resumes the same owner without triggering progress checks, cleanup or verification. |
+| Critical | Integration, Git | adaptive5.yaml | Only human progression starts ordinary review and verification after previews. Merge still requires separate human approval. |
+| High | Integration, Git | work.yaml, adaptive5.yaml | Material repairs can reopen preview with fresh evidence. Routine repairs can proceed directly to verification. |
+| High | Owner evaluation | turn.yaml, work.yaml | Preview configured UI and public interface changes with appropriate examples. Unrelated changes proceed normally. |
 | High | Integration | turn.yaml, ../../guides/WORKING_IN_C2.md | New owners receive cell guidance, job inspection commands and the C2 guide URL in session instructions. The guide stays out of the assignment and deliverables. |
 | High | Integration, Git | turn.yaml, discuss.yaml, cells.yaml | Owners discover job, cell and artifact paths outside conversational prompts, including after a negotiated child starts implementation. |
 | High | Integration | adaptive5.yaml, review.yaml | Brainstorm revisions replace previous files, show the current index and can finish or move into planning with feedback. |
