@@ -1,243 +1,33 @@
-# Template Reference Cheatsheet
+# Expressions used by the shared recipes
 
-## Quick Reference
-String fields support two expression systems:
-- CEL expressions use `${{ ... }}`.
-- Go string templates use `{{ ... }}`.
-
-## Syntax Patterns
-
-### CEL Expressions (`${{ ... }}`)
-```yaml
-# Multiple expressions in one string
-message: "Hello ${{ inputs.name }}, your order ${{ inputs.order_id }} is ready"
-url: "https://${{ inputs.domain }}/api/${{ inputs.version }}/users/${{ inputs.user_id }}"
-log: "[${{ scope.timestamp }}] User ${{ inputs.user_id }} performed ${{ inputs.action }}"
-
-# Mix static text with expressions
-subject: "[${{ inputs.priority }}] Order ${{ inputs.order_id }} Update"
-```
-
-### CEL Single Expression (Returns Raw Type)
-```yaml
-# Returns actual data type (not stringified)
-user_data: "${{ sequence.fetch.outputs.user }}"     # Returns map/object
-count: "${{ sequence.calc.outputs.total }}"         # Returns number
-is_valid: "${{ sequence.check.outputs.valid }}"     # Returns boolean
-```
-
-### Basic References
-```yaml
-# Input reference
-value: "{{ inputs.field_name }}"
-
-# Sequence node output (sibling within same sequence)
-value: "{{ sequence.node_id.outputs.field_name }}"
-
-# State output (previous states in state machine)
-value: "{{ states.state_id.outputs.field_name }}"
-
-# Scope metadata
-value: "{{ scope.execution_id }}"
-value: "{{ scope.timestamp }}"
-```
-
-### Nested Field Access
-```yaml
-# Deep object traversal
-value: "${{ sequence.fetch.outputs.body.items[0].name }}"
-value: "{{ states.validate.outputs.metadata.status }}"
-```
-
-### CEL Operations
-```yaml
-# String concatenation (old style - still works)
-url: "${{ inputs.base_url + \"/api/\" + inputs.version }}"
-
-# Arithmetic
-count: "${{ sequence.calc.outputs.value * 2 + 10 }}"
-
-# Type conversion (required for mixed types in CEL)
-result: "${{ double(sequence.node.outputs.int_value) * 3.14 }}"
-```
-
-### When Conditions (Pure CEL - No Delimiters)
-```yaml
-# Boolean conditions in 'when' clauses - NO `${{ }}` or `{{ }}`
-when: "sequence.validate.outputs.valid == true && sequence.transform.outputs.count > 0"
-when: "inputs.retry_count < inputs.max_retries"
-when: 'states.process.outputs.status == "success" || inputs.force == true'
-```
-
-### Go Templates (`{{ ... }}`)
-```yaml
-# Root context values are exposed as zero-arg functions:
-# inputs, sequence, states, scope, context
-message: "Cell {{ context.workflow.cell }} in project {{ context.workflow.project_id }}"
-summary: "{{ inputs.title }} -> {{ sequence.build.outputs.status }}"
-
-# Standalone simple paths can preserve scalar types
-sleep_completed: "{{ sequence.sleep_step.outputs.completed }}"  # bool
-exit_code: "{{ sequence.cmd.outputs.exit_code }}"               # number
-```
-
-## Scope Rules
-
-### Sequences
-- Can see: `inputs`, sibling nodes via `sequence.<node_id>`
-- Cannot see: Parent sequence internals, future nodes
-
-### State Machines
-- States can see: `inputs`, completed states via `states.<state_id>`
-- Transitions can see: Current state's sequence nodes if state is a sequence
-
-### Nested Scopes
-- Child sequences inherit parent's `inputs`
-- Child states in state machine can see parent's completed `states`
-- Scopes are isolated - cannot access siblings' internal nodes
-
-## Retry/Loop Tracking
-```yaml
-# Latest attempt (default)
-value: "{{ sequence.retry_node.outputs.result }}"
-
-# Previous runs stored in .runs array
-# Note: Accessing specific runs requires custom CEL functions
-value: "{{ sequence.retry_node.runs }}"  # Returns array of previous attempts
-```
-
-## Common Patterns
-
-### Sequence with Output Mapping
-```yaml
-sequence:
-  - id: fetch
-    op: http_get
-    inputs:
-      url: "{{ inputs.api_url }}"
-      
-  - id: process
-    op: transform
-    inputs:
-      data: "{{ sequence.fetch.outputs.body }}"  # Reference previous node
-      
-outputs:
-  result: "{{ sequence.process.outputs.transformed_data }}"
-  status: "{{ sequence.fetch.outputs.status }}"
-```
-
-### State Machine Transitions
-```yaml
-states:
-  initial:
-    to: validate
-    when: true
-  
-  validate:
-    op: validator
-    transitions:
-      - to: process
-        when: "states.validate.outputs.valid == true"  # Must use states context
-      
-  process:
-    sequence:
-      - id: transform
-        op: transformer
-        inputs:
-          # Interpolation works in inputs
-          message: "Processing item {{ inputs.item_id }} from batch {{ inputs.batch_id }}"
-    transitions:
-      - to: complete
-        when: "sequence.transform.outputs.success == true"  # Access sequence nodes
-```
-
-## Key Differences
-- **CEL Expressions**: `${{ ... }}` for CEL anywhere in strings
-- **Go Templates**: `{{ ... }}` for Go template rendering in strings
-- **Single CEL Expression**: One `${{ ... }}` alone returns raw type (map, number, bool)
-- **Single Simple Go Path**: One `{{ root.path }}` can also return scalar types (bool/number/string)
-- **When Conditions**: pure CEL expression string without delimiters
-- **Quote Handling**: Both `"` and `'` quotes work inside expressions
-- **No Dot Root**: Use `inputs.*`/`context.*` as functions, not `.inputs.*`/`.context.*`
-- **Shared Functions**: `funcregistry.Add*` helpers expose functions to both CEL and Go templates.
-
-## Type Conversion Functions
-- `double()` - Convert to float64
-- `int()` - Convert to int64
-- `string()` - Convert to string
-- `bool()` - Convert to boolean
-
-## JSON Helpers
-- `json_parse(str)` → map/list from a JSON string.
-- `jq(value, expr)` → evaluate jq against any value (empty → null, multiple → list).
-- `json_stringify(value)` → JSON string (CEL).
-- `to_json(value)` → JSON string (Go templates).
-- `string(map|list)` also JSON-encodes for interpolation.
+Choose the [scope](NODE_SCOPE_SPEC.md) first. Use a single CEL expression for a typed value, interpolation for a message and a bare CEL condition for `when`.
 
 ```yaml
-# Parse JSON string
-config: "${{ json_parse(inputs.config_json) }}"
-
-# Select fields with jq
-user_id: "${{ jq(inputs.payload, '.user.id') }}"
-tags: "${{ jq(inputs.payload, '.tags[]') }}"      # list when multiple
-maybe_email: "${{ jq(inputs.payload, 'empty') }}" # null when empty
-
-# For dynamic context, pass values as data and keep jq source static
-targets: "${{ jq(json_parse('{\"items\":' + json_stringify(inputs.items) + '}'), '.items | map(.target)') }}"
-
-# Emit JSON
-payload_json: "{{ inputs.payload | to_json }}"
-log_line: "Snapshot: {{ inputs.payload }}"         # string(map) uses JSON
+inputs:
+  files: ${{ inputs.?files.orValue({}) }}
+  title: "Check {{ inputs.title }}"
+  model: ${{ inputs.agent.?model.orValue('') }}
 ```
-
-
-## Important Notes
-1. **CEL in strings**: `"Text ${{ expr1 }} more ${{ expr2 }}"` → CEL substitution
-2. **Go template in strings**: `"Text {{ inputs.name }}"` → Go template rendering
-3. **Raw CEL types**: `"${{ single.expr }}"` → returns actual type (not stringified)
-4. **Simple Go scalar coercion**: `"{{ sequence.step.outputs.flag }}"` can return `bool`/`number`/`string`.
-5. **When Conditions**: no delimiters, pure CEL: `when: "inputs.count > 5"`
-6. **`outputs` Scope**: In state `transitions.when`, `outputs.*` means current state outputs. Elsewhere, use `sequence.*` / `states.*` prefixes.
-7. **Quote Escaping**: `${{ "string with }} inside" }}` and `${{ 'won''t fail' }}` both work
-8. **Validation**: All expressions validated at compile time
-
-## Transforming JSON
-
-`jq` remains available in the default c2j template function registry. It does not need a recipe-level extension-function import for normal recipe templates.
-
-Use either form:
 
 ```yaml
-name: "${{ jq(inputs.payload, '.user.name') }}"
-tags: "${{ inputs.payload.jq('.tags[]') }}"
+transitions:
+- to: inspect
+  when: has(outputs.result) && outputs.result.status=='stuck'
+- to: done
+  when: 'true'
 ```
 
-### Example
+Guard absent values with `has` or an optional lookup. Check a list's size before indexing. For an extension setting whose absence selects the manifest default, use [optional inputs](ops/EXTENSION_OPS_GUIDE.md).
 
-Keep jq programs static and pass recipe context as data:
+## JSON and types
 
-```yaml
-recipes: >-
-  ${{
-    jq(
-      json_parse(
-        '{"current_cell":' +
-        json_stringify(context.workflow.cell) +
-        ',"items":' +
-        json_stringify(inputs.items) +
-        '}'
-      ),
-      '. as $root | ($root.current_cell // "") as $cell | ($root.items // []) | map(select(.target_cell != $cell))'
-    )
-  }}
-```
+| Need | Expression |
+| --- | --- |
+| Parse command output | `json_parse(sequence.read.outputs.stdout)` |
+| Encode a value for a string field | `json_stringify(inputs.settings)` |
+| Select a nested field | `jq(inputs.payload, '.user.id')` |
+| Select a set of documents | `jq(inputs.files, 'with_entries(select(.key\|startswith("plan/")))')` |
+| Pass dynamic data to a static jq program | `jq([inputs.files, inputs.extra], '.[0]+.[1]')` |
+| Convert a number or boolean | `int(inputs.limit)`, `double(inputs.rate)`, `string(inputs.count)`, `bool(inputs.enabled)` |
 
-That avoids building jq source code with CEL string concatenation and keeps quoting predictable.
-
-### Functions
-
-- `json_parse(str)` turns JSON strings into maps/lists.
-- `json_stringify(value)` emits a JSON string from CEL.
-- `to_json(value)` emits a JSON string from Go templates.
-- `jq(value, expr)` returns `null` for empty output, a scalar for one output, and a list for multiple outputs.
+The [review builder](../recipes/adaptive5/review.yaml) stores multiline jq in a YAML block scalar under `vars` and passes the form as data. This keeps user text out of the program. Quote YAML scalar values containing ambiguous punctuation. For the full helper list and Go template syntax, see [c2j data and context](https://github.com/colony-2/c2j/blob/main/skills/c2j-recipes/references/data-context-artifacts.md).

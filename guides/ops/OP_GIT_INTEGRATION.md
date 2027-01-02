@@ -11,7 +11,7 @@ be marked `const`.
 | `squash` | `commit_message`, optional `author` and `base_hash` | Replaces local commits after the execution base with one commit, preserving the tree; returns `squashed_hash`. |
 | `merge` | Optional `upstream_repo` and `upstream_branch`, defaulting to the current repository and ref | Publishes the prepared HEAD by fast-forward; returns `merged_hash` and `target_branch`. |
 
-`rebase` shares the [thinpackrebase contract](OP_THINPACKREBASE.md), including
+`rebase` shares the [`thinpackrebase` contract](https://github.com/colony-2/c2j/blob/main/GUIDE-Git-Ops.md), including
 ancestry checks and fetching missing history. Its target must descend from the
 workspace base and initial commit. The recipe can resolve the current branch tip
 with `git ls-remote --exit-code` before supplying `target_base_hash`.
@@ -35,5 +35,18 @@ Adaptive5 returns diagnostics to the [repair path](../../recipes/adaptive5/retry
 A merge rejected because upstream advanced requires a new check of the target.
 
 For initial publication to an empty repository, skip the rebase. [Cell creation](../../recipes/create/initialize.yaml)
-uses [squashrebasemerge](OP_SQUASHREBASEMERGE.md) with the approved purpose
+uses `squashrebasemerge` with the approved purpose
 and requires an absent destination or a recognized previous publication.
+
+## Composite operations
+
+For an existing thin-pack workspace, `thinpackrebase` can take the selected landed commit as its target. For example, if the child exports a landed hash at the top level of its result, use
+
+```yaml
+- id: refresh
+  op: thinpackrebase
+  inputs:
+    target_base_hash: '${{ sequence.child.outputs.outputs.merged_hash }}'
+```
+
+The managed execution base and head supply the defaults. The [cell initializer](../../recipes/create/initialize.yaml) uses `squashrebasemerge` with a commit message and a single attempt to publish the approved starting tree. Inspect `target_branch` and `merged_hash` on success.

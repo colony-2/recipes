@@ -17,5 +17,5 @@ how to run the full build suite or a focused test.
 | Priority | Kind and dependencies | Files | Expected outcome |
 | --- | --- | --- | --- |
 | P0 | Unit, Git and local files | `guides/README.md`, `guides/ops/README.md`, `guides/self-improvement/README.md` | Authors can reach the current workflows, every operation guide and the full audit method without relying on removed reports. |
-| P0 | Unit, Git and local files | `recipes/adaptive5/turn.yaml`, `guides/WORKING_IN_C2.md` | The guide linked from the owner instructions remains available at its published path. |
-| P1 | Integration, pinned c2j | `docs/examples/tests/`, `docs/examples/recipes/` | The authoring examples run successfully using the documented command. |
+| P0 | Unit, Git and local files | `recipes/adaptive5/turn.yaml`, `runtime/README.md`, `guides/WORKING_IN_C2.md` | Current and pinned owners can find recipe guidance and upstream execution help. |
+| P1 | Integration, pinned c2j | `examples/authoring/tests/`, `examples/authoring/recipes/` | The authoring examples run successfully using the documented command. |

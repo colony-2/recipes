@@ -82,6 +82,5 @@ Read the [authoring guide](guides/RECIPE_AUTHORING_GUIDE.md),
 Use `c2j self` to confirm the cell, then submit local recipe YAML directly;
 there is no separate recipe registry/update step.
 
-The [authoring reference](docs/README.md) and [runnable examples](docs/content/examples/_index.md)
-cover c2j syntax. [Opt-in skill checks](recipes/smoke/) exercise the external
+Use [runtime guidance](runtime/README.md) for a job in progress. The [maintainer index](guides/README.md) links to [runnable examples](examples/authoring/README.md) and contracts. [Opt-in skill checks](recipes/smoke/) exercise the external
 skill runner. Use Git history for reports about earlier workflows.

@@ -30,8 +30,10 @@ those source files explicitly. No new runtime service is required.
 
 ## Written replies and cell discussions
 
-An ordinary **Respond** direction continues the review. An answer appends to
-the conversation with the same review ID. A material revision starts a fresh
+An ordinary **Respond** direction continues the review. The answer becomes
+the current `question`. Keep the exchange in history with the same review ID
+and increment the revision. When the final agent message equals the question,
+display it once. The proposal and delivery summary have independent lifetimes. A material revision starts a fresh
 decision. A direction with required feedback can carry an editable `draft`.
 Only the submitted text is sent. Keep edits separate by direction ID, even
 when two actions address the same cell. An intentionally emptied draft stays
@@ -46,7 +48,8 @@ can forbid feedback.
 Cell negotiations open a review after agreement or at the round limit.
 The target's summary is the question and the agreed plan is the primary
 document. Internal negotiation turns stay in the job story. An unresolved
-disagreement offers discussion only. Both roles can belong to root, so use
+disagreement permits discussion without launch. A clarification identifies
+the responding owner as `sender_cell`. Both roles can belong to root, so use
 direction IDs to distinguish them.
 
 In an Adaptive5 cell discussion, `request.sender_cell` identifies the cell
@@ -61,10 +64,14 @@ from the displayed direction. The response cannot override it. Historical
 attachments keep their producer keys and use per-turn names so a revision
 can reuse the original path.
 
+The **Update workflow** direction changes the running recipe while keeping
+the substantive decision open. It has no message recipient and forbids
+feedback. See [upgrade behavior](../recipes/adaptive5/README.md#upgrading-a-running-job).
+
 ## Adaptive5 plan alignment
 
 Show the summary and `plan/index.md` with **Respond**, **Proceed to
-implementation** and **Generate AskMe questions**. Proceed takes the current
+implementation**, **Generate AskMe questions** and **Update workflow**. Proceed takes the current
 plan straight to the owner for implementation and testing. Merge remains a
 separate decision. Only on request does the [review helper](../recipes/adaptive5/review.yaml)
 map AskMe options and dependencies to form settings on the same documents.

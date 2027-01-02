@@ -41,7 +41,7 @@ Do not substitute mocked model cases for real factual evaluation evidence. Nativ
 | ID | Priority | Level / dependencies | Filenames | Expected outcome |
 | --- | --- | --- | --- | --- |
 | B01 | Critical | Integration / N | `recipes/create/helpers/review.yaml` | Deterministic briefs remain available by default; missing credentials or provider configuration bypass inference immediately. |
-| B02 | Critical | Integration / R | `recipes/create/helpers/review.yaml`, `docs/data/op-catalog.yaml` | Enabled synthesis uses the existing published llm selector with configured non-Codex provider/model and response schema, without agent sessions or tool execution. |
+| B02 | Critical | Integration / R | `recipes/create/helpers/review.yaml`, `guides/ops/op-catalog.yaml` | Enabled synthesis uses the existing published llm selector with configured non-Codex provider/model and response schema, without agent sessions or tool execution. |
 | B03 | Critical | Integration / N | `recipes/create/helpers/review.yaml` | Valid cited synthesis produces visibly generated prose while preserving immutable critical facts, exact keys, statuses, and candidate identity. |
 | B04 | Critical | Integration / N | `recipes/create/helpers/review.yaml` | Malformed JSON, missing required fields, extra fields, incorrect types, unknown citations, or missing mandatory references cannot become rendered model prose. |
 | B05 | Critical | Integration / N | `recipes/create/helpers/review.yaml` | Invented prerequisites, altered statuses, contradictory candidate identities, and uncited substantive claims trigger rejection and bounded recovery. |

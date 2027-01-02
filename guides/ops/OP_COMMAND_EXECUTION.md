@@ -44,6 +44,6 @@ for durable references. Pass the relevant log to a repair task through
 its inbox. Keep control flow on typed results. A process exit and an
 operation’s reported outcome can differ.
 
-See [job inspection](../JOB_INSPECTION_PLAYBOOK.md) to retrieve an exact
+See [job inspection](https://github.com/colony-2/c2j/blob/main/skills/runtime/c2j-operations/references/inspection-and-recovery.md) to retrieve an exact
 attempt or [the upstream contract](https://github.com/colony-2/c2j/blob/main/GUIDE-Command-Failure-Diagnostics.md)
 for log capture limits.

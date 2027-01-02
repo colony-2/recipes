@@ -1,99 +1,20 @@
-# c2ops `llm2` Op
+# Structured replies with llm2
 
-Runs LLM inference with optional file context and tool execution; returns the model response plus tool/file metadata when used.
-
-This is the selector-backed replacement for the old `llm_inference2` op name.
-
-Use this selector form in recipes:
+Use `nix:github:colony-2/c2ops/published#llm2` for a single model call. Bind the configured provider, model and appropriate credentials per the [published manifest](https://github.com/colony-2/c2ops/blob/published/llm2/op.yaml).
 
 ```yaml
-op: nix:github:colony-2/c2ops/published#llm2
+- id: assess
+  op: nix:github:colony-2/c2ops/published#llm2
+  inputs:
+    default_provider: ${{ inputs.provider }}
+    default_model: ${{ inputs.model }}
+    prompt: ${{ inputs.prompt }}
+    response_schema:
+      type: object
+      required: [summary]
+      additionalProperties: false
+      properties:
+        summary: {type: string}
 ```
 
-This repo uses c2ops selectors at `@main` so recipes automatically pick up c2ops fixes. Mock the exact `@main` selector path in deterministic tests.
-
-## Input Structure
-
-```json
-{
-  "default_provider": "openai",
-  "default_model": "gpt-4.1",
-  "api_keys": {
-    "openai": "optional"
-  },
-  "temperature": 0.2,
-  "max_tokens": 512,
-  "top_p": 1,
-  "stop_sequences": [],
-  "enable_sandbox": false,
-  "allowed_paths": [],
-  "restricted_paths": [],
-  "default_file_handling": "hybrid",
-  "max_file_context_size": 0,
-  "prompt": "Summarize the diff.",
-  "system_prompt": "Be concise.",
-  "response_schema": {},
-  "files": [
-    {
-      "path": "README.md",
-      "name": "README.md",
-      "content": "SGVsbG8=",
-      "mime_type": "text/markdown",
-      "type": "markdown",
-      "metadata": {}
-    }
-  ],
-  "file_handling": "hybrid",
-  "tools": [
-    {
-      "name": "read_file",
-      "description": "Read a file from disk.",
-      "parameters": {}
-    }
-  ],
-  "execute_tools": false,
-  "default_working_dir": "/path/to/repo",
-  "tool_working_dir": "/path/to/repo",
-  "enable_tool_execution": false,
-  "max_tool_rounds": 0,
-  "continue_on_tool_error": false,
-  "metadata": {}
-}
-```
-
-## Output Structure
-
-```json
-{
-  "response": "text or JSON string",
-  "model": "gpt-4.1",
-  "finish_reason": "stop",
-  "usage": {
-    "prompt_tokens": 100,
-    "completion_tokens": 200,
-    "total_tokens": 300
-  },
-  "tool_calls": [],
-  "tool_results": [],
-  "tool_execution_errors": [],
-  "tool_rounds_used": 0,
-  "files_written": [],
-  "files_read": [],
-  "files_deleted": [],
-  "execution_time_ms": 1234,
-  "provider_metadata": {},
-  "telemetry": {
-    "prompt_tokens": 100,
-    "completion_tokens": 200,
-    "total_tokens": 300
-  }
-}
-```
-
-### Structured responses
-
-When `response_schema` is provided, the op now enforces the schema and always returns `response` as a **stringified JSON object**. Recipe authors should wrap access with `json_parse`, e.g. `json_parse(sequence.assess_cell.outputs.response).cell_is_appropriate`. The raw model output is validated against the supplied schema (single-element schema arrays are unwrapped) and the op fails with a descriptive error if the shape does not match.
-
-## Test Mocks
-
-Selector-backed ops appear in node paths with the full selector. If a test matches by op name, the runtime op name is `extension_execution`.
+The structured `response` is a JSON string. With `response: '{"summary":"One change."}'`, use `${{ json_parse(sequence.assess.outputs.response).summary }}` to obtain `One change.`. Mock that string shape using the same selector in a deterministic test. A Codex turn has a [different response contract](OP_CODEX_EXEC.md).

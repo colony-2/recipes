@@ -9,6 +9,7 @@ input_schema:
     default_value: {}
     properties:
       session: {type: checkpoint, object_type: c2ops.codex.session/v1}
+      receiver: {type: checkpoint, object_type: c2ops.codex.session/v1}
   title: {type: string, default_value: ''}
   prompt: {type: string, required: true}
   username: {type: string, default_value: requester}
@@ -67,6 +68,16 @@ state:
           ${{ jq([inputs.documents,transition.payload.?documents.orValue({}),transition.payload.?evidence.orValue({})],'add') }}
         prompt: ${{ transition.payload.?prompt.orValue(inputs.request) }}
       transitions:
+      - to: checkpoint
+        when: outputs.response.outcome=='upgrade'
+        payload:
+          upgrade: true
+          point:
+            next: decision
+            session: ${{ outputs.session }}
+            view: ${{ outputs.view }}
+            plan: ${{ outputs.plan }}
+            scope: ${{ outputs.scope }}
       - to: plan_alignment
         when: outputs.response.outcome=='askme'
         payload: &display {session: "${{ outputs.session }}", view: "${{ outputs.view }}"}
@@ -112,6 +123,7 @@ state:
       inputs:
         agent: ${{ inputs.agent }}
         limit: ${{ inputs.job.negotiation_limit }}
+        resume: ${{ transition.payload.?resume.orValue({}) }}
         revision: ${{ inputs.resume.?revision.orValue('') }}
         files: ${{ transition.payload.files }}
         evidence: ${{ transition.payload.evidence }}
@@ -119,6 +131,17 @@ state:
         jobs: ${{ state_output('cell_work','jobs',inputs.resume.?jobs.orValue({})) }}
         session: ${{ transition.payload.session }}
       transitions:
+      - to: checkpoint
+        when: has(outputs.batch.resume)
+        payload:
+          upgrade: true
+          point:
+            next: cell_work
+            batch: ${{ outputs.batch }}
+            receiver: ${{ outputs.receiver }}
+            session: ${{ outputs.session }}
+            plan: *plan
+            scope: &scope ${{ state_output('owner','scope',inputs.resume.?scope.orValue([])) }}
       - to: decision
         when: outputs.response.outcome=='snag'
         payload:
@@ -181,7 +204,7 @@ state:
         when: outputs.reply.direction in ['done','accept']
         payload:
           summary: >-
-            ${{ jq(outputs.request,'[.question, (.conversation[]|select(.role=="agent")|.text)] | join("\n\n")') }}
+            ${{ outputs.view.?delivery_summary.orValue(outputs.request.question) }}
           files: >-
             ${{ jq(outputs.request,'.documents + ([.conversation[]|select(.role=="agent")|.attachments[]|{key:.name,value:.}]|from_entries)') }}
           kind: "${{ outputs.view.kind=='completion' ? 'implementation' : outputs.view.kind=='brainstorm' ? 'research' : 'explanation' }}"
@@ -199,12 +222,13 @@ state:
         payload:
           upgrade: ${{ outputs.upgrade }}
           point:
-            next: owner
+            next: "${{ outputs.upgrade && !nonempty(outputs.reply.feedback) ? 'decision' : 'owner' }}"
             session: ${{ outputs.session }}
             view: ${{ outputs.view }}
+            evidence: ${{ outputs.view.?evidence.orValue({}) }}
             feedback: ${{ outputs.reply.feedback }}
             plan: *plan
-            scope: ${{ state_output('owner','scope',[]) }}
+            scope: *scope
     plan_alignment:
       desc: Explore the plan with AskMe
       include: ./plan.yaml
@@ -229,7 +253,7 @@ state:
               plan/qa.md: {kind: value, name: plan/qa.md, format: text, value: "${{ outputs.qa }}"}
             view: ${{ outputs.view }}
             plan: ${{ outputs.view.files }}
-            scope: ${{ state_output('owner','scope',[]) }}
+            scope: *scope
     # A review reply and a transfer to a newer revision resume at the same boundary.
     checkpoint:
       desc: Resume from the last decision
@@ -244,6 +268,25 @@ state:
       - to: done
         when: has(outputs.completed.summary)
         payload: {completed: "${{ outputs.completed }}"}
+      - to: cell_work
+        when: outputs.point.next=='cell_work'
+        payload:
+          files: ${{ outputs.point.batch.files }}
+          evidence: ${{ outputs.point.batch.evidence }}
+          response: ${{ outputs.point.batch.response }}
+          session: ${{ outputs.point.session }}
+          resume: ${{ jq([outputs.point.batch.resume,outputs.point.receiver],'.[0]+{receiver:.[1]}') }}
+      - to: inspect_queue
+        when: outputs.point.next=='inspect_queue'
+        payload:
+          pending: ${{ outputs.point.queue.pending }}
+          result: ${{ outputs.point.queue.result }}
+          prior: ${{ outputs.point.queue.prior }}
+      - to: decision
+        when: outputs.point.next=='decision' && !nonempty(outputs.point.?switch.?comment.orValue(''))
+        payload:
+          session: ${{ outputs.point.session }}
+          view: ${{ outputs.point.view }}
       - to: owner
         when: 'true'
         payload:
@@ -273,7 +316,7 @@ state:
         agent: ${{ inputs.agent }}
         preview: *preview
         session: ${{ transition.payload.session }}
-        documents: ${{ jq([inputs.documents,states.owner.outputs.plan,transition.payload.?evidence.orValue(states.owner.outputs.evidence)],'add') }}
+        documents: ${{ jq([inputs.documents,state_output('owner','plan',inputs.resume.?plan.orValue({})),transition.payload.?evidence.orValue(state_output('owner','evidence',{}))],'add') }}
         prompt: |-
           Review the diff against the agreed scope. Remove only your own unrelated changes, preserve existing work and test it.
           Describe the result, lessons learned, omissions and anything done outside the plan.
@@ -311,8 +354,8 @@ state:
       inputs:
         agent: ${{ inputs.agent }}
         documents: >-
-          ${{ jq([inputs.documents,states.owner.outputs.plan,states.clean.outputs.evidence,
-          {'c2/scope.json':{'kind':'value','name':'c2/scope.json','format':'json','value':states.owner.outputs.scope} },
+          ${{ jq([inputs.documents,state_output('owner','plan',inputs.resume.?plan.orValue({})),state_output('clean','evidence',{}),
+          {'c2/scope.json':{'kind':'value','name':'c2/scope.json','format':'json','value':state_output('owner','scope',inputs.resume.?scope.orValue([]))} },
           state_output('cell_work','jobs',inputs.resume.?jobs.orValue({})),state_output('decision','view',{})],
           '.[4] as $jobs | .[5] as $view | (.[0:4]|add) +
           (if $view.kind=="preview" and $view.conversation[-1].direction=="verify" then {"c2/preview.json":{kind:"value",name:"c2/preview.json",format:"json",
@@ -353,8 +396,8 @@ state:
         preview: *preview
         reviewer: ${{ transition.payload.reviewer }}
         session: ${{ transition.payload.session }}
-        scope: ${{ states.owner.outputs.scope }}
-        documents: ${{ jq([states.review.outputs.files,states.clean.outputs.evidence],'add') }}
+        scope: *scope
+        documents: ${{ jq([states.review.outputs.files,state_output('clean','evidence',{})],'add') }}
         prompt: |-
           Read {{ context.environment.op.inbox }}/review/comments.yaml. The independent reviewer reported the following.
           {{ transition.payload.feedback }}
@@ -383,7 +426,7 @@ state:
       inputs:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.reviewer }}
-        documents: ${{ jq([states.address_review.outputs.review,states.address_review.outputs.evidence],'add') }}
+        documents: ${{ jq([states.address_review.outputs.review,state_output('address_review','evidence',{})],'add') }}
         prompt: |-
           Check the updated work and {{ context.environment.op.inbox }}/review/response.md against your review. Is the quality sufficient for verification?
           Consider the owner's counterevidence. Require changes only for a concrete remaining defect or material risk.
@@ -518,7 +561,7 @@ state:
         candidate: >-
           ${{ nonempty(context.git.hash) ? context.git.hash : context.git.execution.base_hash }}
         base: ${{ context.git.execution.base_hash }}
-        documents: ${{ jq([inputs.documents,states.owner.outputs.plan],'add') }}
+        documents: ${{ jq([inputs.documents,state_output('owner','plan',inputs.resume.?plan.orValue({}))],'add') }}
         settings: {kind: value, name: build-settings.json, format: json, value: {}}
       catch:
       - when: failure.kind!='cancellation'
@@ -544,7 +587,8 @@ state:
           session: ${{ states.upstream.outputs.session }}
           stage: verification
           issue: "Verification failed. Inspect the verify logs and fix the cause. {{ outputs.summary }}"
-          evidence: ${{ outputs.?artifact_refs.orValue({}) }}
+          # Platform hooks may each return a file named evidence.tar.gz.
+          evidence: ${{ jq(outputs.?artifact_refs.orValue({}),'with_entries(.value.name=.key)') }}
     retry:
       desc: Assess progress across recent activities
       include: ./retry.yaml
@@ -552,10 +596,24 @@ state:
         agent: ${{ inputs.agent }}
         limit: "${{ int(inputs.job.retry_limit)>0 ? int(inputs.job.retry_limit) : 5 }}"
         queue_limit: ${{ inputs.queue_limit }}
-        scope: ${{ state_output('owner','scope',[]) }}
+        scope: *scope
         previous: ${{ state_output('retry','progress',{}) }}
         resume: ${{ transition.payload }}
       transitions:
+      - to: checkpoint
+        when: outputs.upgrade
+        payload:
+          upgrade: true
+          point:
+            next: "${{ outputs.has_guidance ? 'owner' : 'decision' }}"
+            session: ${{ outputs.resume.session }}
+            view: >-
+              ${{ jq([outputs.view,outputs.resume],
+              '.[0]+{discussion:(.[1].discussion//[]),evidence:(.[1].evidence//{})}') }}
+            feedback: ${{ outputs.guidance }}
+            evidence: ${{ outputs.resume.?evidence.orValue({}) }}
+            plan: *plan
+            scope: *scope
       - to: done
         when: outputs.withdrawal!=null
         payload:
@@ -619,8 +677,8 @@ state:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.session }}
         documents: >-
-          ${{ jq([inputs.documents,states.owner.outputs.plan,
-          states.clean.outputs.evidence,states.address_review.outputs.evidence,state_output('address_issue','evidence',{}),
+          ${{ jq([inputs.documents,state_output('owner','plan',inputs.resume.?plan.orValue({})),
+          state_output('clean','evidence',{}),state_output('address_review','evidence',{}),state_output('address_issue','evidence',{}),
           state_output('categorize','evidence',{}),
           jq(transition.payload.?verification.orValue({}),
           'if length==0 then {} else {"verification/references.json":{kind:"value",name:"verification/references.json",format:"json",value:.}}+
@@ -668,7 +726,7 @@ state:
         revision: ${{ inputs.resume.?revision.orValue('') }}
         request: ${{ inputs.request }}
         original_request: ${{ inputs.job.original_request }}
-        report: ${{ states.decision.outputs.view.report }}
+        report: ${{ state_output('decision','view',inputs.resume.?view.orValue({})).report }}
         directory: ${{ inputs.directory }}
         required: ${{ inputs.required }}
         retry_limit: ${{ inputs.queue_limit }}
@@ -680,47 +738,67 @@ state:
         payload:
           stage: queue
           next: upstream
-          session: ${{ states.decision.outputs.session }}
+          session: ${{ state_output('decision','session',inputs.resume.?session.orValue({})) }}
           issue: ${{ outputs.result.summary }}
           evidence: ${{ outputs.result.?errors.orValue({}) }}
       - to: retry
         when: outputs.result.status=='changes'
         payload:
-          session: ${{ states.decision.outputs.session }}
+          session: ${{ state_output('decision','session',inputs.resume.?session.orValue({})) }}
           stage: queue
           issue: "The merge queue rejected this candidate. Inspect its receipt, fix the work and reverify. {{ outputs.result.summary }}"
           evidence: ${{ outputs.result.?errors.orValue({}) }}
       - to: inspect_queue
         when: outputs.result.status=='stuck'
+        payload: {pending: "${{ outputs.pending }}", result: "${{ outputs.result }}"}
       - to: done
         when: outputs.result.status=='passed'
         payload:
           summary: >-
-            ${{ jq([states.decision.outputs.request.question,outputs.result],
+            ${{ jq([state_output('decision','view',inputs.resume.?view.orValue({})),outputs.result],
             '.[1] as $r | (if $r.publication.merged_hash then
             "Merged "+$r.publication.merged_hash+" into "+$r.publication.target_branch+".\nPublication: "+($r.publish.status//"unconfirmed")+".\n"
-            else "" end)+($r.summary//"")+"\n\n"+.[0]') }}
+            else "" end)+($r.summary//"")+"\n\n"+(.[0].delivery_summary//.[0].summary)') }}
           delivery: ${{ outputs.result }}
-          files: ${{ states.decision.outputs.request.documents }}
+          files: ${{ state_output('decision','view',inputs.resume.?view.orValue({})).files }}
     inspect_queue:
       desc: Resolve uncertainty about the merge
       include: ./review.yaml
       inputs:
+        prior: ${{ transition.payload.?prior.orValue({}) }}
         title: Check the merge queue before continuing
         summary: |-
-          I can't confirm delivery of {{ states.merge_queue.outputs.result.changeid }} on {{ states.merge_queue.outputs.result.branch }}.
-          {{ states.merge_queue.outputs.result.summary }}
+          I can't confirm delivery of {{ transition.payload.result.changeid }} on {{ transition.payload.result.branch }}.
+          {{ transition.payload.result.summary }}
 
-          Inspect receiver {{ states.merge_queue.outputs.result.receiver.job_id }}. If it merged, recover publication there. Recheck the original receiver or enter its replacement job ID after restarting it. Neither option submits another merge.
+          Inspect receiver {{ transition.payload.result.receiver.job_id }}. If it merged, recover publication there. Recheck the original receiver or enter its replacement job ID after restarting it. Neither option submits another merge.
         directions:
         - {id: check, label: Check original receiver, feedback_mode: forbidden}
         - {id: restart, label: Check a restarted receiver, feedback_mode: required}
       transitions:
-      - {to: inspect_queue, when: "outputs.receipt.actor.kind!='human'"}
+      - to: inspect_queue
+        when: outputs.receipt.actor.kind!='human'
+        payload:
+          pending: ${{ state_output('merge_queue','pending',inputs.resume.?queue.?pending.orValue({})) }}
+          result: ${{ state_output('merge_queue','result',inputs.resume.?queue.?result.orValue({})) }}
+      - to: checkpoint
+        when: outputs.upgrade
+        payload:
+          upgrade: true
+          point:
+            next: inspect_queue
+            session: ${{ state_output('decision','session',inputs.resume.?session.orValue({})) }}
+            view: ${{ state_output('decision','view',inputs.resume.?view.orValue({})) }}
+            queue:
+              pending: ${{ state_output('merge_queue','pending',inputs.resume.?queue.?pending.orValue({})) }}
+              result: ${{ state_output('merge_queue','result',inputs.resume.?queue.?result.orValue({})) }}
+              prior: ${{ outputs.view }}
+            plan: *plan
+            scope: *scope
       - to: merge_queue
         when: 'true'
         payload:
-          pending: ${{ states.merge_queue.outputs.pending }}
+          pending: ${{ state_output('merge_queue','pending',inputs.resume.?queue.?pending.orValue({})) }}
           repair_job: >-
             ${{ outputs.reply.direction=='restart' ? outputs.reply.feedback : '' }}
     done:

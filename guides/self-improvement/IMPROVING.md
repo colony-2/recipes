@@ -66,7 +66,7 @@ and a healthy behavior that must remain possible. Useful examples are:
 
 - Rephrased blockers exhaust a bound; real candidate progress still continues.
 - Selected parent artifacts are retrievable; unrelated documents are not copied.
-- A review/consultation is read-only; implementation changes persist in its managed workspace.
+- Independent review and negotiation stay read-only. The same working owner can discuss a plan and implement it.
 - A child failure reaches the parent even while a goal remains open.
 - An investigation's valid report can complete without certifying the parent's product outcome.
 
@@ -84,7 +84,7 @@ verify hook runs the repository-wide CI checks before merge and returns failures
 for repair. Record the c2j version, recipe revision, commands, outcomes, and
 any genuinely unavailable coverage.
 Use [native testing](../NATIVE_RECIPE_TESTING.md) and the
-[case examples](../../docs/content/testing/c2j-test.md). A fixture that skips
+[case examples](../../examples/authoring/README.md). A fixture that skips
 the failed boundary can confirm a local branch while missing the original bug.
 
 ### Evaluate an owner decision

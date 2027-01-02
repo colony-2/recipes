@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 
-ROOTS = ('recipes', '.c2/recipes', 'docs/examples/recipes', 'examples/build-hooks')
+ROOTS = ('recipes', '.c2/recipes', 'examples/authoring/recipes', 'examples/build-hooks')
 PATTERNS = (
     r'''(?:^|[,{])\s*['"]?(?:[\w-]*timeout(?:[_-]?(?:seconds|ms|minutes))?|deadline(?:[_-]?seconds)?|max[_-](?:execution[_-])?time)['"]?\s*:''',
     r'\btimeout\s*=\s*[^,)\s]+',  # subprocess and other embedded call limits

@@ -20,8 +20,9 @@ and [behavior checks](../recipe-tests/adaptive5/statements.md).
   Avoid parallel status maps, synthetic tracking keys, large prompt payloads,
   and keyword rules for judgments the working agent can make.
 - Synthesize execution handoffs from settled decisions. Select necessary files
-  and retain producer references for retrieving more. Respect fresh phase
-  sessions and the distinction between read-only planning and writable implementation.
+  and retain producer references for retrieving more. Resume the working owner for
+  planning and implementation. Keep a reviewer independent. A progress report
+  uses a read-only branch of the working session.
 - Carry only the facts needed for the next decision. Child identity and outcome
   support waiting and recovery; accepted assignments and approvals authorize work;
   selected evidence references support assessment. Past activity alone does not

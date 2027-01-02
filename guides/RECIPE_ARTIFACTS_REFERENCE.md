@@ -1,41 +1,24 @@
-# Recipe Artifacts Reference
+# File handoffs in Recipes
 
-This guide explains how recipe writers can produce, reference, and move artifacts between steps, including the inbox/outbox directories and the special thin pack artifact.
+Select only what a later task or reader needs. A producer can emit many files. In [Adaptive5](../recipes/adaptive5/turn.yaml) the requested operation determines which files can leave the turn. [Work](../recipes/adaptive5/work.yaml) selects the relevant plan, brainstorm, evidence or result. [Review](../recipes/adaptive5/review.yaml) checks the selected files and summary together.
 
-## 1. What an Artifact Is
+## Outbox to inbox
 
-An artifact is a named blob (often a file) that flows from one step to another. Artifacts can be:
-- Emitted by an op.
-- Captured from the outbox directory.
-- Referenced by later nodes using templates.
-- Materialized into a step-local inbox directory before an op runs.
+The [artifact example](../examples/authoring/recipes/artifact-handoff.yaml) writes `reports/result.txt` to its outbox. A later command explicitly binds the file under a shorter name.
 
-## 2. Producing Artifacts
-
-### 2.1 From an Op
-Some ops emit artifacts as part of their outputs. These show up in templates under:
-`sequence.<node-id>.artifacts["name"]` (or `states.<state-id>.artifacts["name"]`).
-
-### 2.2 From the Outbox
-Every op execution gets an `outbox` directory:
-- Template path: `context.environment.op.outbox`
-- Any files created under this directory become artifacts automatically.
-- Artifact names are the file paths relative to the outbox (subdirectories included).
-
-Example:
 ```yaml
-- id: write_outbox
+- id: read_payload
   op: command_execution
+  artifacts:
+    result.txt: '${{ sequence.write_payload.artifacts["reports/result.txt"] }}'
   inputs:
-    working_directory: "{{ context.environment.op.outbox }}"
-    run: |
-      mkdir -p subdir
-      head -c 16 /dev/urandom > subdir/random.bin
+    working_directory: "{{ context.environment.op.inbox }}"
+    run: cat result.txt
 ```
 
-This produces an artifact named `subdir/random.bin`.
+In a state machine use `states.<name>.artifacts` for a completed producer. If a later task needs a specific inner artifact across a [container boundary](NODE_SCOPE_SPEC.md), export its reference through the container's `outputs`. For a child job, use its explicit outputs and exported artifact references. On a failed task also check the [failure diagnostics](ops/OP_COMMAND_EXECUTION.md#execution-diagnostics).
 
-### 2.3 From a recipe value
+## Value artifacts
 
 For computed JSON or text, bind a value source directly instead of starting a
 command just to write a file:
@@ -59,224 +42,17 @@ should carry small scalars and paths, not serialized documents.
 
 For a forwarded descriptor, supply `name` explicitly and pass it through the
 existing `artifact` / `artifact_map` parameters or document maps. Inline helpers
-may return these descriptors; standalone jobs persist explicit
-`outputs.artifact_refs` exports. Review `form.documents` also persists value
-sources. Temporary inbox files are not automatically archived for later story
-downloads. Use an outbox copy when a stored continuation handle is required.
+may return these descriptors. Standalone jobs persist explicit
+`outputs.artifact_refs` exports. The [review helper](REVIEW_V2.md) requires
+stored documents in `request.documents`. Write a file to the outbox and forward
+its stored reference when presenting it in a review. Temporary inbox files
+are not automatically archived for later story downloads.
 
 This requires c2j's [value-artifact capability](https://github.com/colony-2/c2j/blob/66cbded46995627f08c562092d98098f38404b4d/pkg/artifacts/guides/VALUES.md).
 Large resolved invocations use the runtime's
 attachment channel; ordinary job-input, declaration, and op-output limits remain.
 
-## 3. Consuming Artifacts
-
-### 3.1 Pass Artifact Keys in Inputs
-You can reference artifacts directly in inputs using templates.
-
-Example:
-```yaml
-- id: consume
-  op: test_consume_artifact
-  inputs:
-    artifact: "${{ sequence.emit.artifacts[\"foo\"] }}"
-```
-
-Use a single CEL expression (`${{ ... }}`) when passing artifact keys. This preserves the artifact-key type instead of coercing to text.
-
-This also applies to list-typed artifact-key inputs for ops that support them.
-
-`c2ops codex` note:
-- c2ops `codex` does not consume artifact-key skill sources.
-- Use `skills` refs (for example `github.com/acme/codex-platform-skills/.agents/skills@main`) to provide skill bundles.
-
-### 3.2 Materialize Artifacts into the Inbox
-Some ops (like `command_execution`) support an `artifacts:` block to materialize referenced artifacts on disk before the op runs.
-
-Rules:
-- `artifacts` is a sibling of `inputs`.
-- Values must resolve to artifact references.
-- Only ops that support inbox bindings may use `artifacts`.
-- Bindings are written to `context.environment.op.inbox` before the op executes.
-
-Example:
-```yaml
-- id: read_inbox
-  op: command_execution
-  inputs:
-    working_directory: "{{ context.environment.op.inbox }}"
-    run: "cat payload.txt"
-  artifacts:
-    payload.txt: "${{ sequence.write_outbox.artifacts[\"payload.txt\"] }}"
-```
-
-Binding name rules:
-- Must be a relative path, no `..` segments.
-- If the name ends with `/`, the artifact file name is appended.
-- Collisions or path escapes are errors.
-
-## 4. Crossing Scope Boundaries (Important)
-
-Artifacts are stored on the node that produced them. If an outer scope needs an inner artifact, export the artifact key through the container `outputs:` map.
-
-### 4.1 Inner Sequence -> Outer Scope
-
-```yaml
-- id: outer
-  sequence:
-    - id: build
-      sequence:
-        - id: write
-          op: command_execution
-          inputs:
-            working_directory: "{{ context.environment.op.outbox }}"
-            run: "printf 'hello' > payload.txt"
-      outputs:
-        payload_artifact: '${{ sequence.write.artifacts["payload.txt"] }}'
-    - id: consume
-      op: command_execution
-      inputs:
-        working_directory: "{{ context.environment.op.inbox }}"
-        run: "cat payload.txt"
-      artifacts:
-        payload.txt: '${{ sequence.build.outputs.payload_artifact }}'
-```
-
-### 4.2 Inner State Machine -> Outer Scope
-
-```yaml
-- id: flow
-  state:
-    initial: generate
-    states:
-      generate:
-        op: command_execution
-        inputs:
-          working_directory: "{{ context.environment.op.outbox }}"
-          run: "printf 'report' > report.txt"
-        transitions:
-          - to: done
-            when: true
-      done:
-        op: echo_activity
-        inputs:
-          message: done
-  outputs:
-    report_artifact: '${{ states.generate.artifacts["report.txt"] }}'
-
-- id: read_report
-  op: command_execution
-  inputs:
-    working_directory: "{{ context.environment.op.inbox }}"
-    run: "cat report.txt"
-  artifacts:
-    report.txt: '${{ sequence.flow.outputs.report_artifact }}'
-```
-
-### 4.3 Child Recipe -> Parent Recipe
-
-Use `recipe.run_and_get_result`, `recipe.await_result`, or `recipe.get_result`:
-- Child value outputs are under `sequence.<step-id>.outputs.outputs.*`.
-- Child job result artifacts are attached to the parent step artifacts
-  (`sequence.<step-id>.artifacts`).
-- Parent recipes cannot reference arbitrary intermediate artifacts from inside
-  the child recipe. Child node internals stay encapsulated by the child job.
-
-If a parent needs a diagnostic artifact from child work, the child recipe should
-make that artifact part of its job result contract. For example, the child can
-finish through a status/report step that writes the diagnostic artifact to its
-final outbox, or export the artifact key through a declared output when the
-downstream consumer accepts artifact references.
-
-```yaml
-- id: run_child
-  op: recipe.run_and_get_result
-  inputs:
-    name: child-artifact
-    inputs: {}
-    artifacts: []
-    git_ref: "{{ inputs.git_ref }}"
-
-- id: use_child_artifact
-  op: command_execution
-  inputs:
-    working_directory: "{{ context.environment.op.inbox }}"
-    run: "cat foo"
-  artifacts:
-    foo: '${{ sequence.run_child.artifacts["foo"] }}'
-
-outputs:
-  child_name: "{{ sequence.run_child.outputs.outputs.name }}"
-```
-
-## 5. Propagation and Template Access
-
-Artifacts are stored per node and are accessible in templates:
-- Sequence nodes: `sequence.<node-id>.artifacts`
-- State nodes: `states.<state-id>.artifacts`
-- Prior runs (retries/loops): `sequence.<node-id>.runs[].artifacts`
-
-Composite-node caveat:
-- For a `sequence`, the sequence-level artifacts are taken from the final executed child node.
-- For a `state` machine, the state-machine-level artifacts are taken from the final state.
-- If you need a specific inner artifact regardless of terminal path, export its key via the container `outputs:` map.
-
-Artifacts are preserved on failure if the op ran and produced them, which is helpful for debugging output (logs, partial files).
-
-## 6. Inbox and Outbox Paths
-
-The executor replaces sentinel values in templates at runtime:
-- `context.environment.op.inbox` -> per-op inbox directory
-- `context.environment.op.outbox` -> per-op outbox directory
-
-These are always local to the current task. The only way to move data between steps is by emitting artifacts and referencing them.
-
-## 7. Thin Pack Artifact (Git State)
-
-The git workspace controller uses a special artifact named:
-
-```
-__git_state_thin_pack__
-```
-
-Purpose:
-- Encodes git state so the next step can restore the workspace.
-- Automatically forwarded between tasks.
-
-Behavior:
-- It is not visible as a normal input artifact for ops.
-- If a step makes changes, a new thin pack is produced.
-- If no changes were made, the previous thin pack is passed through.
-- Diff artifacts (for example, `diff_from_parent.diff`) may also be produced.
-
-Recipe authors generally should not bind or inspect the thin pack directly; treat it as internal state propagation for git-backed recipes.
-
-## 8. Quick Reference Examples
-
-### Emit -> Consume by Key
-```yaml
-- id: emit
-  op: test_emit_artifact
-- id: consume
-  op: test_consume_artifact
-  inputs:
-    artifact: "${{ sequence.emit.artifacts[\"foo\"] }}"
-```
-
-### Outbox -> Inbox
-```yaml
-- id: write_outbox
-  op: command_execution
-  inputs:
-    working_directory: "{{ context.environment.op.outbox }}"
-    run: "printf 'hello inbox' > payload.txt"
-- id: read_inbox
-  op: command_execution
-  inputs:
-    working_directory: "{{ context.environment.op.inbox }}"
-    run: "cat payload.txt"
-  artifacts:
-    payload.txt: "${{ sequence.write_outbox.artifacts[\"payload.txt\"] }}"
-```
+For example, the owner receives the outstanding decision as `c2/decision.json` and human corrections as `c2/scope.json`. A [plan interview](../recipes/adaptive5/plan.yaml) delivers the readable Q&A as `plan/qa.md`.
 
 ## Submit and bind files
 
@@ -295,3 +71,9 @@ artifacts:
 Inspect the exported names before forwarding a whole set. Prefer individual
 bindings when a reviewer needs only selected documents. See [document selection](../recipes/adaptive5/README.md#documents-and-screenshots)
 for the current build.
+
+## Choosing what persists
+
+The [runnable handoff](../examples/authoring/recipes/artifact-handoff.yaml) writes a file, binds it into a later inbox and reads it back. For a map bound under `./`, each artifact's `name` determines its destination. If two platforms return `evidence.tar.gz`, use distinct public keys and stage the names with `jq(refs,'with_entries(.value.name=.key)')`. Keep the producer reference intact.
+
+Use [object checkpoints](https://github.com/colony-2/c2j/blob/main/GUIDE-Op-Object-Checkpoints.md) for opaque session state and the [managed workspace](https://github.com/colony-2/c2j/blob/main/GUIDE-Execution-Tracking.md) for repository changes. Static material distributed with a recipe can use [recipe resources](https://github.com/colony-2/c2j/blob/main/README.md#recipe-resources) where supported. These are distinct from documents created during the job. Read [task context](authoring/context.md) for path selection.

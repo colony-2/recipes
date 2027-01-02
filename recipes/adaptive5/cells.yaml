@@ -1,6 +1,11 @@
 schema_version: 2
 id: adaptive5-cells
 input_schema:
+  resume:
+    type: object
+    default_value: {}
+    properties:
+      receiver: {type: checkpoint, object_type: c2ops.codex.session/v1}
   agent: {type: object, default_value: {}}
   limit: {type: number, default_value: 3}
   revision: {type: string, default_value: ''}
@@ -10,6 +15,7 @@ input_schema:
   jobs: {type: object, required: true}
   session: {type: checkpoint, object_type: c2ops.codex.session/v1}
 inputs:
+  resume: ${{ inputs.resume }}
   agent: ${{ inputs.agent }}
   limit: ${{ inputs.limit }}
   files: ${{ inputs.files }}
@@ -22,6 +28,19 @@ inputs:
   ref: >-
     ${{ nonempty(inputs.revision) ? inputs.revision : context.recipe_source.?ref.orValue('main') }}
 vars:
+  feedback: |-
+    . as $s | .requests as $r |
+    ([$r.new[].id,$r.wait[]]|unique|map($s.jobs[.])) as $children |
+    [$children[]|select(.job and .status==null)|.job] as $started |
+    ([$children[]|select(.status)|.job//empty] +
+    [.observed[]|select(.status!="unavailable")|.job//empty]|unique) as $returned |
+    $r.correction // ([
+      (if $started!=[] then "Jobs started: "+($started|join(", "))+"." else empty end),
+      (if $returned!=[] then "Jobs returned: "+($returned|join(", "))+"." else empty end),
+      ($children[] | select(.status=="withdrawn" and .job==null) | "The proposal was withdrawn."),
+      (.observed|to_entries[] | if .value.status=="invalid" then .value.reason
+       elif .value.status=="unavailable" then "Job unavailable: "+.key+"." else empty end),
+      "Continue implementation."] | join(" "))
   record_child: |-
     . as [$jobs,$id,$status,$summary,$result] | $jobs |
     .[$id] += (if .[$id].creation then
@@ -151,14 +170,15 @@ state:
       - {to: next, when: 'true'}
     next:
       inputs:
-        requests: ${{ json_parse(states.read.outputs.stdout) }}
+        requests: ${{ inputs.resume.?requests.orValue(json_parse(states.read.outputs.stdout)) }}
         jobs: ${{ transition.payload.?jobs.orValue(inputs.jobs) }}
         observed: ${{ transition.payload.?observed.orValue(json_parse(states.read.outputs.stdout).invalid) }}
         waited: ${{ transition.payload.?waited.orValue(false) }}
-        scope: ${{ state_output('next','scope',[]) + transition.payload.?discussion.orValue([]) }}
+        scope: ${{ state_output('next','scope',inputs.resume.?scope.orValue([])) + transition.payload.?discussion.orValue([]) }}
       sequence: []
       outputs:
         jobs: ${{ inputs.jobs }}
+        requests: ${{ inputs.requests }}
         scope: ${{ inputs.scope }}
         pending: ${{ inputs.requests.new.filter(r,!(r.id in inputs.jobs)) }}
         wait: ${{ inputs.requests.wait.filter(id,!(id in inputs.jobs) || !has(inputs.jobs[id].status)) }}
@@ -173,9 +193,13 @@ state:
       desc: Agree on the work for a child job
       include: ./discuss.yaml
       inputs:
+        resume: >-
+          ${{ inputs.resume.?id.orValue('')==states.next.outputs.pending[0].id ?
+          jq([inputs.resume.discussion,inputs.resume.receiver,inputs.session],
+          '. as [$d,$receiver,$requester] | $d | .exchange += {receiver:$receiver,requester:$requester}') : {} }}
         # Only the operator sees sibling activity. No other proposals enter the target workspace.
         progress: >-
-          ${{ jq([json_parse(states.read.outputs.stdout),states.next.outputs],
+          ${{ jq([states.next.outputs.requests,states.next.outputs],
           '. as [$batch,$step] | $step.pending[0] as $current |
           if ($batch.new|length)<2 then "" else
           [$batch.new[] | select($step.jobs[.id].job) |
@@ -194,6 +218,7 @@ state:
           '. as [$files,$proposals,$r] | {($r.document):$proposals[$r.document]} +
           ($files|with_entries(select(.key|startswith($r.support))))') }}
       transitions:
+      - {to: paused, when: has(outputs.resume.exchange)}
       - {to: create, when: "outputs.send && states.next.outputs.pending[0].kind=='create'"}
       - {to: submit, when: outputs.send}
       - to: next
@@ -203,6 +228,8 @@ state:
           jobs: >-
             ${{ jq([states.next.outputs.jobs,states.next.outputs.pending[0].id,outputs.reason],
             '.[0] + {(.[1]):{status:"withdrawn",summary:.[2]} }') }}
+    paused:
+      sequence: []
     # A proposed cell has no workspace yet. Root's creation recipe owns
     # independent review, approval, registration and initialization.
     create:
@@ -308,6 +335,12 @@ state:
       inputs: {<<: *existing_job, return_when: terminal}
       transitions: [*record_job]
 outputs:
+  receiver: ${{ state_output('discuss','target_session',{}) }}
+  batch: >-
+    ${{ state_exists('paused') ? {
+    'files':inputs.files,'evidence':inputs.evidence,'response':inputs.response,
+    'resume':{'id':states.next.outputs.pending[0].id,'discussion':jq(states.discuss.outputs.resume,'del(.exchange.receiver,.exchange.requester)'),
+    'scope':states.next.outputs.scope,'requests':states.next.outputs.requests} } : {} }}
   scope: ${{ states.next.outputs.scope }}
   evidence: ${{ inputs.evidence }}
   session: ${{ state_output('discuss','requester_session',inputs.session) }}
@@ -318,7 +351,5 @@ outputs:
   progressed: >-
     ${{ states.next.outputs.waited || size(states.next.outputs.scope)>0 ||
     jq([inputs.jobs,states.next.outputs.jobs],'.[0] as $old | .[1] | to_entries | any(.value.job and .value!=$old[.key])') }}
-  feedback: |-
-    ${{ json_parse(states.read.outputs.stdout).?correction.orValue('Continue the assignment from this checkpoint. Inspect delivery receipts as needed and use normal dependencies. An existing request ID refers to its original attempt. To retry a cancelled creation, use a new ID.') }}
-    ${{ json_stringify(jq(states.next.outputs.jobs,'with_entries(.value|=if .creation then {job,status,creation,requested_creation,created_cells,initializations} else {job,status,merged_hash:.merge.merged_hash,target_branch:.merge.target_branch} end)')) }}
-    ${{ size(states.next.outputs.observed)>0 ? 'Existing jobs by requested ID. Verify delivery before proceeding. Any outcome other than completed leaves the prerequisite unresolved. ' + json_stringify(states.next.outputs.observed) : '' }}
+  # Keep delivery receipts in the journal. The owner inspects the jobs it needs.
+  feedback: ${{ jq(states.next.outputs,vars.feedback) }}

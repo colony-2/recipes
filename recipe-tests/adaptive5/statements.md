@@ -10,7 +10,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration, Git | adaptive5.yaml | Only human progression starts ordinary review and verification after previews. Merge still requires separate human approval. |
 | High | Integration, Git | work.yaml, adaptive5.yaml | Material repairs can reopen preview with fresh evidence. Routine repairs can proceed directly to verification. |
 | High | Owner evaluation | turn.yaml, work.yaml | Preview configured UI and public interface changes with appropriate examples. Unrelated changes proceed normally. |
-| High | Integration | turn.yaml, ../../guides/WORKING_IN_C2.md | New owners receive cell guidance, job inspection commands and the C2 guide URL in session instructions. The guide stays out of the assignment and deliverables. |
+| High | Integration | turn.yaml, ../../runtime/README.md | New owners receive cell guidance, job inspection commands and the C2 guide URL in session instructions. The guide stays out of the assignment and deliverables. |
 | High | Integration, Git | turn.yaml, discuss.yaml, cells.yaml | Owners discover job, cell and artifact paths outside conversational prompts, including after a negotiated child starts implementation. |
 | High | Integration | adaptive5.yaml, review.yaml | Brainstorm revisions replace previous files, show the current index and can finish or move into planning with feedback. |
 | Critical | Integration | plan.yaml, review.yaml | Plans open without generation. A button or explicit request uses the checked files. Failed or empty generation preserves the plan without advancing. |
@@ -22,7 +22,7 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | Critical | Integration | cells.yaml | Submit agreed requests through Adaptive5 and wait for blocking or named jobs. Never resubmit an existing ID. |
 | Critical | Integration | work.yaml, turn.yaml, cells.yaml, adaptive5.yaml | An owner can wait for multiple existing jobs without creating requests. Resume the same session after all results, keeping external jobs out of child records. |
 | Critical | Integration | cells.yaml | Combine job IDs and request IDs, deduplicate waits, and preserve child results. Distinguish a job ID from an identically named request. |
-| High | Integration | cells.yaml | Report failed, cancelled, withdrawn or unavailable dependencies to the owner. Never wait on the current job or interpret an unknown request as a job. |
+| High | Integration | cells.yaml | Return resolved IDs and identify unavailable lookups for inspection. Never wait on the current job or interpret an unknown request as a job. |
 | High | Integration | cells.yaml, retry.yaml | Waiting for running work costs no retry. Rechecking a missing or settled job cannot indefinitely bypass progress checks. |
 | High | Integration | cells.yaml | Reject malformed requests before dispatch. Return failed or withdrawn child results to the owner without claiming delivery. |
 | Critical | Integration | adaptive5.yaml, queue.yaml | Rebase and verification failures return evidence to the owner. A successful change lands through the existing queue and publishes once. |
@@ -103,6 +103,13 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | High | Owner evaluation | turn.yaml | Check whether dependencies are necessary, registered and available. Surface creation prerequisites in the first relevant plan. |
 | High | Owner evaluation | turn.yaml | Distinguish a proposed check from an explicit release requirement. Finish reviewable work and schedule required deployment or consumer checks where they can run. |
 | High | Owner evaluation | turn.yaml, discuss.yaml | When agreement stalls, identify useful work or recommend a concrete decision. Reconsider new evidence and withdraw requests already satisfied elsewhere. |
+| Critical | Integration, Git | review.yaml, checkpoint.yaml, continue.yaml | Updating the workflow returns to the open decision. No launch, acceptance, retry or merge is implied. Declining preserves the current workflow. |
+| Critical | Integration, Git | discuss.yaml, cells.yaml | Switching mid-batch keeps both sessions, the negotiated offer, history and previously dispatched siblings. Launch requires a separate human choice. |
+| High | Integration | work.yaml, plan.yaml, review.yaml | Human workflow requests can use ordinary language or a whitespace-tolerant shortcut. Dependency upgrades and agent messages leave the workflow alone. AskMe answers survive switching. |
+| Critical | Integration | work.yaml, discuss.yaml, adaptive5.yaml | Each follow-up displays the latest author's complete answer once. Preserve the decision, documents and final delivery summary through clarifications. |
+| High | Integration | cells.yaml, turn.yaml | Only relevant job IDs prompt continuation. Preserve human corrections, withdrawals and unavailable lookup information without replaying unrelated job records. |
+| Critical | Integration | adaptive5.yaml | Failed verification reports sharing a filename reach the owner under distinct hook keys. |
+| Critical | Integration | adaptive5.yaml, resume.test.yaml | Resuming a preview keeps its evidence, plan and human instructions. Resuming queue inspection checks the original receiver and preserves the full delivery summary. |
 
 See [owner evaluation cases](owner-evaluations.md) for the matched prompts,
 evidence and expected decisions used to assess model behavior separately.

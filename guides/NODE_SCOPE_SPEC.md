@@ -1,142 +1,28 @@
-# Node Scope Specification
+# Node scope in the shared recipes
 
-## Purpose
+Use this guide to decide where to resolve a value. The [c2j control flow reference](https://github.com/colony-2/c2j/blob/main/skills/c2j-recipes/references/control-flow.md) defines the engine behavior. See [expressions](TEMPLATE_REFERENCE_CHEATSHEET.md) for value syntax.
 
-Spell-out the scoping rules for recipe nodes (`op`, `sequence`, `state`) so recipe authors can reference inputs/outputs predictably when composing workflows.
+| Where you are | Available values | Example |
+| --- | --- | --- |
+| Sequence step | Container inputs, earlier steps and their artifacts | `sequence.child.outputs.message` |
+| State input mapping | Machine inputs, completed states and incoming transition payload | `states.next.outputs.pending[0]` |
+| Transition | Current state's exported `outputs`, enclosing machine inputs and previously completed states | `outputs.response.outcome=='wait'` |
+| Container output mapping | Values exported by that container's children | `states.done.outputs.summary` |
 
-## Node Types
+## Sequence
 
-- `op`: single activity or inline op.
-- `sequence`: ordered list of child nodes.
-- `state`: state machine composed of named states and transitions.
+In the [include example](../examples/authoring/recipes/include-parent.yaml), the included file receives `subject` explicitly. The enclosing sequence can read `sequence.child.outputs.message` because the [child](../examples/authoring/recipes/include-child.yaml) exports `message`. A nested operation inside the child is private to it.
 
-Each node owns its scope; children inherit from the container but cannot see into sibling containers unless outputs are explicitly exported.
+## State machine
 
-## Scope Rules
+Use `initial` for a starting state or a list of conditional entry transitions. The [switch example](../examples/authoring/recipes/state-switch.yaml) chooses a destination from the current operation's `outputs.stdout`. A state may execute more than once. In a transition, reading the same state by name can select an earlier visit.
 
-### Sequence
+For optional history use `state_output('owner','plan',inputs.resume.?plan.orValue({}))`. It reads the last completed owner output or the saved checkpoint when the new revision has not run that state yet. See [Adaptive5](../recipes/adaptive5/adaptive5.yaml).
 
-*Children can access:*
-- `inputs` passed to the sequence.
-- Sibling outputs via `sequence.<node-id>.outputs.*`.
-- Sibling artifacts via `sequence.<node-id>.artifacts["name"]`.
-- Outputs defined on the sequence itself (`outputs:` block) once exported upward.
+## Nested containers
 
-*Example*
+A state implemented by a sequence has its own scope. Resolve references to its enclosing machine in the state's `inputs` mapping. Pass any needed incoming payload values through that mapping too. Export values needed by a transition from the state's `outputs`. A transition cannot assume the state's incoming `transition.payload` is still available.
 
-```yaml
-- id: normalize
-  sequence:
-    - id: fetch
-      op: http_get
-      inputs:
-        url: '{{ inputs.api_root }}/users'
-    - id: format
-      op: command_execution
-      inputs:
-        run: "echo '{{ sequence.fetch.outputs.body }}' | jq '.[] | .name'"
-  outputs:
-    users_body: '{{ sequence.fetch.outputs.body }}'
-```
+In [the negotiation](../recipes/adaptive5/discuss.yaml), `exchange` reads the current proposal and sessions into local inputs. The target and requester steps read those inputs. The state exports its outcome and both sessions. The transition then uses `outputs.outcome` to choose the next activity. In [cell coordination](../recipes/adaptive5/cells.yaml), the enclosing workflow reads the discussion's exported plan and decision to build the child request.
 
-### State Machine
-
-*Children can access:*
-- `inputs` passed to the state machine.
-- Previously completed states via `states.<state-id>.outputs.*`.
-- Previously completed states via `states.<state-id>.artifacts["name"]`.
-- In state `transitions.when`, `outputs.*` refers to the current state's outputs.
-
-For a state implemented as a sequence, resolve references to enclosing sibling
-states in that state's `inputs:` mapping. Its nested sequence consumes those
-explicit inputs; it does not automatically inherit the enclosing `states`
-namespace. Export any result needed outside the sequence through the state's
-`outputs:`.
-
-Transition expressions run in the enclosing state-machine scope: `inputs.*`
-refers to that machine's inputs, while `outputs.*` is the completed state's
-exported result. State-local inputs needed by a transition must be exported, or
-the transition can reference the original producing state directly when valid.
-
-`initial` supports either:
-- String shortcut: `initial: validate`
-- Transition object/list using the same `to` + `when` shape as regular `transitions`
-
-*Example*
-
-```yaml
-state:
-  initial:
-    - to: validate
-      when: true
-  states:
-    validate:
-      op: validator
-      transitions:
-        - to: process
-          when: 'states.validate.outputs.valid == true'
-    process:
-      op: handler
-      inputs:
-        payload: '{{ states.validate.outputs.cleaned }}'
-outputs:
-  final_status: '{{ states.process.outputs.status }}'
-```
-
-### Op
-
-`op` nodes receive whatever is mapped into `inputs` and can set outputs by returning values from the activity/inline op.
-
-## Mixing Node Types
-
-You can compose nodes by nesting sequences/state machines. Always export data you need outside the container:
-
-```yaml
-- id: pipeline
-  sequence:
-    - id: prepare
-      state:
-        initial: write_workspace
-        states:
-          write_workspace:
-            op: command_execution
-            inputs:
-              working_directory: "{{ context.environment.op.outbox }}"
-              run: "printf 'ready' > workspace.txt"
-            transitions:
-              - to: done
-                when: true
-          done:
-            op: echo_activity
-            inputs:
-              message: done
-        outputs:
-          workspace_artifact: '${{ states.write_workspace.artifacts["workspace.txt"] }}'
-    - id: summary
-      op: command_execution
-      inputs:
-        working_directory: "{{ context.environment.op.inbox }}"
-        run: "cat workspace.txt"
-      artifacts:
-        workspace.txt: '${{ sequence.prepare.outputs.workspace_artifact }}'
-  outputs:
-    workspace_artifact: '${{ sequence.prepare.outputs.workspace_artifact }}'
-```
-
-## Encapsulation Rules
-
-1. Each container defines its own scope (`sequence`, `state`).
-2. Children can reference siblings only via the container’s namespace (`sequence.<id>`, `states.<id>`).
-3. To share data with outer nodes, declare an `outputs:` map on the current container.
-4. Nesting requires importing context via `inputs` and exporting via `outputs` at each layer.
-5. For artifact keys, use raw CEL expressions (`${{ ... }}`) so the value remains an artifact key.
-
-## Quick Reference
-
-| Node type | Access to inputs | Access to siblings | Export mechanism |
-|-----------|------------------|--------------------|------------------|
-| `op`      | `inputs.*`       | N/A                | activity outputs + artifacts |
-| `sequence`| `inputs.*`       | `sequence.<id>.outputs.*`, `sequence.<id>.artifacts.*` | `outputs:` block |
-| `state`   | `inputs.*`       | `states.<id>.outputs.*`, `states.<id>.artifacts.*`   | `outputs:` block |
-
-Use this spec whenever you structure recipes that combine multiple node types, ensuring data flows remain explicit and predictable.
+Pass artifact references through the same boundaries. Bind only the selected references into the consuming operation. See [file handoff](RECIPE_ARTIFACTS_REFERENCE.md).

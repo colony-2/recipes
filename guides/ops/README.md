@@ -1,6 +1,6 @@
 # Ops Guide
 
-Use the [operation inventory](../../docs/data/op-catalog.yaml) to look up selectors and capabilities. The guides below cover each operation family.
+Use the [operation inventory](op-catalog.yaml) to look up selectors and capabilities. The guides below cover each operation family.
 
 ## Core Rule
 
@@ -41,12 +41,12 @@ Do not rely on ambient shell state, ad hoc temp files, or the assumption that on
 
 - `sleep`
   Use for explicit waits or retry backoff in orchestration flows.
-  Reference: [OP_SLEEP.md](OP_SLEEP.md)
+  For example, `{id: backoff, op: sleep, inputs: {duration: 5s}}`. For a job dependency use a result wait.
 
 - `rebase`, `squash`, `merge`
   Use separate steps to prepare, review, and publish a candidate. `thinpackrebase`
   and the composite `squashrebasemerge` remain available.
-  References: [OP_GIT_INTEGRATION.md](OP_GIT_INTEGRATION.md), [OP_THINPACKREBASE.md](OP_THINPACKREBASE.md), [OP_SQUASHREBASEMERGE.md](OP_SQUASHREBASEMERGE.md)
+  References: [OP_GIT_INTEGRATION.md](OP_GIT_INTEGRATION.md)
 
 - selector-based extension ops
   Use when the repo needs custom packaged behavior behind a stable op interface.
@@ -63,7 +63,10 @@ Do not rely on ambient shell state, ad hoc temp files, or the assumption that on
 - [Cell creation](../../recipes/create/helpers/README.md) uses a local renderer
   to prepare review summaries and evidence.
 
-## Selection Heuristics
+- [Rule gate example](../../examples/authoring/recipes/rule-gate.yaml) checks deterministic assertions. Its [scenario](../../examples/authoring/tests/rule-gate.scenario.md) mocks the extension.
+- [Release operations](../../recipes/go-release/ship.yaml) use pinned `go-build`, `release-pack`, `github-release` and `npm-publish` packages. See the [catalog](op-catalog.yaml) for their selectors.
+
+## Choosing an operation
 
 - Prefer a purpose-built op over `command_execution` when one exists.
 - Prefer c2ops `gha` or `gha-many` over rebuilding an existing workflow in shell.

@@ -11,6 +11,7 @@ There is no separate improvement recipe or document-selection classifier.
 | Work | Guidance |
 | --- | --- |
 | Any recipe bug fix, enhancement, or clarification | [General improvement guide](../RECIPE_IMPROVEMENT_GUIDE.md) and the [documentation map](../README.md). |
+| Explaining a single job | [Recipe debugging](../../runtime/skills/recipe-job-debugging/SKILL.md) and [c2j inspection](https://github.com/colony-2/c2j/blob/main/skills/runtime/c2j-operations/references/inspection-and-recovery.md). |
 | Investigating a cohort of jobs or recurring behavior | [Audit skill](../../.agents/skills/audit-recipe-jobs/SKILL.md) and [audit method](AUDITING.md). |
 | Turning observed gaps into selected changes | [Findings to implementation](IMPROVING.md). |
 | Understanding why earlier choices were made | [Historical background](BACKGROUND.md), then the relevant linked audit and assessment. |
@@ -34,7 +35,7 @@ its documentation paths as repository-relative: read them from the managed workt
 not relative to the installed copy. It is a repository skill that uses this cell's
 guides, not a standalone portable bundle for unrelated projects.
 
-For a planned improvement, use the read-only planning task to establish
+For a planned improvement, use the planning turn to establish
 the cohort, evidence and intended checks. The same Adaptive5 owner continues
 with the agreed plan and answers. Preserve evidence in the plan documents so
 a reviewer can follow the reasoning. If the request is only for an audit,

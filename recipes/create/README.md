@@ -64,7 +64,9 @@ stable request ID. Conflicts fail without initialization; a retry within the sam
 job reconciles the original registration. The deployment must separately authorize
 submission to the destination cell. Registration grants no submission authority.
 The cell name selects the workspace; the repository locator is an assertion against
-its registered identity.
+its registered identity. In [publication](publish.yaml) the workspace sets
+`cell` to the approved name, `repo` to the registered repository and
+`initial: empty` on `main`. See [c2j empty workspaces](https://github.com/colony-2/c2j/blob/main/GUIDE-Empty-Workspaces.md).
 
 The initialization child receives the exact approved purpose and approval artifact.
 It publishes through `squashrebasemerge` in empty-workspace mode, preserving the

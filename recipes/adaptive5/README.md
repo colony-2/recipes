@@ -86,18 +86,25 @@ review, delivery and upgrades.
 
 ## Upgrading a running job
 
-A running job keeps its original recipe until you request a switch. For a
-Git-backed Adaptive5 job, start an answer, interview, brainstorm, plan, snag,
-preview or final review comment with `/upgrade`. Continue with
-your feedback in the same comment, for example `/upgrade Compare latency too.`
-Use **Respond** or submit the requested interview. The next review
-offers the shown commit, the latest main at reply time or the current workflow.
+At an open decision choose **Update workflow** to switch recipes and return
+to that same decision. You can also ask the owner in ordinary language, for
+example “Use the latest workflow for this job.” The owner can recognize this
+in replies to either cell. A dependency upgrade is ordinary work.
 
-[The checkpoint](checkpoint.yaml) checks the selected commit before passing
-control to [its continuation](continue.yaml). The same owner resumes at the
-next activity with the submitted answers, current files and child job IDs.
-Keeping the current workflow or failing the compatibility check continues
-locally. A failure after takeover stays with the new workflow.
+The legacy `/upgrade` shortcut still accepts surrounding whitespace. Include
+other instructions after it to pass them on once. AskMe retains one Submit
+action for the question tree. Use its comment to request a switch along with
+your answers. A switch alone never launches a proposal or approves a merge.
+It cannot interrupt a running operation or wake a job waiting on a dependency.
+
+The revision review offers the shown commit, the latest main at reply time
+or the current workflow. [The checkpoint](checkpoint.yaml) checks the
+selected commit before passing control to [its continuation](continue.yaml).
+A negotiation keeps both sessions, the open offer and dispatched siblings.
+A progress review keeps the working session. Queue recovery checks the same
+receiver and candidate. Declining or failing the compatibility check continues
+locally. Once takeover starts, any failure stays with the new workflow.
+Older pinned workflows retain their original ways of requesting a switch.
 
 For an Adaptive4 job, ask its owner to upgrade the workflow and continue the
 original work, then select a revision. Its [existing receiver address](../adaptive4/continue.yaml)
@@ -112,7 +119,7 @@ on Adaptive4. A workflow switch by itself never completes the assignment.
 
 [turn.yaml](turn.yaml) starts or resumes a session. New sessions receive shared
 instructions about cell ownership, saved work and C2's responsibilities, plus
-the URL of [Working in C2](../../guides/WORKING_IN_C2.md) for on-demand help.
+the URL of [Working on a C2 job](../../runtime/README.md) for on-demand help.
 The guide follows `main`. The running job's task and schema determine what it
 can do. Resuming a session keeps its original instructions.
 
@@ -135,6 +142,7 @@ The recipe's `desc` fields name the activities. They do not send messages.
 | `interview` or `snag` | Ask for a needed decision with a suggested course of action. |
 | `brainstorm` | Present the index and supporting documents. Respond to discuss or request work, or finish with **Done**. |
 | `plan` | Show the checked `plan/index.md` and its supporting documents. |
+| `upgrade` | Request a workflow switch on a human reply and keep the pending decision open. |
 | `askme` | Generate questions only on an explicit request about the displayed plan. |
 | `continue` or `wait` | Continue unfinished work or wait for request IDs and existing job IDs. |
 | `preview` | Show the current change for feedback before cleanup, independent review and verification. |
@@ -146,6 +154,11 @@ Only files from this attempt and its correction can make up the new document.
 An unanswered question or a second omission leaves **Respond** available.
 The working changes and feedback survive. The previous merge or plan decision
 cannot be accepted from this review. A healthy turn takes no extra step.
+
+On a clarification the owner writes the entire current message. The previous
+exchange stays in history. The approved candidate and original delivery
+summary survive a change in explanation. In a cell discussion the owner
+answering the question becomes the current speaker.
 
 **Respond** can ask a question, adjust the plan or request work. The owner
 chooses the activity from the message. No separate classification turn runs.
@@ -221,7 +234,7 @@ put attachments under `result/` for both the answer review and final result.
 these files with the owner's question. Cleanup checks the evidence and captures
 real screenshots for visible changes, including desktop and mobile views when
 relevant. The owner checks the final candidate and puts current deliverables in
-`result/`. Only that selection goes into the published result. If a screenshot
+`result/`. A clarification can add a new result document without replacing a selected file. If a screenshot
 or requested file is missing, the owner should say so.
 
 ### Local links
@@ -259,7 +272,8 @@ The owner can return this from any work turn.
 Use `job_ids` for existing jobs in the same tenant and `ids` for this job's
 cell requests. Both lists can be used together. C2 starts any approved requests,
 checks each distinct job and waits for all outstanding results through JobDB.
-The same owner resumes with the outcomes. No new proposal, job or review is
+The same owner resumes with the relevant job IDs, inspects the results
+and continues toward the requested outcome. C2 retains receipts internally. No new proposal, job or review is
 needed to wait. External jobs stay out of the child list.
 
 Check that each prerequisite was delivered. A failed, cancelled, withdrawn
@@ -403,8 +417,8 @@ approval before registration. The requesting owner needs no registration
 permission. The proposed cell needs no workspace during negotiation.
 
 Wait for successful initialization before proposing product work in the new
-cell. The owner gets the creation job ID, disposition, published revision and
-initialization records. A rejected proposal, failed publication or missing
+cell. The owner gets the creation job ID. Inspect its disposition, published
+revision and initialization records before relying on the cell. A rejected proposal, failed publication or missing
 revision leaves the dependency unresolved. Reuse the creation ID to check it.
 After cancellation the old ID still points to that attempt. A new ID can
 propose the same name for fresh Root review.

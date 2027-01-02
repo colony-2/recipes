@@ -23,7 +23,7 @@ def recipe_nodes(node):
 class RecipeStatus(unittest.TestCase):
     def test_no_progress_declarations(self):
         files = list(ROOT.glob("*.yaml")) + list(ROOT.glob("*.yml"))
-        for folder in ("recipes", ".c2/recipes", "examples/build-hooks", "docs/examples/recipes"):
+        for folder in ("recipes", ".c2/recipes", "examples/build-hooks", "examples/authoring/recipes"):
             files.extend(p for p in (ROOT / folder).rglob("*") if p.suffix in (".yaml", ".yml"))
         for path in sorted(files):
             with self.subTest(recipe=path.relative_to(ROOT)):

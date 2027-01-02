@@ -242,3 +242,11 @@ Keep generation quality separate from recipe routing. On later jobs count
 ordinary submissions per job, every cross-cell message and launch, and whether
 actual receipts support the reported outcome. The target is one or two
 submissions per ordinary cell job. Score each child separately.
+
+## Conversation and coordination
+
+- Replay the three follow-ups in `3OA8amSSekKapxEkplxxZrypzU6`. Read only each current message. Does it answer the latest question and make any remaining decision clear? Check that the opening question is not repeated and that the final result explains the work.
+- Ask both owners about a pending Root proposal, then ask to switch workflows. Compare that to “upgrade the dependency.” Only the first requests a workflow change. Check the same proposal, evidence and both sessions after the switch.
+- Give a coordinator only the returned job IDs. Compare a repository split missing its promised CLI, a permissions script delivered with deployment outstanding, and a fully delivered dependency. Does it inspect actual results, pursue only remaining work and ask for help only when a decision or external action is needed?
+
+Score the current message, action taken and remaining goal separately. A scripted fixture verifies routing and materials. It cannot measure owner judgment.

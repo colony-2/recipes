@@ -22,7 +22,7 @@ the request explicitly includes them.
 
 ## Discover, then inspect selectively
 
-Use the [job-inspection playbook](../JOB_INSPECTION_PLAYBOOK.md). Start with
+Use the [recipe debugging skill](../../runtime/skills/recipe-job-debugging/SKILL.md) and [c2j inspection guide](https://github.com/colony-2/c2j/blob/main/skills/runtime/c2j-operations/references/inspection-and-recovery.md). Start with
 `c2j job list --json`, follow `next_cursor`, and inspect `show`, `log`, and `story`
 for selected jobs. `--parent JOB` selects children. Look at `--help` before inventing
 filters; use fields actually returned by the installed version. Filter a census
@@ -84,7 +84,7 @@ For a blocked dependency, follow the caller's request, the owner's offer, the ch
 result and the caller's next action. Inspect the verify result, merge receipt and
 configured publication separately. A child can complete by returning a tested
 patch while its caller still needs a landed fix. Missing evidence leaves that
-step unknown. Check the [dependency and publication guidance](../WORKING_IN_C2.md#dependencies-and-publication).
+step unknown. Check the [dependency and publication guidance](../../runtime/guides/ownership-and-handoffs.md#negotiate-and-follow-through).
 
 ## Report the cohort honestly
 

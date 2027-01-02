@@ -32,57 +32,34 @@ the [Recipes verify hook](.c2/recipes/hooks/build/verify.yaml) runs the reposito
 checks. Its result includes `tests.log` and, on failure, `test-reports.tar.gz`.
 Consult [PURPOSE.md](PURPOSE.md) for the boundary with c2j and c2ops.
 
-## C2 Concepts
-c2 is used for completing tasks related to building and running software. c2 can be used to build anything from simple tools (a bash script) to complex cloud-run multi-component, multi-tenant services. c2 is responsible for creating, validating, debugging software. For projects that need to be run in a cloud provider, C2 is also responsible for , provisioning infrastructure, deploying code, upgrading software and systems and monitoring using tools like terraform and hyperscalers like AWS.
+Keep guides focused on maintained contracts. Store reports about individual jobs
+as artifacts. [Runtime guidance](runtime/README.md) belongs to agents doing the
+work. Keep authoring details in [guides](guides/README.md) and link to c2j for
+shared engine and worker behavior.
 
-c2 is designed to be an adaptive, extensible system that is built using the following primitives:
+Each operation gets its own paths. Use `context.environment.op` for process
+paths and pass files through artifact bindings. Export values across scope
+boundaries. In a transition use `outputs` for the current state and
+`states.<name>.outputs` for a completed state. Read the [operation guide](guides/ops/README.md)
+for schema decoding and child waits.
 
-- actor: any entity working to move a c2 project forward. an entity may be an llm-based agent, a human or some kind of external process.
-- project: a specific software initiative. May be an operationally complex SaaS service or a simple CLI tool. Each project is associated with a specific git repository (subcomponents, what c2 may be in other repositories).
-- cell: a responsibility boundary encompassing the entire repository in which a job operates. Cells decompose a software project into distinct components with separate repositories. A task's target directory does not redefine the cell. PURPOSE.md describes responsibilities, not which files belong to the cell, and need not comprehensively cover dependencies. Discover dependencies through the project's normal dependency system; c2j also lists cells we likely have influence over.
-- recipe: a recipe is a c2 workflow that will be completed in a durable way. a recipe is composed of ops (operations), sequences and state machines. Recipes are authored from yaml files and validated directly with `c2j submit --advanced-recipe-file ... --run --embed`. See guides/RECIPE_AUTHORING_GUIDE.md for the recommended authoring flow
-- op: an op or operation is the building block of a recipe. Ops are combined together to achieve arbitrary goals. Ops include things like consulting an llm, running a bash command, merging some git code into a repo, starting and/or consuming execution of other recipes, delegating to GitHub Actions workflows and having a coding agent build some code. Ops defined input and output structured types. See guides/ops/* for information about available ops, including guides/ops/OP_GITHUB_ACTIONS.md.
-- template: recipes support the use of CEL-based template expansion and referencing of both global context and specific op/state/sequence outputs in a recipe. (see )
-- job: a job is a specific execution of a recipe. Jobs can be triggered by tickets, other jobs or directly via the cli. The words job and workflow are often used interchangeably in c2. CLI direct execution is usually used for job authoring and debugging.
-- job story: a job story is the description of what happened in a job. it allows introspection of a job's execution both while it is running and upon completion. A story describes the sequence of steps the c2 engine took including state machine decisions, inputs and outputs at each step as well as any artifacts used
-- ticket: a ticket is a piece of work to be completed. a ticket may be created by a human or machine actor. tickets are always constrained to a single cell. Tickets automatically trigger an execution of a recipe. This is known as the primary job or workflow. The specific recipe triggered is either the value set on the cell or if no value set, the new ticket value set on the project
+## Cells and assignments
 
-## Cells: Purpose and Parameters
+Each cell owns its whole repository. A target directory focuses a task within it.
+A single commit belongs to one cell. Keep boundaries small enough for focused
+reviews and parallel work. C2 targets fewer than 10,000 lines per cell including
+scripts, tests and documentation. Assess ownership changes with the affected
+cells. Check the project's normal dependency system and existing cell owners.
 
-Cells are a fundamental concept in c2.  Each artifact/line of code/etc of a project must belong to one and only one cell. As a project grows in complexity, the cell count for a project increases. Over time cells are added, cells subdivide, cells merge and cells are removed. Cell size is targeted to <10000 lines of code including production code, scripts, documentation, tests, etc. Each cell has a responsibility boundary encompassing its whole repository. Use root PURPOSE.md when present and infer context when absent. Triage incoming work against those responsibilities; evaluate proposed ownership changes with affected cells. Cells serve several critical purposes:
-
-1. Keep context size manageable to maximize effectiveness of work being done by agents
-2. Create a natural checkpoint for broad-reaching changes, ensuring that architectural and design standards are maintained.
-3. Keep changeset size and compatibility rules standard.
-4. Provide a sandbox boundary to keep operations "in their lane", maintaining things like encapsulation.
-
-Commits to any repository are constrained to a single cell at a time. This is by design, allowing many tasks to be run in parallel while avoiding rebase thrashing of large changesets.
-
-## C2 workflows and state
-
-## Op Execution Context
-Operations are executed in a working directory that contains three subdirectories:
-- inbox: a location where any input artifacts are made available for the operation
-- outbox: a location where an operation can output files that will be included as part of the outcome of that operation
-- git: holds the cell/op specific git repository (see below for details)
-
-Ops are generally run in a sandbox environment where access to outside resources are limited.
-
-### Git Persistence
-Each cell encompasses its associated Git repository. A recipe running in that cell gets a local worktree rooted at the repository root. After each recipe op, C2 automatically persists repository changes as local commits. These changes are made available as thin packs as well as git diffs. (Thinpacks are effectively git changesets with a connected hash.) This git state is automatically propagated to later ops.
-
-A job is typically run in a given ref (e.g. the main branch). Until an op mutates the underlying codebase, the ref typically moves forward to stay up to date with the latest version of the underlying ref. Once an op makes changes to the git repository, a base commit is locked and the future commits are based on top of that. This git management is automatic and independent of the underlying repo for the project.
-
-Once a workflow is satisfied with a commit (through human and/or machine decisisions), ops can be used to rebase, squash merge, etc a commit back to the base repository. There are a number of template context variables available related to git commits (both global as well as op specific).
-
-### Artifacts
-
-In addition to git state, each op can work with artifacts. Artifacts are arbitrary additional files that are available in the system. Some ops declare specific input or output artifacts. Other ops use the built in inbox/outbox pattern. When an op recives a general artifact input, those files are automatically made available in the inbox directory for that op. When an op writes a file or files to an outbox, those files are automatically persisted as part of the output of that op.
+Use [c2j operations](https://github.com/colony-2/c2j/blob/main/skills/runtime/c2j-operations/SKILL.md)
+for job inspection, workspaces, worker setup, Git persistence and recovery.
+See [recipe handoffs](runtime/guides/ownership-and-handoffs.md) for the
+responsibilities of the requesting and receiving owners.
 
 ## C2J / C2 CLI
 Use `c2j` for local recipe authoring in this repo. The default validation loop is `c2j submit --advanced-recipe-file ... --run --embed`, which submits the local yaml directly and runs it in the embedded runtime. Use `c2j self` to confirm the current cell, `c2j list --self --embed` to find recent jobs, and `c2j run one --embed --job-id <id>` to continue a submitted job.
 
-Use `c2` only when you need server-managed tickets or remote workflow inspection. Do not use a separate recipe registry/update step for local recipe authoring; submit the recipe file with `c2j`.
+Use `c2` only when you need server-managed tickets or remote workflow inspection. Submit local recipe files directly with `c2j`. There is no registry update step.
 
 You should start any work by reviewing the existing recipe yaml files under `/src/recipes`, then use `guides/RECIPE_AUTHORING_GUIDE.md` and `guides/ops/README.md` to choose and validate the flow.
 

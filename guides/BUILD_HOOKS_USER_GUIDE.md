@@ -2,7 +2,7 @@
 
 Adaptive5 calls two repository-local recipes. Put each hook under
 `.c2/recipes/hooks/build/` in the **consuming cell**. The recipe resolves
-`cell://` against the active workspace. The [local hook guide](GUIDE-Local-Recipe-Hooks.md)
+`cell://` against the active workspace. The [local hook guide](https://github.com/colony-2/c2j/blob/main/GUIDE-Local-Recipe-Hooks.md)
 explains resolution, permissions and how to limit credentials to a hook.
 
 | Hook | When it runs | If absent |

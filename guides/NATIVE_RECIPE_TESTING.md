@@ -136,3 +136,9 @@ not only the existence of one expected filename. Include conflicting filenames
 and wrapped causes. Negative guard tests must satisfy unrelated guards, assert
 the actual rejection, and have a successful control; remove each guard in a
 temporary copy to confirm its corresponding test fails.
+
+## Choosing a fixture
+
+Start with the [authoring scenarios](../examples/authoring/README.md). For overlapping operation mocks, a matching node path and operation takes priority, followed by a path alone and then the operation alone. Declaration order resolves ties. Match a selector explicitly for an extension. See [native testing in c2j](https://github.com/colony-2/c2j/blob/main/GUIDE-Native-Recipe-Testing.md).
+
+A mocked `recipe_case` can test routing. To prove a worker can read staged resources, use an `integration_case` with a compatible c2j, isolated sources and a real command reading the files from a different checkout. An agent mock cannot establish skill discovery. Shared recipes currently run without resource declarations.

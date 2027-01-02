@@ -11,8 +11,16 @@ inputs:
   prior: ${{ inputs.?prior.orValue({}) }}
   questions: ${{ inputs.?questions.orValue([]) }}
   sender_cell: ${{ inputs.?sender_cell.orValue('') }}
-  upgrade: ${{ inputs.?allow_upgrade.orValue(true) }}
 vars:
+  # Keep the old shortcut at a message boundary, including rich-text spaces.
+  parse: |-
+    .receipt.actor.kind as $actor | .response |
+    "^(?:[[:space:]\u00a0]|&#x20;)*/upgrade(?:(?:[[:space:]\u00a0]|&#x20;)+|$)" as $prefix |
+    if $actor!="human" then {switch:false,reply:.}
+    elif .direction=="upgrade" then {switch:true,reply:.}
+    elif (.direction|IN("respond","send","ask_target","ask_requester","proceed","launch")) and (.feedback|test($prefix))
+    then {switch:true,reply:(.feedback |= sub($prefix;""))}
+    else {switch:false,reply:.} end
   # Translate AskMe's option IDs to review/v2 choices without choosing a subset.
   form: |-
     . as [$r,$docs,$questions] | [$r.directions[].id] as $actions |
@@ -28,10 +36,13 @@ vars:
         {id:("other"+($id[1:])),label:("Other — "+$q.text),control:"text",effect:"Your answer",
          applies_to:$actions,schema:{type:"string"},value:""}] else . end) |
     {title:$r.title,question:$docs.summary,revision:(($r.prior.revision//0)+1),documents:$docs.files,
-     conversation:($r.prior.conversation//[]),
+     conversation:(($r.prior.conversation//[]) + (if $r.prior.answered then
+       [{role:"agent",text:$docs.summary,attachments:[]}] else [] end)),
      feedback:{label:"Comment"},settings:.settings,
      directions:[$r.directions[] | {feedback_mode:"optional",allow_attachments:false,continues_review:false} + . +
-       (if .recipient_cell then {document_ids:($docs.files|keys)} else {} end)]} +
+       (if .recipient_cell then {document_ids:($docs.files|keys)} else {} end)] +
+       (if ($questions|length)>0 then [] else
+        [{id:"upgrade",label:"Update workflow",feedback_mode:"forbidden",allow_attachments:false,continues_review:true}] end)} +
     (if $r.sender_cell!="" then {sender_cell:$r.sender_cell} else {} end) +
     (if $r.prior.review_id then {review_id:$r.prior.review_id} else {} end) +
     (if $r.primary!="" then {overview_document_id:$r.primary} else {} end) +
@@ -42,7 +53,7 @@ sequence:
   inputs:
     agent: ${{ inputs.agent }}
     session: ${{ inputs.session }}
-    prefix: ${{ inputs.prefix }}
+    prefix: "${{ inputs.prior.?answered.orValue(false) ? 'result/' : inputs.prefix }}"
     summary: ${{ inputs.summary }}
     files: ${{ inputs.files }}
 - id: form
@@ -57,22 +68,17 @@ sequence:
 outputs:
   receipt: ${{ sequence.show.outputs.receipt }}
   session: ${{ sequence.documents.outputs.session }}
-  upgrade: >-
-    ${{ inputs.upgrade && sequence.show.outputs.response.direction in ['respond','send'] &&
-    sequence.show.outputs.receipt.actor.kind=='human' &&
-    sequence.show.outputs.response.feedback.matches('^/upgrade([[:space:]]|$)') }}
-  reply: >-
-    ${{ !inputs.upgrade || !(sequence.show.outputs.response.direction in ['respond','send']) ?
-    sequence.show.outputs.response : jq(sequence.show.outputs,
-    '. as $s | .response | if $s.receipt.actor.kind=="human" then .feedback |= sub("^/upgrade([[:space:]]+|$)";"") else . end') }}
+  upgrade: ${{ jq(sequence.show.outputs,vars.parse).switch }}
+  reply: ${{ jq(sequence.show.outputs,vars.parse).reply }}
   request: ${{ sequence.form.outputs.form.request }}
   # Carry only the decision and submitted exchange, never a second copy of the entire form.
   view: >-
-    ${{ jq([inputs.prior,sequence.form.outputs.form.request,sequence.show.outputs],
-    '. as [$v,$r,$s] | ($r.directions[] | select(.id==$s.response.direction)) as $d |
-    $v + {review_id:$r.review_id,revision:$r.revision,
+    ${{ jq([inputs.prior,sequence.form.outputs.form.request,sequence.show.outputs,jq(sequence.show.outputs,vars.parse)],
+    '. as [$v,$r,$s,$p] | ($r.directions[] | select(.id==$s.response.direction)) as $d |
+    ($v|del(.answered)) + {review_id:$r.review_id,revision:$r.revision,
     title:$r.title,summary:$r.question,files:$r.documents,
-    conversation:($r.conversation + [{role:"human",direction:$s.response.direction,
-    text:$s.response.feedback,settings:$s.response.settings,receipt:$s.receipt,attachments:$s.response.attachments}
+    conversation:($r.conversation + (if $p.switch and $p.reply.feedback=="" and ($s.response.settings|length)==0 then []
+    else [{role:"human",direction:$s.response.direction,
+    text:$p.reply.feedback,settings:$s.response.settings,receipt:$s.receipt,attachments:$s.response.attachments}
     + (if $d.recipient_cell then {recipient_cell:$d.recipient_cell,attachments:[$d.document_ids[] as $id |
-    $r.documents[$id] | .name=("sent-"+($r.revision|tostring)+"/"+$id)]} else {} end)])}') }}
+    $r.documents[$id] | .name=("sent-"+($r.revision|tostring)+"/"+$id)]} else {} end)] end))}') }}

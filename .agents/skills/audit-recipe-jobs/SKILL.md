@@ -20,7 +20,7 @@ the checkout, even when c2ops has installed a copy of this skill outside it.
 - For general recipe decisions and ownership, use `PURPOSE.md` and
   `guides/RECIPE_IMPROVEMENT_GUIDE.md`.
 - For cohort selection, job inspection, evidence, and coverage limits, read
-  `guides/self-improvement/AUDITING.md` and `guides/JOB_INSPECTION_PLAYBOOK.md`.
+  `guides/self-improvement/AUDITING.md` and `runtime/skills/recipe-job-debugging/SKILL.md`.
 - To turn findings into selected fixes and assess the result, read
   `guides/self-improvement/IMPROVING.md`.
 - For relevant previous decisions, consult `guides/self-improvement/BACKGROUND.md`.

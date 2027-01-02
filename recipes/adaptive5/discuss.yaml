@@ -3,6 +3,7 @@ id: adaptive5-discuss
 inputs:
   agent: ${{ inputs.agent }}
   owner: ${{ inputs.owner }}
+  resume: ${{ inputs.?resume.orValue({}) }}
   request: ${{ inputs.request }}
   progress: ${{ inputs.progress }}
   files: ${{ inputs.files }}
@@ -35,27 +36,35 @@ vars:
         draft:"Check the selected plan against the current checkout. Raise material conflicts before editing. Otherwise implement and test the plan."}
       end)] else [] end)
 state:
-  initial: exchange
+  initial:
+  - to: exchange
+    when: has(inputs.resume.reply)
+    payload:
+      target: ${{ inputs.resume.reply.target }}
+      text: ${{ inputs.resume.reply.text }}
+      prior: ${{ inputs.resume.reply.prior }}
+  - {to: present, when: has(inputs.resume.exchange)}
+  - {to: exchange, when: 'true'}
   states:
     exchange:
       inputs:
         target: ${{ transition.payload.?target.orValue(true) }}
         human: ${{ has(transition.payload.text) }}
         text: ${{ transition.payload.?text.orValue('') }}
-        files: ${{ state_output('exchange','files',inputs.files) }}
+        files: ${{ state_output('exchange','files',inputs.resume.?exchange.?files.orValue(inputs.files)) }}
         request: ${{ inputs.request }}
         source: ${{ inputs.source }}
         recipient: ${{ inputs.target }}
         agent: ${{ inputs.agent }}
         limit: ${{ inputs.limit }}
         round: >-
-          ${{ has(transition.payload.text) ? 0 : state_output('exchange','round',0) }}
-        receiver: ${{ state_output('exchange','receiver',{}) }}
-        requester: ${{ state_output('exchange','requester',inputs.owner) }}
-        offer: ${{ state_output('exchange','offer',{}) }}
-        last: ${{ state_output('exchange','summary','') }}
-        prior: ${{ transition.payload.?prior.orValue(state_output('exchange','prior',{})) }}
-        seen: ${{ state_output('exchange','seen',{}) }}
+          ${{ has(transition.payload.text) ? 0 : state_output('exchange','round',inputs.resume.?exchange.?round.orValue(0)) }}
+        receiver: ${{ state_output('exchange','receiver',inputs.resume.?exchange.?receiver.orValue({})) }}
+        requester: ${{ state_output('exchange','requester',inputs.resume.?exchange.?requester.orValue(inputs.owner)) }}
+        offer: ${{ state_output('exchange','offer',inputs.resume.?exchange.?offer.orValue({})) }}
+        last: ${{ state_output('exchange','summary',inputs.resume.?exchange.?summary.orValue('')) }}
+        prior: ${{ transition.payload.?prior.orValue(state_output('exchange','prior',inputs.resume.?exchange.?prior.orValue({}))) }}
+        seen: ${{ state_output('exchange','seen',inputs.resume.?exchange.?seen.orValue({})) }}
       sequence:
       - id: check
         when: 'inputs.target && !inputs.human'
@@ -96,8 +105,10 @@ state:
                   This appears first in the launch review. Otherwise return an empty string.
               outcome:
                 type: string
-                enum: [reply, plan, challenge]
+                enum: "${{ inputs.human ? ['reply','plan','challenge','upgrade'] : ['reply','plan','challenge'] }}"
                 description: >-
+                  Use upgrade only to switch the enclosing job's workflow at the person's request.
+                  In a direct reply write the entire current message, including any open decision.
                   Use plan with a complete outbox plan/index.md including acceptance checks. Use challenge to
                   challenge or retract a proposal. Use reply only for clarification that leaves the offer unchanged.
                   Record human constraints, including order of work and exclusions, in the plan.
@@ -136,8 +147,10 @@ state:
               outcome:
                 type: string
                 enum: >-
-                  ${{ ['reply','proposal','drop','challenge'] + (!inputs.human && has(inputs.offer.head) ? ['agree'] : []) }}
+                  ${{ ['reply','proposal','drop','challenge'] + (inputs.human ? ['upgrade'] : []) + (!inputs.human && has(inputs.offer.head) ? ['agree'] : []) }}
                 description: >-
+                  Use upgrade only to switch the enclosing job's workflow at the person's request.
+                  In a direct reply write the entire current message, including any open decision.
                   Agree only to a plan that meets the need as written. Reply to clarify without changing an
                   agreement. Use challenge to reopen negotiation if a problem remains.
                   For a changed request return proposal and replace {{ inputs.request.document }} with the full
@@ -227,7 +240,7 @@ state:
             $turn.files | with_entries(select(.key==$r.document or (.key|startswith($r.support))))
           elif $outcome=="plan" then
             ($files|with_entries(select(.key|startswith("requests/")))) + $turn.files
-          elif $outcome=="agree" or ($human and $outcome=="reply") then $files
+          elif $outcome=="agree" or ($human and ($outcome|IN("reply","upgrade"))) then $files
           else $files|with_entries(select(.key|startswith("plan/")|not)) end +
           (if $outcome=="agree" then {} else $turn.evidence end)
       outputs:
@@ -255,7 +268,7 @@ state:
           {'head':sequence.target.outputs.head,'summary':sequence.checked.outputs.summary,
           'departure':sequence.target.outputs.response.?departure.orValue('')} :
           (sequence[vars.op].outputs.response.outcome=='agree' ||
-          (inputs.human && sequence[vars.op].outputs.response.outcome=='reply') ? inputs.offer : {}) }}
+          (inputs.human && sequence[vars.op].outputs.response.outcome in ['reply','upgrade']) ? inputs.offer : {}) }}
         files: >-
           ${{ !sequence.?checked.outputs.valid.orValue(true) ?
           jq(inputs.files,'with_entries(select(.key|startswith("requests/")))') :
@@ -264,58 +277,88 @@ state:
           ${{ !inputs.human ? inputs.prior : jq([inputs.prior,vars.speaker,sequence[vars.op].outputs,inputs.request,
           sequence.?checked.outputs.orValue(null),vars.hold],vars.history) }}
       transitions:
-      - {to: dropped, when: "outputs.outcome=='drop'"}
-      - to: operator
-        when: outputs.outcome in ['agree','interview'] || outputs.unresolved || (outputs.human && outputs.outcome=='reply')
+      - to: present
+        when: outputs.outcome in ['agree','interview','drop','upgrade'] || outputs.unresolved || (outputs.human && outputs.outcome=='reply')
+        payload: {exchange: "${{ outputs }}"}
       - to: exchange
         when: 'true'
         payload: {target: "${{ !outputs.target }}"}
+    # Re-enter the same negotiation without asking either owner to repeat a turn.
+    present:
+      inputs:
+        exchange: ${{ transition.payload.?exchange.orValue(inputs.resume.?exchange.orValue({})) }}
+        restored: ${{ !has(transition.payload.exchange) }}
+      sequence: []
+      outputs:
+        exchange: ${{ inputs.exchange }}
+        restored: ${{ inputs.restored }}
+      transitions:
+      - {to: dropped, when: "outputs.exchange.outcome=='drop'"}
+      - {to: paused, when: "!outputs.restored && outputs.exchange.outcome=='upgrade'"}
+      - {to: operator, when: 'true'}
     operator:
       desc: Present the proposal and the owners’ conclusions
       include: ./review.yaml
       inputs:
-        allow_upgrade: false
         title: >-
           ${{ inputs.request.kind=='create' ? 'Proposed cell — '+inputs.request.cell :
           (inputs.source==inputs.target ? inputs.source : inputs.source+' and '+inputs.target)+' — '+inputs.request.title }}
-        sender_cell: ${{ inputs.target }}
+        sender_cell: >-
+          ${{ states.present.outputs.exchange.human && !states.present.outputs.exchange.target ? inputs.source : inputs.target }}
         summary: >-
-          ${{ states.exchange.outputs.human && states.exchange.outputs.outcome=='reply' && !has(states.exchange.outputs.offer.summary) ?
-          states.exchange.outputs.prior.summary :
-          inputs.progress + states.exchange.outputs.offer.?summary.orValue(states.exchange.outputs.summary) }}
-        files: ${{ states.exchange.outputs.files }}
+          ${{ states.present.outputs.exchange.human && states.present.outputs.exchange.outcome in ['reply','upgrade'] ?
+          states.present.outputs.exchange.summary :
+          inputs.progress + states.present.outputs.exchange.offer.?summary.orValue(states.present.outputs.exchange.summary) }}
+        files: ${{ states.present.outputs.exchange.files }}
         primary: >-
-          ${{ has(states.exchange.outputs.offer.head) ? 'plan/index.md' : inputs.request.document }}
-        prior: ${{ transition.payload.?prior.orValue(states.exchange.outputs.prior) }}
+          ${{ has(states.present.outputs.exchange.offer.head) ? 'plan/index.md' : inputs.request.document }}
+        prior: ${{ transition.payload.?prior.orValue(states.present.outputs.exchange.prior) }}
         directions: >-
-          ${{ jq([inputs.source,inputs.target,inputs.request,has(states.exchange.outputs.offer.head)],vars.actions) }}
+          ${{ jq([inputs.source,inputs.target,inputs.request,has(states.present.outputs.exchange.offer.head)],vars.actions) }}
       transitions:
       - to: operator
         when: outputs.receipt.actor.kind!='human'
         payload:
           prior: ${{ jq(outputs.view,'del(.conversation[-1])') }}
+      - to: paused
+        when: outputs.upgrade
+        payload:
+          prior: ${{ outputs.view }}
+          reply: >-
+            ${{ nonempty(outputs.reply.feedback) ?
+            {'target':outputs.reply.direction!='ask_requester','text':outputs.reply.feedback,'prior':outputs.view} : {} }}
       - to: launch
-        when: outputs.reply.direction=='launch' && has(states.exchange.outputs.offer.head)
+        when: outputs.reply.direction=='launch' && has(states.present.outputs.exchange.offer.head)
       - to: exchange
         when: 'true'
         payload:
           target: ${{ outputs.reply.direction=='ask_target' }}
           text: ${{ outputs.reply.feedback }}
           prior: ${{ outputs.view }}
+    paused:
+      inputs:
+        prior: ${{ transition.payload.?prior.orValue(states.present.outputs.exchange.prior) }}
+        reply: ${{ transition.payload.?reply.orValue({}) }}
+        exchange: ${{ states.present.outputs.exchange }}
+      sequence: []
+      outputs:
+        resume: >-
+          ${{ jq(inputs,'{exchange:(.exchange+{prior:.prior})} + (if .reply=={} then {} else {reply:.reply} end)') }}
     launch:
       sequence: []
     dropped:
       sequence: []
 outputs:
+  resume: ${{ state_output('paused','resume',{}) }}
   scope: >-
-    ${{ jq([state_exists('launch') ? states.operator.outputs.view : states.exchange.outputs.prior,inputs.request.id,
-    states.exchange.outputs.offer,states.exchange.outputs.seen],vars.decisions) }}
-  requester_session: ${{ states.exchange.outputs.requester }}
-  target_session: ${{ states.exchange.outputs.receiver }}
+    ${{ jq([state_exists('launch') ? states.operator.outputs.view : states.present.outputs.exchange.prior,inputs.request.id,
+    states.present.outputs.exchange.offer,states.present.outputs.exchange.seen],vars.decisions) }}
+  requester_session: ${{ states.present.outputs.exchange.requester }}
+  target_session: ${{ states.present.outputs.exchange.receiver }}
   send: ${{ state_exists('launch') }}
-  reason: ${{ states.exchange.outputs.offer.?summary.orValue(states.exchange.outputs.summary) }}
+  reason: ${{ states.present.outputs.exchange.offer.?summary.orValue(states.present.outputs.exchange.summary) }}
   prompt: ${{ state_output('operator','reply',{}).?feedback.orValue('') }}
-  head: ${{ states.exchange.outputs.offer.?head.orValue('') }}
-  plan: ${{ jq(states.exchange.outputs.files,'with_entries(select(.key|startswith("plan/")))') }}
-  files: ${{ jq(states.exchange.outputs.files,'with_entries(select(.key|startswith("plan/")|not))') }}
+  head: ${{ states.present.outputs.exchange.offer.?head.orValue('') }}
+  plan: ${{ jq(states.present.outputs.exchange.files,'with_entries(select(.key|startswith("plan/")))') }}
+  files: ${{ jq(states.present.outputs.exchange.files,'with_entries(select(.key|startswith("plan/")|not))') }}
   decision: ${{ state_output('operator','receipt',{}) }}

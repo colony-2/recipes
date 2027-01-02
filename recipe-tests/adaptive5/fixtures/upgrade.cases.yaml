@@ -21,7 +21,7 @@ cases:
     - &request
       node_path: adaptive5/decision/decision/adaptive5-review/show
       actor: {kind: human, id: Sam}
-      response: {direction: respond, feedback: /upgrade Consider latency., settings: {}, attachments: []}
+      response: {direction: respond, feedback: "  /upgrade\u00a0Consider latency.", settings: {}, attachments: []}
     - &choice
       node_path: adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/choose/upgrade-review/ask
       actor: {kind: human, id: Sam}
@@ -148,7 +148,7 @@ cases:
     - *request
     - *choice
     - <<: *done
-      response: {direction: respond, feedback: /upgrade Expand on mobile., settings: {}, attachments: []}
+      response: {direction: respond, feedback: "\t/upgrade&#x20;Expand on mobile.", settings: {}, attachments: []}
     - <<: *choice
       node_path: adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/takeover/adaptive5-continuation/work/adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/choose/upgrade-review/ask
     - <<: *done
@@ -178,3 +178,147 @@ cases:
       calls.exists(c,c.node_path.endsWith('/edit') && c.job_id==outputs.job &&
         c.inputs.inputs.prompt.contains('Expand on mobile.') && c.artifacts['brainstorm/index.md']=='Use push.' &&
         c.inputs.inputs.session==calls.filter(t,t.node_path.endsWith('/edit'))[1].outputs.session)
+- <<: *switch
+  id: update-does-not-answer-the-open-decision
+  mocks: {ops: [*settings, *submit, *wait, *first, *form, *revision, *links]}
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *request
+      response: {direction: upgrade, feedback: '', settings: {}, attachments: []}
+    - &switch_only
+      <<: *choice
+      response: {direction: shown, feedback: '', settings: {}, attachments: []}
+    - *done
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && size(reviews)==3 && outputs.received.summary=='Compare channels.' &&
+      reviews[2].form.request.question==reviews[0].form.request.question &&
+      reviews[2].form.request.review_id==reviews[0].form.request.review_id &&
+      reviews[2].form.request.documents==reviews[0].form.request.documents &&
+      reviews[2].form.request.conversation==[] && size(calls.filter(c,c.node_path.endsWith('/edit')))==1
+- <<: *switch
+  id: owner-recognizes-workflow-request
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *request
+      response: {direction: respond, feedback: 'Please switch this job to the current recipe. Keep push in scope.', settings: {}, attachments: []}
+    - *switch_only
+    - *done
+  mocks:
+    ops:
+    - *settings
+    - *submit
+    - *wait
+    - *first
+    - match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {outcome: upgrade, ids: [], summary: Push remains in scope.}}
+        artifacts: {}
+    - *form
+    - *revision
+    - *links
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && size(reviews)==3 && reviews[2].form.request.question=='Push remains in scope.' &&
+      reviews[2].form.request.conversation[0].text.endsWith('Keep push in scope.') &&
+      reviews[2].form.request.documents==reviews[0].form.request.documents &&
+      size(calls.filter(c,c.node_path.endsWith('/edit')))==2 &&
+      calls.filter(c,c.node_path.endsWith('/edit')).map(c,'upgrade' in c.inputs.inputs.output.schema.properties.outcome.enum)==[false,true]
+- <<: *switch
+  id: switch-mid-batch-keeps-both-owners-and-first-launch
+  runtime:
+    <<: *runtime
+    responses:
+    - &launch
+      node_path: adaptive5/cell_work/cell_work/adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
+      actor: {kind: human, id: Sam}
+      response: {direction: launch, feedback: Start the first job., settings: {}, attachments: []}
+    - <<: *launch
+      response: {direction: ask_target, feedback: Please upgrade this job to the latest workflow., settings: {}, attachments: []}
+    - *switch_only
+    - &resumed_offer
+      <<: *launch
+      node_path: adaptive5/checkpoint/checkpoint/adaptive5-checkpoint/takeover/adaptive5-continuation/work/adaptive5/cell_work/cell_work/adaptive5-cells/discuss/discuss/adaptive5-discuss/operator/operator/adaptive5-review/show
+      response: {direction: ask_requester, feedback: "Do we still need this?", settings: {}, attachments: []}
+    - <<: *resumed_offer
+      response: {direction: launch, feedback: Launch with the agreed scope., settings: {}, attachments: []}
+    - *done
+  mocks:
+    ops:
+    - *settings
+    - *submit
+    - *wait
+    - match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {outcome: continue, ids: [], summary: Two requests.}}
+        artifacts:
+          requests/first.md: |
+            ---
+            id: first
+            cell: root
+            type: feature
+            title: Save alerts
+            wait_for_result: false
+            ---
+            Keep a copy of alerts.
+          requests/second.md: |
+            ---
+            id: second
+            cell: root
+            type: feature
+            title: Route alerts
+            wait_for_result: false
+            ---
+            Route saved alerts.
+    - &offer
+      match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {outcome: plan, departure: '', summary: Proposal ready.}}
+        artifacts: {plan/index.md: Use the alerts API.}
+    - &agree
+      match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {outcome: agree, summary: This covers the request.}}
+        artifacts: {}
+    - {match: {op: recipes.run}, behavior: {mode: return, outputs: {job_ids: [saved]}}}
+    - *offer
+    - *agree
+    - match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {outcome: upgrade, departure: '', summary: The routing proposal remains open.}}
+        artifacts: {}
+    - match: *agent
+      behavior:
+        <<: *turn
+        outputs: {<<: *ok, response: {outcome: reply, summary: Yes. Saving alone cannot route alerts.}}
+        artifacts: {}
+    - {match: {op: recipes.run}, behavior: {mode: return, outputs: {job_ids: [routed]}}}
+    - *revised
+    - *form
+    - *revision
+    - *links
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && size(reviews)==6 &&
+      reviews[3].form.request.review_id==reviews[1].form.request.review_id &&
+      reviews[3].form.request.documents==reviews[1].form.request.documents &&
+      reviews[3].form.request.question=='The routing proposal remains open.' &&
+      reviews[4].form.request.question=='Yes. Saving alone cannot route alerts.' &&
+      calls.filter(c,c.op=='recipes.run').size()==3 &&
+      outputs.received.children.first.job=='saved' && outputs.received.children.second.job=='routed' &&
+      calls.filter(c,c.op=='recipes.run')[2].inputs.recipes[0].inputs.resume.session==
+        calls.filter(c,c.node_path.contains('/target/'))[2].outputs.session &&
+      calls.filter(c,c.node_path.contains('/requester/'))[2].inputs.inputs.session==
+        calls.filter(c,c.node_path.contains('/requester/'))[1].outputs.session &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('saved, routed') &&
+        c.artifacts['c2/scope.json'].contains('Start the first job.') && c.artifacts['c2/scope.json'].contains('Launch with the agreed scope.'))
