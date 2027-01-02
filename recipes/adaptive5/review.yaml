@@ -11,6 +11,7 @@ inputs:
   prior: ${{ inputs.?prior.orValue({}) }}
   questions: ${{ inputs.?questions.orValue([]) }}
   sender_cell: ${{ inputs.?sender_cell.orValue('') }}
+  recovery: ${{ inputs.?prior.?kind.orValue('')=='recovery' }}
 vars:
   # Keep the old shortcut at a message boundary, including rich-text spaces.
   parse: |-
@@ -18,7 +19,7 @@ vars:
     "^(?:[[:space:]\u00a0]|&#x20;)*/upgrade(?:(?:[[:space:]\u00a0]|&#x20;)+|$)" as $prefix |
     if $actor!="human" then {switch:false,reply:.}
     elif .direction=="upgrade" then {switch:true,reply:.}
-    elif (.direction|IN("respond","send","ask_target","ask_requester","proceed","launch")) and (.feedback|test($prefix))
+    elif (.direction|IN("respond","resume","send","ask_target","ask_requester","proceed","launch")) and (.feedback|test($prefix))
     then {switch:true,reply:(.feedback |= sub($prefix;""))}
     else {switch:false,reply:.} end
   # Translate AskMe's option IDs to review/v2 choices without choosing a subset.
@@ -35,7 +36,9 @@ vars:
           ($q.options | to_entries | map({label:.value.label,value:(.key|tostring)})) + [{label:"Other",value:"other"}])},
         {id:("other"+($id[1:])),label:("Other — "+$q.text),control:"text",effect:"Your answer",
          applies_to:$actions,schema:{type:"string"},value:""}] else . end) |
-    {title:$r.title,question:$docs.summary,revision:(($r.prior.revision//0)+1),documents:$docs.files,
+    {title:$r.title,question:(if $docs.valid==false then
+      "Recovery paused. The diagnostic could not be displayed. Resume the owner with guidance or choose Update workflow."
+      else $docs.summary end),revision:(($r.prior.revision//0)+1),documents:$docs.files,
      conversation:(($r.prior.conversation//[]) + (if $r.prior.answered then
        [{role:"agent",text:$docs.summary,attachments:[]}] else [] end)),
      feedback:{label:"Comment"},settings:.settings,
@@ -52,7 +55,9 @@ sequence:
   include: ./documents.yaml
   inputs:
     agent: ${{ inputs.agent }}
-    session: ${{ inputs.session }}
+    # A helper's explanation cannot start a correction in the owner's session.
+    session: "${{ inputs.recovery ? {} : inputs.session }}"
+    hold_on_error: ${{ inputs.recovery }}
     prefix: "${{ inputs.prior.?answered.orValue(false) ? 'result/' : inputs.prefix }}"
     summary: ${{ inputs.summary }}
     files: ${{ inputs.files }}
@@ -67,7 +72,7 @@ sequence:
     form: ${{ sequence.form.outputs.form }}
 outputs:
   receipt: ${{ sequence.show.outputs.receipt }}
-  session: ${{ sequence.documents.outputs.session }}
+  session: "${{ inputs.recovery ? inputs.session : sequence.documents.outputs.session }}"
   upgrade: ${{ jq(sequence.show.outputs,vars.parse).switch }}
   reply: ${{ jq(sequence.show.outputs,vars.parse).reply }}
   request: ${{ sequence.form.outputs.form.request }}

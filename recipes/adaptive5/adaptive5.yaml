@@ -65,8 +65,17 @@ state:
           ${{ jq([state_output('owner','scope',inputs.resume.?scope.orValue([])),transition.payload],
           '.[0]+(.[1].discussion//[])+(if .[1].message then [.[1].message] else [] end)') }}
         documents: >-
-          ${{ jq([inputs.documents,transition.payload.?documents.orValue({}),transition.payload.?evidence.orValue({})],'add') }}
+          ${{ jq([inputs.documents,transition.payload.?documents.orValue({}),transition.payload.?evidence.orValue({})],
+          'if .[2]["c2/recovery.json"] then .[1]+.[2] else add end') }}
         prompt: ${{ transition.payload.?prompt.orValue(inputs.request) }}
+      # Keep the incoming checkpoint on the recipe side. The helper gets no
+      # session, original inbox or authority to repeat a submission.
+      catch: &recover
+      - when: failure.kind!='cancellation' && (transition.to!='decision' || transition.payload.?view.?kind.orValue('')!='recovery')
+        to: recover
+        payload:
+          step: ${{ transition.payload }}
+          returning: ${{ transition.from=='recover' }}
       transitions:
       - to: checkpoint
         when: outputs.response.outcome=='upgrade'
@@ -130,6 +139,7 @@ state:
         response: ${{ transition.payload.response }}
         jobs: ${{ state_output('cell_work','jobs',inputs.resume.?jobs.orValue({})) }}
         session: ${{ transition.payload.session }}
+      catch: *recover
       transitions:
       - to: checkpoint
         when: has(outputs.batch.resume)
@@ -184,12 +194,16 @@ state:
           "Prepare the new cell request and its proposed PURPOSE.md for root review first. After initialization, continue the displayed plan in the agreed cell."
           else "Implement and test the displayed plan. Report any material conflict before proceeding." end)},
           {id:"askme",label:"Generate AskMe questions",feedback_mode:"forbidden"}]
+          elif .=="recovery" then [{id:"resume",label:"Resume owner",feedback_mode:"required",
+          draft:"Continue the original assignment. Check what was already done before resuming the interrupted work."},
+          {id:"stop",label:"Stop without merging",feedback_mode:"forbidden"}]
           elif .=="retry" then [{id:"stop",label:"Stop without merging",feedback_mode:"forbidden"}]
           elif .=="answer" or .=="brainstorm" then [{id:"done",label:"Done",feedback_mode:"forbidden"}]
           else [] end)') }}
+      catch: *recover
       transitions:
       - to: decision
-        when: outputs.receipt.actor.kind!='human' && outputs.reply.direction!='respond'
+        when: outputs.receipt.actor.kind!='human' && (outputs.reply.direction!='respond' || outputs.view.kind=='recovery')
         payload: *display
       - to: plan_alignment
         when: outputs.reply.direction=='askme'
@@ -236,6 +250,7 @@ state:
         agent: ${{ inputs.agent }}
         session: ${{ transition.payload.session }}
         view: ${{ transition.payload.view }}
+      catch: *recover
       transitions:
       - to: decision
         when: '!outputs.answered'
@@ -285,12 +300,12 @@ state:
       - to: decision
         when: outputs.point.next=='decision' && !nonempty(outputs.point.?switch.?comment.orValue(''))
         payload:
-          session: ${{ outputs.point.session }}
+          session: ${{ outputs.point.?session.orValue({}) }}
           view: ${{ outputs.point.view }}
       - to: owner
         when: 'true'
         payload:
-          session: ${{ outputs.point.session }}
+          session: ${{ outputs.point.?session.orValue({}) }}
           view: ${{ jq(outputs.point.?view.orValue({}),'del(.discussion)') }}
           discussion: ${{ outputs.point.?view.?discussion.orValue([]) }}
           evidence: ${{ outputs.point.?evidence.orValue({}) }}
@@ -321,6 +336,7 @@ state:
           Review the diff against the agreed scope. Remove only your own unrelated changes, preserve existing work and test it.
           Describe the result, lessons learned, omissions and anything done outside the plan.
           Carry forward relevant evidence. For a visible UI change, capture real screenshots of the changed behavior, including desktop and mobile where relevant.
+      catch: *recover
       transitions:
       - *route_cell_work
       - *route_preview
@@ -344,6 +360,7 @@ state:
           additionalProperties: false
           required: [summary]
           properties: {summary: {type: string, minLength: 1}}
+      catch: *recover
       transitions:
       - to: review
         when: 'true'
@@ -381,6 +398,7 @@ state:
           Check whether the existing pattern already handles it and whether the proposed fix disables the requested default.
           Preserve required safeguards. Report broader policy proposals separately. Summarize your assessment.
         schema: *summary
+      catch: *recover
       transitions:
       - to: address_review
         when: 'true'
@@ -410,6 +428,7 @@ state:
           Wait only for work needed to finish. C2 negotiates and asks the person before dispatch.
           Address warranted concerns and run relevant tests. Document your response, including any disagreements, in {{ context.environment.op.outbox }}/review/response.md.
           Refresh any affected screenshots and documents in {{ context.environment.op.outbox }}/evidence/.
+      catch: *recover
       transitions:
       - *route_cell_work
       - *route_preview
@@ -439,6 +458,7 @@ state:
           properties:
             outcome: {type: string, enum: [ready, changes]}
             summary: {type: string, minLength: 1}
+      catch: *recover
       transitions:
       - to: retry
         when: outputs.response.outcome=='changes'
@@ -477,6 +497,7 @@ state:
         size: ${{ sequence.measure.outputs.stdout }}
         # A small revision skips the cleanup turn that normally refreshes evidence.
         evidence: "${{ sequence.measure.outputs.stdout=='small' ? inputs.evidence : {} }}"
+      catch: *recover
       transitions:
       - to: clean
         when: outputs.size=='large'
@@ -498,6 +519,7 @@ state:
       outputs:
         session: ${{ inputs.session }}
         hash: ${{ sequence.head.outputs.stdout }}
+      catch: *recover
       transitions:
       - to: rebase
         when: 'true'
@@ -535,6 +557,7 @@ state:
           base=$(git rev-parse --verify "$BASE^{tree}")
           head=$(git rev-parse --verify 'HEAD^{tree}')
           if [ "$base" = "$head" ]; then printf unchanged; else printf changed; fi
+      catch: *recover
       transitions:
       - to: summarize
         when: outputs.stdout=='unchanged'
@@ -587,8 +610,7 @@ state:
           session: ${{ states.upstream.outputs.session }}
           stage: verification
           issue: "Verification failed. Inspect the verify logs and fix the cause. {{ outputs.summary }}"
-          # Platform hooks may each return a file named evidence.tar.gz.
-          evidence: ${{ jq(outputs.?artifact_refs.orValue({}),'with_entries(.value.name=.key)') }}
+          evidence: ${{ outputs.?artifact_refs.orValue({}) }}
     retry:
       desc: Assess progress across recent activities
       include: ./retry.yaml
@@ -599,6 +621,7 @@ state:
         scope: *scope
         previous: ${{ state_output('retry','progress',{}) }}
         resume: ${{ transition.payload }}
+      catch: *recover
       transitions:
       - to: checkpoint
         when: outputs.upgrade
@@ -663,6 +686,7 @@ state:
           {{ transition.payload.issue }}
           See the attached evidence in {{ context.environment.op.inbox }}/ and the failing task in c2j job log self --json.
           Repair the work and test it. Report a snag if you need a decision.
+      catch: *recover
       transitions:
       - *route_cell_work
       - *route_preview
@@ -703,6 +727,7 @@ state:
             summary: {type: string, minLength: 1}
             title: {type: string, minLength: 1}
             description: {type: string, minLength: 1}
+      catch: *recover
       transitions:
       - to: decision
         when: 'true'
@@ -719,6 +744,106 @@ state:
             head: ${{ context.git.hash }}
             files: ${{ outputs.files }}
             prefix: result/
+    recover:
+      desc: Repair the obstacle in an independent session
+      include: ./recovery.yaml
+      inputs:
+        agent: ${{ inputs.agent }}
+        preview: *preview
+        request: ${{ inputs.request }}
+        title: ${{ inputs.title }}
+        activity: ${{ transition.from }}
+        error: ${{ transition.failure.message }}
+        step: ${{ transition.payload.step }}
+        session: >-
+          ${{ transition.payload.step.?session.orValue(
+          transition.from=='check_diff' ? states.upstream.outputs.session : {}) }}
+        # One attempt per activity until a new human decision. Also block an
+        # immediate owner failure after handing back from a different activity.
+        returning: ${{ transition.payload.returning }}
+        previous: ${{ state_output('recover','history',{}) }}
+        window: >-
+          ${{ jq(state_output('decision','view',{}),'[.review_id,.revision]') }}
+      transitions:
+      - to: decision
+        when: outputs.action=='intervene'
+        payload:
+          session: ${{ outputs.session }}
+          view:
+            kind: recovery
+            title: "Help resume {{ inputs.title }}"
+            summary: ${{ outputs.summary }}
+            files: {}
+            evidence: ${{ outputs.documents }}
+            discussion: &interrupted_scope >-
+              ${{ jq(outputs.step,'(.discussion//[]) + (if .message then [.message] else [] end)') }}
+      # Only repeat a single, safe activity. Dispatch, delivery and workflow
+      # takeover keep their own receipts and never appear in this list.
+      - to: owner
+        when: outputs.action=='retry' && outputs.activity=='owner'
+        payload:
+          session: ${{ outputs.session }}
+          prompt: ${{ outputs.step.?prompt.orValue(inputs.request) }}
+          view: ${{ outputs.step.?view.orValue({}) }}
+          discussion: *interrupted_scope
+          documents: ${{ outputs.step.?documents.orValue({}) }}
+          evidence: ${{ outputs.step.?evidence.orValue({}) }}
+      - to: decision
+        when: outputs.action=='retry' && outputs.activity=='decision'
+        payload: &redisplay {session: "${{ outputs.session }}", view: "${{ outputs.step.view }}"}
+      - to: plan_alignment
+        when: outputs.action=='retry' && outputs.activity=='plan_alignment'
+        payload: *redisplay
+      - to: clean
+        when: outputs.action=='retry' && outputs.activity=='clean'
+        payload: &retry_files
+          session: ${{ outputs.session }}
+          evidence: ${{ outputs.step.?evidence.orValue(state_output('owner','evidence',{})) }}
+      - to: remember
+        when: outputs.action=='retry' && outputs.activity=='remember'
+        payload: &retry_session {session: "${{ outputs.session }}"}
+      - to: review
+        when: outputs.action=='retry' && outputs.activity=='review'
+        payload: *retry_session
+      - to: address_review
+        when: outputs.action=='retry' && outputs.activity=='address_review'
+        payload:
+          session: ${{ outputs.session }}
+          reviewer: ${{ outputs.step.reviewer }}
+          feedback: ${{ outputs.step.feedback }}
+      - to: resolve_review
+        when: outputs.action=='retry' && outputs.activity=='resolve_review'
+        payload: {session: "${{ outputs.session }}", reviewer: "${{ outputs.step.reviewer }}"}
+      - to: categorize
+        when: outputs.action=='retry' && outputs.activity=='categorize'
+        payload: *retry_files
+      - to: upstream
+        when: outputs.action=='retry' && outputs.activity=='upstream'
+        payload: *retry_session
+      - to: check_diff
+        when: outputs.action=='retry' && outputs.activity=='check_diff'
+      - to: address_issue
+        when: outputs.action=='retry' && outputs.activity=='address_issue'
+        payload:
+          session: ${{ outputs.session }}
+          issue: ${{ outputs.step.issue }}
+          evidence: ${{ outputs.step.evidence }}
+      - to: summarize
+        when: outputs.action=='retry' && outputs.activity=='summarize'
+        payload:
+          session: ${{ outputs.session }}
+          instructions: ${{ outputs.step.instructions }}
+          verification: ${{ outputs.step.?verification.orValue({}) }}
+      - to: owner
+        when: 'true'
+        payload:
+          session: ${{ outputs.session }}
+          discussion: *interrupted_scope
+          evidence: ${{ outputs.documents }}
+          prompt: |-
+            Continue the original assignment after the interrupted {{ outputs.activity }} step.
+            Read c2/recovery.json and any files under recovery/. Check what already happened before continuing.
+            Recovery assistant: {{ outputs.summary }}
     merge_queue:
       desc: Submit the approved changes and check delivery
       include: ./queue.yaml

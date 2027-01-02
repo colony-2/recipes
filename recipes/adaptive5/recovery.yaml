@@ -1,0 +1,75 @@
+id: adaptive5-recovery
+# The interrupted session and documents stay here. Only the diagnostic crosses
+# into the helper's new session. Never return the helper's checkpoint.
+inputs:
+  agent: ${{ inputs.agent }}
+  preview: ${{ inputs.preview }}
+  request: ${{ inputs.request }}
+  title: ${{ inputs.title }}
+  activity: ${{ inputs.activity }}
+  step: ${{ inputs.step }}
+  error: ${{ inputs.error }}
+  session: ${{ inputs.session }}
+  window: ${{ inputs.window }}
+  attempted: >-
+    ${{ inputs.previous.?window.orValue(null)==inputs.window ? inputs.previous.attempted : [] }}
+  returning: ${{ inputs.returning }}
+  head: ${{ context.git.hash }}
+sequence:
+- id: helper
+  when: '!inputs.returning && !(inputs.activity in inputs.attempted)'
+  include: ./turn.yaml
+  inputs:
+    agent: ${{ inputs.agent }}
+    preview: ${{ inputs.preview }}
+    title: ${{ inputs.title }}
+    recovery: true
+    edit: true
+    prefix: recovery/
+    prompt: |-
+      Recover the interrupted {{ inputs.activity }} activity. The original request was:
+      {{ inputs.request }}
+
+      Failure reported by C2:
+      {{ inputs.error }}
+
+      Inspect c2j job log self --json and the relevant task artifacts. Check what already happened.
+      Fix only the obstacle. Put useful files for the owner in $C2_OUTBOX/recovery/.
+      Choose resume to tell the owner what changed and what remains. Choose retry only if the same
+      activity can now succeed with its original inputs and no repeated external effect. If child work
+      was interrupted, identify any jobs already launched by ID and tell the owner how to rejoin them.
+      Choose intervene for a decision or action only a human can take. Explain the blocker,
+      recommend a next step and ask a specific question in plain English. Recommend Update workflow
+      if a newer revision fixes this problem. Keep secrets, logs and links out of the summary.
+    schema:
+      type: object
+      additionalProperties: false
+      required: [outcome, summary]
+      properties:
+        outcome: {type: string, enum: [resume, retry, intervene]}
+        summary: {type: string, minLength: 1}
+  catch:
+  - when: failure.kind!='cancellation'
+    continue:
+      outputs: {response: {outcome: intervene, error: "${{ failure.message }}"}, files: {}}
+outputs:
+  history: ${{ {'window':inputs.window,'attempted':inputs.attempted+[inputs.activity]} }}
+  activity: ${{ inputs.activity }}
+  session: ${{ inputs.session }}
+  step: ${{ inputs.step }}
+  action: >-
+    ${{ !has(sequence.helper) || sequence.helper.outputs.response.outcome=='intervene' ? 'intervene' :
+    sequence.helper.outputs.response.outcome=='retry' && inputs.head==context.git.hash &&
+    !(inputs.activity in ['cell_work','retry']) ? 'retry' : 'resume' }}
+  summary: >-
+    ${{ sequence.?helper.outputs.response.summary.orValue(
+    'The '+jq(inputs.activity,'gsub("_";" ")')+' step stopped. '+
+    (!has(sequence.helper) ? 'The problem persisted after recovery. ' : 'The recovery assistant could not finish. ')+
+    'No merge was submitted. Choose Resume owner to continue from the last saved step or Update workflow if a fix is available.') }}
+  documents: >-
+    ${{ jq([inputs.activity,inputs.error,inputs.step,sequence.?helper.outputs.response.orValue({}),
+    sequence.?helper.outputs.files.orValue({}),inputs.request],
+    '.[4]+{"c2/recovery.json":{kind:"value",name:"c2/recovery.json",format:"json",value:{
+    activity:.[0],error:.[1],request:.[5],interrupted_prompt:(.[2].prompt//.[2].issue//.[2].feedback),
+    recovery_error:.[3].error,references:((.[2].documents//{})+(.[2].files//{})+(.[2].evidence//{})+(.[2].view.files//{})|del(.["c2/recovery.json"])),
+    decision:(.[2].view|if . then {kind,title,summary} else null end),report:.[3].summary}}}') }}

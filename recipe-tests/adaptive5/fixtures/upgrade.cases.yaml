@@ -92,7 +92,11 @@ cases:
   id: failed-takeover-does-not-replay-owner
   runtime:
     <<: *runtime
-    responses: [*request, *choice]
+    responses:
+    - *request
+    - *choice
+    - <<: *done
+      response: {direction: stop, feedback: '', settings: {}, attachments: []}
   mocks:
     ops:
     - *settings
@@ -101,15 +105,19 @@ cases:
     - *first
     - match: *agent
       behavior: {<<: *turn, artifacts: {}, outputs: {<<: *ok, status: failed}}
+    - match: *agent
+      behavior: {mode: fail, error: {message: Worker unavailable.}}
     - *form
     - *revision
     - *links
   assertions:
   - type: cel_true
     expr: >-
-      outputs.status=='failed' && outputs.error.contains('Incomplete Codex turn') &&
-      size(calls.filter(c,c.node_path.endsWith('/edit')))==2 &&
-      calls.exists(c,c.node_path.contains('/takeover/') && c.node_path.endsWith('/edit'))
+      outputs.status=='completed' && outputs.received.withdrawal.status=='withdrawn' &&
+      size(calls.filter(c,c.node_path.endsWith('/edit') && !c.node_path.contains('/takeover/')))==1 &&
+      calls.exists(c,c.node_path.contains('/takeover/') && c.node_path.contains('/recover/') &&
+        c.inputs.inputs.prompt.contains('Incomplete Codex turn')) &&
+      reviews[2].form.request.question.contains('could not finish')
 - <<: *switch
   id: adaptive4-sender-receives-the-original-jobs-answer
   inputs: {predecessor: true}
@@ -322,3 +330,35 @@ cases:
         calls.filter(c,c.node_path.contains('/requester/'))[1].outputs.session &&
       calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('saved, routed') &&
         c.artifacts['c2/scope.json'].contains('Start the first job.') && c.artifacts['c2/scope.json'].contains('Launch with the agreed scope.'))
+
+- <<: *switch
+  id: upgrade-after-opening-turn-failure
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *request
+      response: {direction: upgrade, feedback: '', settings: {}, attachments: []}
+    - *switch_only
+    - <<: *done
+      response: {direction: resume, feedback: 'Check existing work first.', settings: {}, attachments: []}
+    - *done
+  mocks:
+    ops:
+    - *settings
+    - *submit
+    - *wait
+    - &offline
+      match: *agent
+      behavior: {mode: fail, error: {message: Worker unavailable.}}
+    - *offline
+    - *first
+    - *form
+    - *revision
+    - *links
+  assertions:
+  - type: cel_true
+    expr: >-
+      outputs.status=='completed' && outputs.received.summary=='Compare channels.' && size(reviews)==4 &&
+      reviews[2].form.request.question==reviews[0].form.request.question &&
+      calls.exists(c,c.node_path.contains('/takeover/') && c.node_path.endsWith('/edit') &&
+        !has(c.inputs.inputs.session) && c.artifacts['c2/recovery.json'].contains('Explore options.'))

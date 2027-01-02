@@ -108,8 +108,12 @@ Paths are relative to `recipes/adaptive5/`. Integration tests use c2j with SQLit
 | High | Integration | work.yaml, plan.yaml, review.yaml | Human workflow requests can use ordinary language or a whitespace-tolerant shortcut. Dependency upgrades and agent messages leave the workflow alone. AskMe answers survive switching. |
 | Critical | Integration | work.yaml, discuss.yaml, adaptive5.yaml | Each follow-up displays the latest author's complete answer once. Preserve the decision, documents and final delivery summary through clarifications. |
 | High | Integration | cells.yaml, turn.yaml | Only relevant job IDs prompt continuation. Preserve human corrections, withdrawals and unavailable lookup information without replaying unrelated job records. |
-| Critical | Integration | adaptive5.yaml | Failed verification reports sharing a filename reach the owner under distinct hook keys. |
+| Critical | Integration | adaptive5.yaml, turn.yaml, cells.yaml, questions.yaml | Files sharing a producer name keep distinct inbox paths and contents for the owner, verification repairs, request parsing and plan questions. |
 | Critical | Integration | adaptive5.yaml, resume.test.yaml | Resuming a preview keeps its evidence, plan and human instructions. Resuming queue inspection checks the original receiver and preserves the full delivery summary. |
+| Critical | Integration | adaptive5.yaml, recovery.yaml, turn.yaml | Unexpected failures start a fresh helper with owner instructions for context, without the failed inbox or session. Only the original owner receives its private report. |
+| Critical | Integration | adaptive5.yaml, recovery.yaml | Safe retries reuse the interrupted inputs and session. Never replay a child launch, merge or workflow transfer. A changed checkout requires owner review. |
+| Critical | Integration | recovery.yaml, review.yaml | Repeated failure, a failed helper or a requested intervention reaches a human without another agent call. Cancellation propagates. |
+| Critical | Integration | adaptive5.yaml, recovery.yaml | Recovery never approves delivery. Human guidance, the original request and unresolved work survive resumption even when the opening turn failed. |
 
 See [owner evaluation cases](owner-evaluations.md) for the matched prompts,
 evidence and expected decisions used to assess model behavior separately.

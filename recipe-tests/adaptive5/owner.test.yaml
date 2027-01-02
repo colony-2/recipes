@@ -66,6 +66,22 @@ cases:
       calls[1].inputs.inputs.instructions.contains('c2j job result JOB --field /summary --output -') &&
       !calls[1].inputs.inputs.prompt.contains('WORKING_IN_C2.md') &&
       (!has(calls[1].artifacts) || size(calls[1].artifacts)==0)
+- id: distinguish-equal-producer-names
+  type: integration_case
+  inputs:
+    prompt: Compare the two platform reports.
+    documents:
+      mac/verification.md: {kind: value, name: verification.md, format: text, value: Mac passed.}
+      linux/verification.md: {kind: value, name: verification.md, format: text, value: Linux failed.}
+  runtime: *runtime
+  mocks:
+    ops: [*settings, *turn, *command, *form]
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/owner/') &&
+        c.artifacts['mac/verification.md']=='Mac passed.' && c.artifacts['linux/verification.md']=='Linux failed.' &&
+        !('verification.md' in c.artifacts))
 - id: wait-for-existing-jobs
   type: integration_case
   inputs: {title: Performance, prompt: Wait for server-split and interludes before measuring., retry_limit: 1}
@@ -558,13 +574,28 @@ cases:
 - id: missing-review
   type: integration_case
   inputs: {prompt: Update the marker.}
-  runtime: {<<: *runtime, responses: []}
+  runtime:
+    <<: *runtime
+    responses:
+    - &stop_recovery
+      <<: *accept
+      response: {direction: stop, feedback: '', settings: {}, attachments: []}
   mocks:
-    ops: [*settings, *implement, *implement, *remember, *remember]
+    ops:
+    - *settings
+    - *implement
+    - *implement
+    - *remember
+    - *remember
+    - &needs_help
+      match: *agent
+      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: intervene, summary: 'A workflow fix is available. Can we use it?'}}}
+    - *form
   assertions:
   - type: cel_true
-    expr: "!calls.exists(c,c.node_path.contains('/address_review/'))"
-  expect_error: Missing outbox/review/comments.yaml
+    expr: >-
+      calls.exists(c,c.node_path.contains('/recover/') && c.inputs.inputs.prompt.contains('Missing outbox/review/comments.yaml')) &&
+      outputs.withdrawal.status=='withdrawn' && !calls.exists(c,c.node_path.contains('/address_review/'))
 - id: snag-review-and-delivery-repairs
   type: integration_case
   inputs: {prompt: Update the marker.}
@@ -1014,7 +1045,7 @@ cases:
 - id: broken-plan-never-generates-questions
   type: integration_case
   inputs: {prompt: Plan the installation.}
-  runtime: {<<: *planning, responses: []}
+  runtime: {<<: *planning, responses: [*stop_recovery]}
   mocks:
     ops:
     - *settings
@@ -1025,18 +1056,21 @@ cases:
         artifacts: {plan/index.md: '[Instructions](install.md)'}
     - match: *agent
       behavior: {<<: *finished, outputs: {<<: *reply, response: {summary: Instructions still missing.}}}
+    - *needs_help
+    - *form
     - *command
   assertions:
   - type: cel_true
     expr: >-
       size(calls.filter(c,c.node_path.endsWith('/repair/adaptive5-turn/read')))==1 &&
       size(calls.filter(c,c.node_path.endsWith('/check_links')))==2 &&
-      !calls.exists(c,c.node_path.endsWith('/generate_tree') || c.node_path.endsWith('/bundle')) && size(reviews)==0
-  expect_error: missing attachment plan/install.md
+      !calls.exists(c,c.node_path.endsWith('/generate_tree') || c.node_path.endsWith('/bundle')) && size(reviews)==1 &&
+      calls.exists(c,c.node_path.contains('/recover/') && c.inputs.inputs.prompt.contains('missing attachment plan/install.md')) &&
+      outputs.withdrawal.status=='withdrawn' && size(reviews[0].form.request.documents)==0
 - id: invalid-result-stops-before-landing
   type: integration_case
   inputs: {prompt: Deliver a usage example.}
-  runtime: {<<: *runtime, responses: []}
+  runtime: {<<: *runtime, responses: [*stop_recovery]}
   mocks:
     ops:
     - *settings
@@ -1052,6 +1086,8 @@ cases:
         outputs: {<<: *reply, response: {summary: See example., title: Example, description: Usage.}}
         artifacts: {result/guide.md: '![Example](example.png)', evidence/example.png: Unselected.}
     - *remember
+    - *needs_help
+    - *form
     - *command
     - *rebase
   assertions:
@@ -1059,7 +1095,8 @@ cases:
     expr: >-
       size(calls.filter(c,c.node_path.endsWith('/check_links')))==2 &&
       !calls.exists(c,c.node_path.contains('/merge_queue/') || c.op=='recipes.run' || c.op=='merge')
-  expect_error: missing attachment result/example.png
+      && calls.exists(c,c.node_path.contains('/recover/') && c.inputs.inputs.prompt.contains('missing attachment result/example.png')) &&
+      outputs.withdrawal.status=='withdrawn' && size(reviews[0].form.request.documents)==0
 - <<: *repair
   id: queue-retry-refreshes-and-checkpoints
   runtime:
@@ -1344,7 +1381,8 @@ cases:
       reviews[0].form.request.documents==reviews[1].form.request.documents &&
       reviews[2].form.request.conversation.exists(t,t.role=='agent') &&
       reviews[2].form.request.conversation.exists(t,t.role=='human' && t.text.contains('Why email?') && !t.text.contains('Which sender?'))
-- id: proceed-through-missing-cell
+- &create_request
+  id: proceed-through-missing-cell
   type: integration_case
   inputs: {prompt: Build a new multi-agent op in its own cell.}
   runtime:
@@ -1361,7 +1399,8 @@ cases:
   mocks:
     ops:
     - *settings
-    - match: *agent
+    - &plan_creation
+      match: *agent
       behavior:
         <<: *finished
         outputs: {<<: *reply, response: {outcome: plan, ids: [], summary: Root needs to create the missing cell.}}
@@ -1397,7 +1436,8 @@ cases:
       behavior:
         <<: *finished
         outputs: {<<: *reply, response: {outcome: agree, summary: This preserves the requested boundary.}}
-    - match: {op: recipes.run}
+    - &launch_creation
+      match: {op: recipes.run}
       behavior: {mode: return, outputs: {job_ids: [create-operation]}}
     - match: {op: recipe.await_result_soft}
       behavior:
@@ -1527,7 +1567,7 @@ cases:
   - type: cel_true
     expr: >-
       size(reviews)==1 && size(calls.filter(c,c.node_path.contains('/owner/')))==1 &&
-      !calls.exists(c,c.node_path.contains('/clean/') || c.op=='recipes.run')
+      !calls.exists(c,c.node_path.contains('/clean/') || c.node_path.contains('/recover/') || c.op=='recipes.run')
 - id: edited-proceed-can-ask-a-question
   type: integration_case
   inputs: {prompt: Draft a plan.}
@@ -1558,6 +1598,7 @@ cases:
     - &narrow
       <<: *create_send
       response: {direction: ask_requester, feedback: Narrow the scope., settings: {}, attachments: []}
+    - *stop_recovery
   mocks:
     ops:
     - *settings
@@ -1571,9 +1612,12 @@ cases:
         <<: *finished
         outputs: {<<: *reply, response: {outcome: proposal, summary: Changed boundary.}}
         artifacts: {requests/add.md: Own only the OpenAI adapter.}
-  expect_error: Missing revised PURPOSE.md
+    - *needs_help
   assertions:
-  - {type: cel_true, expr: "size(reviews)==1 && !calls.exists(c,c.op=='recipes.run')"}
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && !calls.exists(c,c.op=='recipes.run') && outputs.withdrawal.status=='withdrawn' &&
+      calls.exists(c,c.node_path.contains('/recover/') && c.inputs.inputs.prompt.contains('Missing revised PURPOSE.md'))
 - id: declined-creation-returns-to-requester
   type: integration_case
   inputs: {prompt: We need a new operation cell.}
@@ -1954,3 +1998,230 @@ cases:
         !c.artifacts['plan/qa.md'].contains('/upgrade')) &&
       reviews[3].form.request.question=='Only the producer can supply the record.' &&
       reviews[3].form.request.documents==reviews[0].form.request.documents
+- &recover_reply
+  id: recovery-hands-back-to-owner
+  type: integration_case
+  inputs: {prompt: Explain the results.}
+  runtime: &recovery_runtime
+    <<: *runtime
+    responses:
+    - &question
+      <<: *accept
+      response: {direction: respond, feedback: 'What did Linux report?', settings: {}, attachments: []}
+    - &finish
+      <<: *accept
+      response: {direction: done, feedback: '', settings: {}, attachments: []}
+  mocks:
+    ops:
+    - *settings
+    - *turn
+    - &interrupted
+      match: *agent
+      behavior: {mode: fail, error: {message: Evidence inbox unavailable.}}
+    - &helper
+      match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: resume, summary: Retrieved both reports.}}
+        artifacts: {recovery/linux.log: Test failed., private.md: Omit., requests/other.md: Ignore.}
+    - *turn
+    - *form
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && outputs.summary=='Example.' &&
+      size(calls.filter(c,c.node_path.contains('/recover/')))==1 &&
+      calls.exists(c,c.node_path.contains('/recover/') && !has(c.inputs.inputs.session) &&
+        (!has(c.artifacts) || size(c.artifacts)==0) &&
+        c.inputs.inputs.instructions.startsWith('You are temporarily helping') &&
+        c.inputs.inputs.instructions.endsWith(calls[1].inputs.inputs.instructions) &&
+        c.inputs.inputs.prompt.contains('Evidence inbox unavailable.') &&
+        c.inputs.inputs.output.schema.properties.outcome.enum==['resume','retry','intervene']) &&
+      calls.exists(c,c.node_path.contains('/owner/') && has(c.artifacts) && 'c2/recovery.json' in c.artifacts &&
+        c.inputs.inputs.session==calls[1].outputs.session && c.artifacts['recovery/linux.log']=='Test failed.' &&
+        c.artifacts['c2/scope.json'].contains('What did Linux report?') &&
+        c.artifacts['c2/recovery.json'].contains('Retrieved both reports.') &&
+        !('requests/other.md' in c.artifacts) && !('private.md' in c.artifacts)) &&
+      !calls.exists(c,c.op=='recipes.run')
+- <<: *recover_reply
+  id: recovery-retries-original-turn-once
+  mocks:
+    ops:
+    - *settings
+    - *turn
+    - *interrupted
+    - &retry_helper
+      match: *agent
+      behavior: {<<: *finished, outputs: {<<: *reply, response: {outcome: retry, summary: The mount is back.}}}
+    - *turn
+    - *form
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && size(calls.filter(c,c.node_path.contains('/recover/')))==1 &&
+      calls.filter(c,c.node_path.contains('/owner/')).map(c,c.inputs.inputs.prompt)==
+        ['Explain the results.','What did Linux report?','What did Linux report?'] &&
+      calls.filter(c,c.node_path.contains('/owner/'))[2].inputs.inputs.session==calls[1].outputs.session
+- <<: *recover_reply
+  id: repeated-failure-asks-human
+  runtime:
+    <<: *runtime
+    responses:
+    - *question
+    - *stop_recovery
+  mocks:
+    ops: [*settings, *turn, *interrupted, *retry_helper, *interrupted, *form, *command]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[1].form.request.question.contains('persisted') &&
+      size(calls.filter(c,c.node_path.contains('/recover/')))==1 &&
+      reviews[1].form.request.directions.map(d,d.id)==['respond','resume','stop','upgrade'] &&
+      outputs.withdrawal.status=='withdrawn' && outputs.merge==null
+- <<: *recover_reply
+  id: helper-failure-at-start
+  runtime:
+    <<: *runtime
+    responses:
+    - <<: *accept
+      response: {direction: resume, feedback: 'Check existing work first.', settings: {}, attachments: []}
+    - *finish
+  mocks:
+    ops: [*settings, *interrupted, *interrupted, *turn, *form, *command]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[0].form.request.question.contains('could not finish') &&
+      reviews[0].form.request.directions[1].draft.startsWith('Continue the original assignment.') &&
+      !reviews[0].form.request.question.contains('Evidence inbox unavailable.') &&
+      calls.exists(c,c.node_path.contains('/owner/') && has(c.artifacts) &&
+        c.artifacts['c2/recovery.json'].contains('Explain the results.') && !has(c.inputs.inputs.session) &&
+        c.inputs.inputs.prompt=='Check existing work first.') &&
+      outputs.summary=='Example.'
+- <<: *recover_reply
+  id: failed-verification-repair-needs-help
+  runtime:
+    <<: *repair_runtime
+    responses: [*question, *finish]
+  mocks:
+    ops:
+    - *settings
+    - *broken
+    - *implement
+    - *remember
+    - *review
+    - *address
+    - *resolve
+    - *interrupted
+    - *needs_help
+    - *turn
+    - *form
+    - *command
+    - *rebase
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[0].form.request.question=='A workflow fix is available. Can we use it?' &&
+      calls.exists(c,c.node_path.contains('/recover/') && c.inputs.inputs.prompt.contains('address_issue') &&
+        !has(c.inputs.inputs.session) && (!has(c.artifacts) || size(c.artifacts)==0)) &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt=='What did Linux report?' &&
+        c.inputs.inputs.session==calls.filter(a,a.node_path.contains('/address_review/'))[0].outputs.session &&
+        c.artifacts['c2/recovery.json'].contains('The marker must say done.')) &&
+      !calls.exists(c,c.op=='recipes.run' || c.op=='merge')
+- <<: *recover_reply
+  id: recovery-edit-goes-back-to-owner
+  runtime: {<<: *recovery_runtime, observe_files: [marker.txt]}
+  mocks:
+    ops:
+    - *settings
+    - *turn
+    - *interrupted
+    - match: *agent
+      behavior:
+        <<: *finished
+        effects: {<<: *owner, worktree: {marker.txt: repaired}}
+        outputs: {<<: *reply, response: {outcome: retry, summary: Fixed the environment script.}}
+    - *turn
+    - *form
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('Fixed the environment script.') &&
+        c.inputs.inputs.session==calls[1].outputs.session && c.artifacts['c2/recovery.json'].contains('What did Linux report?') &&
+        c.worktree['marker.txt']=='repaired') && outputs.merge==null
+- <<: *recover_reply
+  id: interrupted-review-keeps-owner
+  runtime: {<<: *runtime, responses: [*finish]}
+  mocks:
+    ops: [*settings, *implement, *implement, *remember, *interrupted, *helper, *turn, *form, *command]
+  assertions:
+  - type: cel_true
+    expr: >-
+      calls.filter(c,c.node_path.contains('/owner/'))[1].inputs.inputs.session==
+        calls.filter(c,c.node_path.contains('/remember/'))[0].outputs.session &&
+      !calls.exists(c,c.node_path.contains('/address_review/') || c.op=='merge')
+- <<: *repair
+  id: retry-verification-repair-preserves-evidence
+  mocks:
+    includes: *landing
+    ops: [*settings, *broken, *implement, *remember, *review, *address, *resolve, *interrupted, *retry_helper,
+          *repair_marker, *summary, *form, *command, *rebase]
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.node_path.contains('/address_issue/')))==2 &&
+      calls.filter(c,c.node_path.contains('/address_issue/')).all(c,
+        c.inputs.inputs.session==calls.filter(a,a.node_path.contains('/address_review/'))[0].outputs.session &&
+        c.artifacts['mac/evidence.md']=='WIP' && c.artifacts['linux/evidence.md']=='WIP') &&
+      size(calls.filter(c,c.node_path.endsWith('/inspect')))==2 && size(reviews)==1 &&
+      outputs.summary.contains('Queue confirmed.')
+- <<: *recover_reply
+  id: recovery-diagnostic-never-opens-an-owner-repair
+  runtime: {<<: *runtime, responses: [*question, *stop_recovery]}
+  mocks:
+    ops:
+    - *settings
+    - *turn
+    - *interrupted
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: intervene, summary: 'Check [the raw logs](private.log).'}}
+    - *command
+    - *form
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(reviews)==2 && reviews[1].form.request.question.contains('diagnostic could not be displayed') &&
+      !calls.exists(c,c.node_path.endsWith('/repair/adaptive5-turn/read')) &&
+      outputs.withdrawal.status=='withdrawn'
+- <<: *create_request
+  id: recovery-never-replays-a-request-batch
+  mocks:
+    ops:
+    - *settings
+    - *plan_creation
+    - *new_cell
+    - *root_plan
+    - *accept_plan
+    - *launch_creation
+    - match: {op: recipe.await_result_soft}
+      behavior: {mode: fail, error: {message: Interrupted waiting for create-operation.}}
+    - match: *agent
+      behavior:
+        <<: *finished
+        outputs: {<<: *reply, response: {outcome: retry, summary: Child create-operation is already running. Rejoin by ID.}}
+    - *explain
+    - *form
+    - *command
+  assertions:
+  - type: cel_true
+    expr: >-
+      size(calls.filter(c,c.op=='recipes.run'))==1 && size(reviews)==3 &&
+      size(calls.filter(c,c.node_path.contains('/recover/')))==1 &&
+      calls.exists(c,c.node_path.contains('/owner/') && c.inputs.inputs.prompt.contains('already running') &&
+        c.inputs.inputs.session==calls.filter(a,a.node_path.contains('/owner/'))[1].outputs.session &&
+        c.artifacts['c2/recovery.json'].contains('Interrupted waiting for create-operation'))

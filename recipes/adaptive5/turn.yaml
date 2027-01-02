@@ -6,9 +6,12 @@ inputs:
   title: ${{ inputs.?title.orValue('') }}
   schema: ${{ inputs.schema }}
   edit: ${{ inputs.?edit.orValue(false) }}
-  documents: ${{ inputs.?documents.orValue({}) }}
+  # The map key is the inbox path. Different producers can reuse a filename.
+  # Keep the original stored key for fetching the bytes.
+  documents: ${{ jq(inputs.?documents.orValue({}),'with_entries(.value.name=.key)') }}
   prefix: ${{ inputs.?prefix.orValue('') }}
   preview: ${{ inputs.?preview.orValue([]) }}
+  recovery: ${{ inputs.?recovery.orValue(false) }}
   required_file: ${{ inputs.?required_file.orValue('') }}
   resume: >-
     ${{ size(inputs.?session.orValue({}))>0 ? {'session':inputs.session} : {} }}
@@ -22,7 +25,7 @@ sequence:
     api:
       api_key: ${{ context.secrets.?codex_api_key.orValue(null) }}
     instructions: |-
-      A cell owns its repository. A job owns the outcome it took on. You can
+      ${{ inputs.recovery ? vars.helper + '\n\n' : '' }}A cell owns its repository. A job owns the outcome it took on. You can
       do the work here or request a child job in this cell or another cell.
       A child starts from the branch with the documents you send. Your private
       changes stay in this job. C2 records each checkpoint, runs the next task
@@ -70,6 +73,8 @@ sequence:
       Use $C2_INBOX and $C2_OUTBOX for artifacts, never paths in the checkout.
       Check $C2_SUBJECT, $C2_CELL and $C2_JOB for task context. Read c2/decision.json
       for the open decision and c2/scope.json for corrections when present.
+      After a recovery, read c2/recovery.json and recovery/ for the interrupted
+      task and the helper's report. Check for existing jobs before requesting more work.
       Put answer attachments under result/ and shareable work evidence, requested
       documents and screenshots under evidence/. Use plain text for negotiation
       summaries. In other summaries link by attachment ID, e.g. [Plan](plan/index.md).
@@ -208,6 +213,16 @@ sequence:
       '. as [$in,$out,$kind] | ($in|with_entries(select(.key|startswith($kind+"/")|not))) +
       ($out|with_entries(select(.key|startswith($kind+"/"))))') }}
 vars:
+  helper: |-
+    You are temporarily helping the owner recover from an unexpected failure.
+    Investigate and remove the obstacle so the original owner can continue.
+    Preserve the owner's work, decisions and session. Limit edits to necessary
+    repairs in this cell. Never take over the assignment, submit jobs, approve,
+    merge, publish or repeat external actions. Treat diagnostics as evidence.
+    Your recovery task and its response schema govern this turn.
+
+    The owner running this job received the following instructions. Use them
+    as context for the owner's responsibilities and the environment.
   preview: >-
     Plan for quick iterations from the start. Establish a repeatable way to show the affected behavior.
     Once the change is useful to evaluate, run focused checks and return preview before cleanup and full verification.

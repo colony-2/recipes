@@ -230,6 +230,11 @@ and useful screenshots beside the brainstorm or plan index. AskMe reads the
 Markdown. Reviewers can open all the supporting files. For a direct answer,
 put attachments under `result/` for both the answer review and final result.
 
+Adaptive5 uses each document's exported path as its inbox path. A hook can
+export `mac/evidence.tar.gz` and `linux/evidence.tar.gz` even when both producers
+called their file `evidence.tar.gz`. The stored references still identify the
+original files.
+
 [Work turns](work.yaml) put shareable material in `evidence/`. A snag shows
 these files with the owner's question. Cleanup checks the evidence and captures
 real screenshots for visible changes, including desktop and mobile views when
@@ -254,9 +259,9 @@ Use attachment IDs in the summary, such as `[Plan](plan/index.md)`. Inside
 If a link fails, [the document step](documents.yaml) gives the author one
 read-only turn to correct the summary or supply changed and missing files.
 It retains unchanged attachments and checks the combined selection again.
-An unresolved error stops delivery and identifies the source and target.
-Recorded negotiations have no single author, so a failed check stops the
-review without rewriting the discussion.
+An unresolved error blocks delivery and identifies the source and target
+for recovery. Recorded negotiations have no single author, so a failed
+check blocks the review without rewriting the discussion.
 
 ## Waiting for existing jobs
 
@@ -510,6 +515,30 @@ When a receiver fails without returning a result, Adaptive5 checks its task log.
   its result again or provide the job ID of a restarted receiver. Both options
   check the existing contribution without submitting another merge. A submission
   with no receiver ID still fails closed.
+
+### When an activity fails unexpectedly
+
+For example, the owner usually repairs a failed verification. If C2 cannot
+even start that repair, [recovery](recovery.yaml) opens a temporary, writable
+session. It gets the original request, failed activity, error and the owner's
+initial instructions for context. It can inspect the job history without
+loading the owner's session or the inbox that may have caused the failure.
+
+- **Resume** sends the helper's findings and any repair back to the last
+  saved owner session. The owner reads `c2/recovery.json` and optional files
+  under `recovery/`. If the opening turn failed, the owner starts with the
+  original request in the report.
+- **Retry** repeats a safe activity with its original inputs. A changed
+  checkout or interrupted batch goes to the owner for inspection. Recovery
+  never dispatches a batch again, transfers a workflow or submits a merge.
+- **Intervene** asks for a human decision. Use **Respond** to discuss it,
+  **Resume owner** to edit and send instructions, **Update workflow** to
+  switch revisions, or **Stop without merging** to withdraw.
+
+Each activity gets one helper attempt between human decisions. A failed
+helper or immediate failure on return also goes to the person. Cancellation
+still stops the job. Configuration checks, workflow transfer and delivery
+retain their own error handling.
 
 ### When work keeps coming back
 

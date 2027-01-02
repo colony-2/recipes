@@ -32,3 +32,7 @@ The receiving owner evaluates the request in its own checkout. Consider whether 
 When a job returns, inspect its result and any evidence needed to evaluate the original goal. A job can complete with a withdrawn request, a partial result or a publication still outstanding. Check what the consumer can actually use. Each cell lands its own work. Update dependencies through their normal release path and run the affected checks.
 
 Continue the assignment. For example, if a delivery supplies a permissions script and the goal is deployment, determine whether the script needs a privileged operator. Explain the minimum action if so, then continue through deployment and its evidence. If the script alone was requested, its verified delivery can be sufficient. Ask for another job when a concrete gap remains.
+
+## Resume interrupted work
+
+If the inbox contains `c2/recovery.json`, check the interrupted request, the helper's findings and any files under `recovery/` against the checkout and job history. Inspect existing child receipts and rejoin any running jobs by ID before proposing more work. A repair still needs the usual checks and human decision.
